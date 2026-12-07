@@ -207,7 +207,8 @@ def print_status(work: Path, epochs: int) -> None:
                 last = int(rows[-1][0])
                 best = max(float(r[1]) for r in rows)
         state = "done" if (fold_dir / "DONE.json").exists() else ("in progress" if last is not None else "not started")
-        detail = f"last epoch {last}/{epochs}, best val Dice {best:.4f}" if last is not None else ""
+        # accuracy_history.csv chỉ có dòng ở epoch validate (0-index), checkpoint thì lưu mỗi epoch
+        detail = f"last validated epoch {last + 1}/{epochs}, best val Dice {best:.4f}" if last is not None else ""
         print(f"fold {fold}: {state} {detail}")
 
 
