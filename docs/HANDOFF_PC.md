@@ -88,6 +88,16 @@ python -m pytest tests -q
 python -m uvicorn web.app:app --port 8000   # web cũ: http://127.0.0.1:8000
 ```
 
+Nếu web cũ báo "Không tải được thư viện hiển thị NiiVue": Git trên Windows (`core.autocrlf=true`) đã đổi xuống dòng của `web/static/vendor/niivue-0.69.0.umd.js` sang CRLF, nên mã băm `integrity` không khớp và trình duyệt chặn file. Từ commit có `.gitattributes`, Git giữ nguyên file này. Clone trước đó thì sửa bằng cách lấy lại file:
+
+```powershell
+git pull
+del web\static\vendor\niivue-0.69.0.umd.js
+git checkout -- web/static/vendor/niivue-0.69.0.umd.js
+```
+
+Rồi tải lại trang bằng Ctrl+F5.
+
 ### 3.4 Nền tảng web mới (Docker)
 
 ```powershell
