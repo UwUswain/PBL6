@@ -4,6 +4,8 @@ import AppShell from './components/AppShell'
 import { AuthProvider } from './lib/auth'
 import { I18nProvider } from './lib/i18n'
 import AdminAuditPage from './pages/AdminAuditPage'
+import AdminEvaluationPage from './pages/AdminEvaluationPage'
+import AdminMonitorPage from './pages/AdminMonitorPage'
 import AdminUsersPage from './pages/AdminUsersPage'
 import ChangePasswordPage from './pages/ChangePasswordPage'
 import LoginPage from './pages/LoginPage'
@@ -12,7 +14,7 @@ import CasePage from './pages/doctor/CasePage'
 import PatientPage from './pages/doctor/PatientPage'
 import PatientsPage from './pages/doctor/PatientsPage'
 import ReviewPage from './pages/doctor/ReviewPage'
-import { PatientHome, PatientResult } from './pages/patient/PatientPages'
+import { PatientHome, PatientProfile, PatientResult } from './pages/patient/PatientPages'
 import { Guard, HomeRedirect, SignedIn } from './routes'
 
 export default function App() {
@@ -27,11 +29,14 @@ export default function App() {
             <Route element={<Guard><AppShell /></Guard>}>
               <Route path="/admin/users" element={<Guard roles={['admin']}><AdminUsersPage /></Guard>} />
               <Route path="/admin/audit" element={<Guard roles={['admin']}><AdminAuditPage /></Guard>} />
+              <Route path="/admin/evaluation" element={<Guard roles={['admin']}><AdminEvaluationPage /></Guard>} />
+              <Route path="/admin/monitor" element={<Guard roles={['admin']}><AdminMonitorPage /></Guard>} />
               <Route path="/doctor" element={<Guard roles={['doctor']}><PatientsPage /></Guard>} />
               <Route path="/doctor/patients/:id" element={<Guard roles={['doctor']}><PatientPage /></Guard>} />
               <Route path="/doctor/cases/:id" element={<Guard roles={['doctor']}><CasePage /></Guard>} />
               <Route path="/doctor/review" element={<Guard roles={['doctor']}><ReviewPage /></Guard>} />
               <Route path="/patient" element={<Guard roles={['patient']}><PatientHome /></Guard>} />
+              <Route path="/patient/profile" element={<Guard roles={['patient']}><PatientProfile /></Guard>} />
               <Route path="/patient/results/:id" element={<Guard roles={['patient']}><PatientResult /></Guard>} />
             </Route>
             <Route path="/403" element={<Message text="forbidden" />} />

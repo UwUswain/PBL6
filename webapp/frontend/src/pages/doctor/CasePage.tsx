@@ -1,10 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
-import { api, ApiError, downloadFile, type CaseDetail, type MaskVersion, type ModelInfo } from '../../lib/api'
+import { api, ApiError, downloadFile, type CaseDetail, type MaskVersion, type ModelInfo, type Patient } from '../../lib/api'
 import type { Modality } from '../../components/Viewer'
 import { useI18n, type Key } from '../../lib/i18n'
-import { StatusTag, useFormat } from './common'
+import { RegionTable, StatusTag, useFormat } from './common'
+import StudyReport from './StudyReport'
 
 // NiiVue is ~1 MB of JS: load it only when a study page opens.
 const Viewer = lazy(() => import('../../components/Viewer'))
@@ -22,6 +23,8 @@ export default function CasePage() {
   const [error, setError] = useState('')
   const [approval, setApproval] = useState({ mask: '', note: '', show: true })
   const [viewMask, setViewMask] = useState<string | null>(null)
+  const [compareMask, setCompareMask] = useState<string | null>(null)
+  const [report, setReport] = useState<{ image: string; patient: Patient } | null>(null)
 
   const load = useCallback(() => api<CaseDetail>(`/cases/${id}`).then((d) => {
     setCase(d)
@@ -61,6 +64,8 @@ export default function CasePage() {
   const missing = selectedModel?.required.filter((r) => !have.has(r as 'dwi')) ?? []
   const approvedMask = c.approval ? c.masks.find((m) => m.id === c.approval!.mask_version_id) : null
   const shownMask = viewMask ?? approvedMask?.id ?? c.masks[0]?.id ?? null
+  const shown = c.masks.find((m) => m.id === shownMask)
+  const compared = compareMask === shownMask ? null : compareMask
 
   return (
     <section className="case-page">
@@ -68,13 +73,28 @@ export default function CasePage() {
       <div className="case-head">
         <h1>{t('caseTitle', { code: c.patient_code })}</h1>
         <StatusTag status={c.status} />
+        <span className="muted">{t('studyDate')}: {f.date(c.study_date)}{c.notes ? ` · ${c.notes}` : ''}</span>
       </div>
-      <p className="muted">{t('studyDate')}: {f.date(c.study_date)}{c.notes ? ` · ${c.notes}` : ''}</p>
+      <p className="notice" role="note">{t('aiDisclaimer')}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
 
+      <div className={c.volumes.length > 0 ? 'workspace' : ''}>
+      {c.volumes.length > 0 && (
+        <div className="card stage">
+          <h2>{t('viewerTitle')}</h2>
+          <Suspense fallback={<p className="muted">{t('loading')}</p>}>
+            <Viewer caseId={c.id} modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} focusMm={shown?.stats.focus_mm} compareId={compared}
+              editable={!c.approval && !activeJob && c.masks.length > 0}
+              onEditSaved={() => { setViewMask(null); setCompareMask(null); load() }}
+              onReport={shown && !shown.stats.pending ? (image) => act('report', async () => setReport({ image, patient: await api<Patient>(`/patients/${c.patient_id}`) })) : undefined} />
+          </Suspense>
+        </div>
+      )}
+
+      <div className="rail">
       <div className="card">
         <h2>{t('stepImages')}</h2>
-        {c.inputs_locked && <p className="notice">{t('locked')}</p>}
+        {c.inputs_locked && <p className="muted small">{t('locked')}</p>}
         <div className="seq-grid">
           {SEQUENCES.map((seq) => {
             const v = c.volumes.find((x) => x.modality === seq)
@@ -95,17 +115,6 @@ export default function CasePage() {
         </div>
       </div>
 
-      {c.volumes.length > 0 && (
-        <div className="card">
-          <h2>{t('viewerTitle')}</h2>
-          <Suspense fallback={<p className="muted">{t('loading')}</p>}>
-            <Viewer caseId={c.id} modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask}
-              editable={!c.approval && !activeJob && c.masks.length > 0}
-              onEditSaved={() => { setViewMask(null); load() }} />
-          </Suspense>
-        </div>
-      )}
-
       <div className="card">
         <h2>{t('stepRun')}</h2>
         <div className="run-row">
@@ -116,7 +125,7 @@ export default function CasePage() {
               ))}
             </select>
           </label>
-          <button className="btn-primary" disabled={!model || !!activeJob || missing.length > 0 || !!c.approval || busy === 'run'}
+          <button className={c.masks.length ? 'btn-small' : 'btn-primary'} disabled={!model || !!activeJob || missing.length > 0 || !!c.approval || busy === 'run'}
             onClick={() => act('run', () => api(`/cases/${id}/jobs`, { method: 'POST', body: JSON.stringify({ model_name: model }) }))}>
             {t('run')}
           </button>
@@ -124,26 +133,31 @@ export default function CasePage() {
         {selectedModel?.info?.note?.[lang] && <p className="notice small">{selectedModel.info.note[lang]}</p>}
         {missing.length > 0 && <p className="muted small">{missing.map((m) => m.toUpperCase()).join(', ')} ?</p>}
         {c.jobs.slice(0, 3).map((j) => (
-          <p key={j.id} className={`job job-${j.state}`} role={ACTIVE.includes(j.state) ? 'status' : undefined}>
+          <div key={j.id} className={`job job-${j.state}`} role={ACTIVE.includes(j.state) ? 'status' : undefined}>
             <strong>{t(`job_${j.state}` as Key)}</strong>
             {j.stage && ` · ${t(`stage_${j.stage}` as Key)}`} · {j.model_name} · {f.time(j.created_at)}
+            {j.started_at && j.finished_at && ` · ${f.num((Date.parse(j.finished_at) - Date.parse(j.started_at)) / 1000, 1)} s`}
             {j.error && <span className="form-error"> · {j.error}</span>}
             {j.state === 'queued' && (
               <button className="btn-small" onClick={() => act('cancel', () => api(`/jobs/${j.id}/cancel`, { method: 'POST' }))}>{t('cancel')}</button>
             )}
-          </p>
+            {j.state === 'running' && <progress aria-hidden="true" />}
+          </div>
         ))}
       </div>
 
       <div className="card">
         <h2>{t('stepResults')}</h2>
         {c.masks.length === 0 ? <p className="muted">{t('noResults')}</p> : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>{t('version')}</th><th>{t('source')}</th><th>{t('volume')}</th><th>{t('lesions')}</th><th>{t('hemisphere')}</th><th>{t('regionsTop')}</th><th /></tr></thead>
-              <tbody>{c.masks.map((m) => <MaskRow key={m.id} m={m} shown={m.id === shownMask} onView={() => setViewMask(m.id)} />)}</tbody>
-            </table>
-          </div>
+          <ul className="results">
+            {c.masks.map((m) => <ResultItem key={m.id} m={m} shown={m.id === shownMask} compared={m.id === compared} onView={() => setViewMask(m.id)} onCompare={() => setCompareMask(m.id === compared ? null : m.id)} />)}
+          </ul>
+        )}
+        {shown?.stats.regions && (
+          <details className="regions">
+            <summary>{t('regionsAll', { v: shown.version_no })}</summary>
+            <RegionTable stats={shown.stats} />
+          </details>
         )}
       </div>
 
@@ -177,32 +191,40 @@ export default function CasePage() {
           )}
         </div>
       )}
+      </div>
+      </div>
+      {report && shown && (
+        <StudyReport study={c} mask={shown} patient={report.patient} image={report.image} onDone={() => setReport(null)} />
+      )}
     </section>
   )
 }
 
-function MaskRow({ m, shown, onView }: { m: MaskVersion; shown: boolean; onView: () => void }) {
+function ResultItem({ m, shown, compared, onView, onCompare }: { m: MaskVersion; shown: boolean; compared: boolean; onView: () => void; onCompare: () => void }) {
   const { t } = useI18n()
   const f = useFormat()
   const top = (m.stats.regions ?? []).filter((r) => r.region && r.share >= 0.15).slice(0, 3)
   return (
-    <tr className={shown ? 'selected' : ''}>
-      <td>v{m.version_no}<div className="muted small">{f.time(m.created_at)}</div></td>
-      <td>{m.source === 'ai' ? `${t('srcAi')} · ${m.model_name}` : t('srcDoctor')}{m.note && <div className="muted small">{m.note}</div>}</td>
-      {m.stats.pending ? (
-        <td colSpan={4} className="muted">{t('pendingStats')}</td>
-      ) : (
+    <li className={`result ${shown ? 'shown' : ''}`}>
+      <div className="result-head">
+        <strong>v{m.version_no} · {m.source === 'ai' ? m.model_name : t('srcDoctor')}</strong>
+        <span className="muted small">{f.time(m.created_at)}</span>
+      </div>
+      {m.note && <p className="muted small">{m.note}</p>}
+      {m.stats.pending ? <p className="muted">{t('pendingStats')}</p> : (
         <>
-          <td><strong className="big-num">{f.num(m.stats.volume_ml)}</strong> mL</td>
-          <td>{m.stats.lesion_count}</td>
-          <td>{t(`hemi_${m.stats.hemisphere}` as Key)}</td>
-          <td className="small">{top.map((r) => `${f.region(r)} ${Math.round(r.share * 100)}%`).join(', ') || '–'}</td>
+          <p className="result-volume"><strong>{f.num(m.stats.volume_ml)}</strong> mL</p>
+          <p className="small">
+            {t('lesions')}: {m.stats.lesion_count} · {t('hemisphere')}: {t(`hemi_${m.stats.hemisphere}` as Key)}
+            {top.length > 0 && <><br />{top.map((r) => `${f.region(r)} ${Math.round(r.share * 100)}%`).join(', ')}</>}
+          </p>
         </>
       )}
-      <td className="row-actions">
-        <button className="btn-small" onClick={onView} aria-pressed={shown}>{t('viewVersion')}</button>
+      <div className="row-actions">
+        <button className="btn-small" onClick={onView} aria-pressed={shown}>{t(shown ? 'viewing' : 'viewVersion')}</button>
+        {!shown && <button className="btn-small" onClick={onCompare} aria-pressed={compared}>{t('compare')}</button>}
         <button className="btn-small" onClick={() => downloadFile(`/masks/${m.id}/file`, `mask_v${m.version_no}.nii.gz`)}>{t('download')}</button>
-      </td>
-    </tr>
+      </div>
+    </li>
   )
 }

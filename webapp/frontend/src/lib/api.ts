@@ -99,9 +99,18 @@ export type CaseStatus = 'draft' | 'ready' | 'queued' | 'running' | 'awaiting_re
 export interface Patient {
   id: string
   code: string
+  full_name: string | null
+  date_of_birth: string | null
   birth_year: number | null
   sex: 'M' | 'F' | 'O' | null
+  phone: string | null
+  email: string | null
+  address: string | null
+  emergency_name: string | null
+  emergency_phone: string | null
   created_at: string
+  deleted_at: string | null
+  delete_reason: string | null
   has_account: boolean
   case_count: number
 }
@@ -126,6 +135,7 @@ export interface MaskStats {
   hemisphere: 'left' | 'right' | 'both' | 'none'
   left_ml: number
   right_ml: number
+  focus_mm?: number[] | null  // centre of the largest lesion
   regions?: Region[]
   atlas_fit?: number
 }

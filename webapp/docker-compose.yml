@@ -61,6 +61,7 @@ services:
     volumes:
       - casedata:/srv/data
       - ../experiments/runs:/srv/app/experiments/runs:ro  # checkpoints named in web/config.yaml
+      - ../ISLES-2022:/srv/app/ISLES-2022:ro  # labelled cases for model evaluation; add one line per new test set
     depends_on:
       api:
         condition: service_healthy  # the api applies migrations first

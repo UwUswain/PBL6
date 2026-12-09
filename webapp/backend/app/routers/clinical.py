@@ -10,8 +10,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import FileResponse
 import nibabel as nib
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select, update
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.deps import Principal, audit, get_db, require_roles
@@ -31,23 +31,55 @@ class Orm(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class PatientIn(BaseModel):
+PHONE = r"^[0-9+ ().-]{6,20}$"
+
+
+class PatientContact(BaseModel):
+    """Fields the patient may also edit from the portal."""
+    phone: str | None = Field(default=None, pattern=PHONE)
+    email: str | None = Field(default=None, max_length=200, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    address: str | None = Field(default=None, max_length=500)
+    emergency_name: str | None = Field(default=None, max_length=200)
+    emergency_phone: str | None = Field(default=None, pattern=PHONE)
+
+
+class PatientUpdate(PatientContact):
+    full_name: str | None = Field(default=None, max_length=200)
+    date_of_birth: date | None = None
+    birth_year: int | None = Field(default=None, ge=1900, le=2100)
+    sex: str | None = Field(default=None, pattern=r"^[MFO]$")
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def not_in_future(cls, v: date | None) -> date | None:
+        if v and v > date.today():
+            raise ValueError("date_of_birth is in the future")
+        return v
+
+
+class PatientIn(PatientUpdate):
     code: str = Field(min_length=1, max_length=50, pattern=r"^[A-Za-z0-9._-]+$")
-    birth_year: int | None = Field(default=None, ge=1900, le=2100)
-    sex: str | None = Field(default=None, pattern=r"^[MFO]$")
 
 
-class PatientUpdate(BaseModel):
-    birth_year: int | None = Field(default=None, ge=1900, le=2100)
-    sex: str | None = Field(default=None, pattern=r"^[MFO]$")
+class PatientDeleteIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class PatientOut(Orm):
     id: uuid.UUID
     code: str
+    full_name: str | None
+    date_of_birth: date | None
     birth_year: int | None
     sex: str | None
+    phone: str | None
+    email: str | None
+    address: str | None
+    emergency_name: str | None
+    emergency_phone: str | None
     created_at: datetime
+    deleted_at: datetime | None = None
+    delete_reason: str | None = None
     has_account: bool = False
     case_count: int = 0
 
@@ -146,7 +178,7 @@ def _patient(db: Session, p: Principal, patient_id: uuid.UUID) -> Patient:
 
 def _case(db: Session, p: Principal, case_id: uuid.UUID) -> Case:
     c = db.get(Case, case_id)
-    if c is None or c.deleted_at is not None or c.owner_id != p.user.id:
+    if c is None or c.deleted_at is not None or c.owner_id != p.user.id or db.get(Patient, c.patient_id).deleted_at:
         raise HTTPException(404, "Case not found")
     return c
 
@@ -177,14 +209,24 @@ def _case_detail(db: Session, c: Case) -> CaseDetail:
 
 # ---------- patients ----------
 
+def _with_birth_year(fields: dict) -> dict:
+    if fields.get("date_of_birth"):
+        fields["birth_year"] = fields["date_of_birth"].year
+    return fields
+
+
 @router.get("/patients", response_model=list[PatientOut])
-def list_patients(q: str = "", p: Principal = Depends(doctor), db: Session = Depends(get_db)):
+def list_patients(q: str = "", deleted: bool = False, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
+    """Search by code, name or phone. deleted=true lists the doctor's deleted patients (to restore)."""
     counts = (select(Case.patient_id, func.count().label("n")).where(Case.deleted_at.is_(None))
               .group_by(Case.patient_id).subquery())
+    like = f"%{q.strip()}%"
     rows = db.execute(
         select(Patient, func.coalesce(counts.c.n, 0))
         .outerjoin(counts, counts.c.patient_id == Patient.id)
-        .where(Patient.owner_id == p.user.id, Patient.deleted_at.is_(None), Patient.code.ilike(f"%{q.strip()}%"))
+        .where(Patient.owner_id == p.user.id,
+               Patient.deleted_at.is_not(None) if deleted else Patient.deleted_at.is_(None),
+               or_(Patient.code.ilike(like), Patient.full_name.ilike(like), Patient.phone.ilike(like)))
         .order_by(Patient.created_at.desc())
     ).all()
     return [PatientOut(**PatientOut.model_validate(pt).model_dump(exclude={"has_account", "case_count"}),
@@ -195,7 +237,7 @@ def list_patients(q: str = "", p: Principal = Depends(doctor), db: Session = Dep
 def create_patient(body: PatientIn, request: Request, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
     if db.scalar(select(Patient.id).where(Patient.code == body.code)):
         raise HTTPException(409, "Patient code already exists")
-    pt = Patient(owner_id=p.user.id, **body.model_dump())
+    pt = Patient(owner_id=p.user.id, **_with_birth_year(body.model_dump()))
     db.add(pt)
     db.flush()
     audit(db, request, "patient.create", "patient", actor_id=p.user.id, resource_id=str(pt.id))
@@ -214,15 +256,46 @@ def get_patient(patient_id: uuid.UUID, p: Principal = Depends(doctor), db: Sessi
     return _patient_out(db, _patient(db, p, patient_id))
 
 
+def apply_update(db: Session, request: Request, actor_id: uuid.UUID, pt: Patient, fields: dict) -> None:
+    """Shared by the doctor and the patient portal. The audit lists changed field names, never the personal values."""
+    changed = sorted(k for k, v in _with_birth_year(fields).items() if getattr(pt, k) != v)
+    for k in changed:
+        setattr(pt, k, fields[k])
+    audit(db, request, "patient.update", "patient", actor_id=actor_id, resource_id=str(pt.id), detail={"fields": changed})
+    db.commit()
+
+
 @router.patch("/patients/{patient_id}", response_model=PatientOut)
 def update_patient(patient_id: uuid.UUID, body: PatientUpdate, request: Request, p: Principal = Depends(doctor),
                    db: Session = Depends(get_db)):
     pt = _patient(db, p, patient_id)
-    for k, v in body.model_dump(exclude_unset=True).items():
-        setattr(pt, k, v)
-    audit(db, request, "patient.update", "patient", actor_id=p.user.id, resource_id=str(pt.id))
+    apply_update(db, request, p.user.id, pt, body.model_dump(exclude_unset=True))
+    return _patient_out(db, pt)
+
+
+@router.post("/patients/{patient_id}/delete", response_model=PatientOut)
+def delete_patient(patient_id: uuid.UUID, body: PatientDeleteIn, request: Request, p: Principal = Depends(doctor),
+                   db: Session = Depends(get_db)):
+    """Soft delete: the record, its cases and its portal results are hidden but kept, and can be restored."""
+    pt = _patient(db, p, patient_id)
+    if db.scalar(select(Job.id).join(Case, Case.id == Job.case_id)
+                 .where(Case.patient_id == pt.id, Job.state.in_(ACTIVE_JOB)).limit(1)):
+        raise HTTPException(409, "A job is still queued or running for this patient")
+    pt.deleted_at, pt.delete_reason = datetime.now(timezone.utc), body.reason
+    audit(db, request, "patient.delete", "patient", actor_id=p.user.id, resource_id=str(pt.id), detail={"reason": body.reason})
     db.commit()
-    return pt
+    return _patient_out(db, pt)
+
+
+@router.post("/patients/{patient_id}/restore", response_model=PatientOut)
+def restore_patient(patient_id: uuid.UUID, request: Request, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
+    pt = db.get(Patient, patient_id)
+    if pt is None or pt.owner_id != p.user.id or pt.deleted_at is None:
+        raise HTTPException(404, "Deleted patient not found")
+    pt.deleted_at, pt.delete_reason = None, None
+    audit(db, request, "patient.restore", "patient", actor_id=p.user.id, resource_id=str(pt.id))
+    db.commit()
+    return _patient_out(db, pt)
 
 
 class AccountOut(BaseModel):
@@ -241,7 +314,7 @@ def create_patient_account(patient_id: uuid.UUID, request: Request, p: Principal
     if db.scalar(select(User.id).where(User.username == username)):
         raise HTTPException(409, f"Username {username} is taken")
     temp = temporary_password()
-    user = User(username=username, display_name=pt.code, role="patient", password_hash=hash_password(temp),
+    user = User(username=username, display_name=pt.full_name or pt.code, role="patient", password_hash=hash_password(temp),
                 must_change_password=True)
     db.add(user)
     db.flush()
@@ -294,7 +367,8 @@ def create_case(patient_id: uuid.UUID, body: CaseIn, request: Request, p: Princi
 def list_my_cases(status: str | None = None, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
     """All my cases, newest first; ?status=awaiting_review is the review queue."""
     stmt = (select(Case, Patient.code).join(Patient, Patient.id == Case.patient_id)
-            .where(Case.owner_id == p.user.id, Case.deleted_at.is_(None)).order_by(Case.updated_at.desc()))
+            .where(Case.owner_id == p.user.id, Case.deleted_at.is_(None), Patient.deleted_at.is_(None))
+            .order_by(Case.updated_at.desc()))
     if status:
         stmt = stmt.where(Case.status == status)
     return [CaseOut(**CaseOut.model_validate(c).model_dump(exclude={"patient_code"}), patient_code=code)

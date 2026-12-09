@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
 
-import { LangSwitch } from '../components/AppShell'
+import { Brand, LangSwitch } from '../components/AppShell'
+import SliceScroller from '../components/SliceScroller'
 import { ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useI18n } from '../lib/i18n'
@@ -39,7 +40,13 @@ export default function LoginPage() {
 
   return (
     <div className="auth-screen">
-      <header className="topbar"><strong className="brand">{t('appName')}</strong><LangSwitch /></header>
+      <header className="topbar"><Brand /><LangSwitch /></header>
+      <div className="login-split">
+      <section className="login-art">
+        <h2>{t('loginHeadline')}</h2>
+        <p>{t('loginAbout')}</p>
+        <SliceScroller />
+      </section>
       <main className="auth-card">
         <h1>{t('loginTitle')}</h1>
         <p className="muted">{t('loginHint')}</p>
@@ -54,6 +61,7 @@ export default function LoginPage() {
           <button className="btn-primary" disabled={busy || !username || !password}>{busy ? t('signingIn') : t('signIn')}</button>
         </form>
       </main>
+      </div>
     </div>
   )
 }

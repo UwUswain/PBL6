@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
+import PatientForm, { PatientInfo } from '../../components/PatientForm'
 import { api, ApiError, type CaseDetail, type CaseSummary, type Patient } from '../../lib/api'
-import { useI18n, type Key } from '../../lib/i18n'
+import { useI18n } from '../../lib/i18n'
 import { StatusTag, useFormat } from './common'
 
 export default function PatientPage() {
@@ -14,6 +15,7 @@ export default function PatientPage() {
   const [cases, setCases] = useState<CaseSummary[] | null>(null)
   const [form, setForm] = useState({ study_date: '', notes: '' })
   const [error, setError] = useState('')
+  const [editing, setEditing] = useState(false)
   const [account, setAccount] = useState<{ username: string; temporary_password: string } | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { if (account) dialog.current?.showModal() }, [account])
@@ -34,6 +36,18 @@ export default function PatientPage() {
     api<CaseSummary[]>(`/patients/${id}/cases`).then(setCases).catch((e) => setError(e.message))
   }, [id])
 
+  async function remove() {
+    const reason = window.prompt(t('deleteReasonPrompt'))?.trim()
+    if (!reason) return
+    setError('')
+    try {
+      await api(`/patients/${id}/delete`, { method: 'POST', body: JSON.stringify({ reason }) })
+      navigate('/doctor')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err))
+    }
+  }
+
   async function create(e: FormEvent) {
     e.preventDefault()
     try {
@@ -50,23 +64,8 @@ export default function PatientPage() {
   return (
     <section>
       <p><Link to="/doctor">← {t('navPatients')}</Link></p>
-      <h1>{t('patientTitle', { code: patient?.code ?? '…' })}</h1>
-      {patient && (
-        <p className="muted">
-          {t('birthYear')}: {patient.birth_year ?? '–'} · {t('sex')}: {patient.sex ? t(`sex${patient.sex}` as Key) : '–'}
-        </p>
-      )}
-      {patient && (
-        <div className="card account-row">
-          <div>
-            <h2>{t('patientAccount')}</h2>
-            <p className="muted small">{patient.has_account ? t('accountExists', { user: `bn-${patient.code.toLowerCase()}` }) : t('accountHint')}</p>
-          </div>
-          <button type="button" className={patient.has_account ? 'btn-small' : 'btn-primary'} onClick={() => issueAccount(patient.has_account)}>
-            {patient.has_account ? t('resetPassword') : t('giveAccount')}
-          </button>
-        </div>
-      )}
+      <h1>{patient?.full_name ? `${patient.full_name} (${patient.code})` : t('patientTitle', { code: patient?.code ?? '…' })}</h1>
+      {error && <p className="form-error" role="alert">{error}</p>}
       <dialog ref={dialog} onClose={() => setAccount(null)} aria-labelledby="acc-title">
         {account && (
           <>
@@ -82,13 +81,14 @@ export default function PatientPage() {
         )}
       </dialog>
 
+      <div className="patient-cols">
+      <div>
       <form className="card inline-form" onSubmit={create}>
         <h2>{t('newCase')}</h2>
         <label>{t('studyDate')}<input type="date" value={form.study_date} onChange={(e) => setForm({ ...form, study_date: e.target.value })} /></label>
         <label className="span-2">{t('notes')}<input value={form.notes} maxLength={2000} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         <button className="btn-primary">{t('newCase')}</button>
       </form>
-      {error && <p className="form-error" role="alert">{error}</p>}
       <div className="card table-wrap">
         {!cases ? <p className="muted pad">{t('loading')}</p> : cases.length === 0 ? <p className="muted pad">{t('noCases')}</p> : (
           <table>
@@ -106,6 +106,39 @@ export default function PatientPage() {
             </tbody>
           </table>
         )}
+      </div>
+      </div>
+      <div>
+      {patient && (editing ? (
+        <PatientForm mode="edit" initial={patient} submitLabel={t('save')} onCancel={() => setEditing(false)}
+          onSubmit={async (body) => {
+            setPatient(await api<Patient>(`/patients/${id}`, { method: 'PATCH', body: JSON.stringify(body) }))
+            setEditing(false)
+          }} />
+      ) : (
+        <div className="card">
+          <div className="account-row">
+            <h2>{t('personalInfo')}</h2>
+            <div className="row-actions">
+              <button type="button" className="btn-small" onClick={() => setEditing(true)}>{t('editInfo')}</button>
+              <button type="button" className="btn-small" onClick={remove}>{t('deletePatient')}</button>
+            </div>
+          </div>
+          <PatientInfo patient={patient} />
+        </div>
+      ))}
+      {patient && (
+        <div className="card account-row">
+          <div>
+            <h2>{t('patientAccount')}</h2>
+            <p className="muted small">{patient.has_account ? t('accountExists', { user: `bn-${patient.code.toLowerCase()}` }) : t('accountHint')}</p>
+          </div>
+          <button type="button" className={patient.has_account ? 'btn-small' : 'btn-primary'} onClick={() => issueAccount(patient.has_account)}>
+            {patient.has_account ? t('resetPassword') : t('giveAccount')}
+          </button>
+        </div>
+      )}
+      </div>
       </div>
     </section>
   )

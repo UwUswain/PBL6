@@ -20,7 +20,7 @@ export default function ReviewPage() {
             <tbody>
               {cases.map((c) => (
                 <tr key={c.id}>
-                  <td><strong>{c.patient_code}</strong></td>
+                  <td><Link className="row-link" to={`/doctor/cases/${c.id}`}>{c.patient_code}</Link></td>
                   <td>{f.date(c.study_date)}</td>
                   <td><StatusTag status={c.status} /></td>
                   <td>{f.time(c.updated_at)}</td>

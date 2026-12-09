@@ -115,6 +115,16 @@ class PatientPortalTest(unittest.TestCase):
         self.c.post(f"/api/v1/cases/{case['id']}/unapprove", headers=self.doc)
         self.assertEqual(self.c.get(f"/api/v1/me/results/{case['id']}", headers=me).status_code, 404)
 
+    def test_profile_contact_only(self):
+        pt, _, _ = self.study_with_ai_mask("PORTAL-PROF")
+        self.c.patch(f"/api/v1/patients/{pt['id']}", headers=self.doc, json={"full_name": "Trần Thị Bình"})
+        _, me = self.patient_login(pt)
+        self.assertEqual(self.c.get("/api/v1/me/profile", headers=me).json()["full_name"], "Trần Thị Bình")
+        r = self.c.patch("/api/v1/me/profile", headers=me, json={"phone": "0987654321", "full_name": "Hacked"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()["phone"], r.json()["full_name"]), ("0987654321", "Trần Thị Bình"))  # name ignored
+        self.assertEqual(self.c.get("/api/v1/me/profile", headers=self.doc).status_code, 403)
+
     def test_reset_password_revokes_sessions(self):
         pt, _, _ = self.study_with_ai_mask("PORTAL-C")
         account, me = self.patient_login(pt)

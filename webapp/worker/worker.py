@@ -23,6 +23,7 @@ from app.db import SessionLocal  # noqa: E402
 from app.models import Case, Job, MaskVersion, ModelEntry, Volume  # noqa: E402
 from web.inference import checkpoint_paths, lesion_stats, load_config, midline_x, predict, required_inputs  # noqa: E402
 from web.regions import region_stats, safe_region_map  # noqa: E402
+import evaluate  # noqa: E402
 
 log = logging.getLogger("worker")
 WORKER_ID = f"{socket.gethostname()}-{os.getpid()}"
@@ -164,12 +165,15 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     config = load_config()
     register_models(config)
+    evaluate.register_sets(config)
     fail_stale_jobs()
     log.info("worker %s ready", WORKER_ID)
     while True:
         job_id = claim()
         if job_id is None:
-            time.sleep(POLL_SECONDS)
+            fail_stale_jobs()  # also when idle: a worker restarted right after a crash finds the lease not yet expired
+            if not evaluate.step(config):  # one case at a time, only while no doctor is waiting
+                time.sleep(POLL_SECONDS)
             continue
         log.info("job %s started", job_id)
         started = time.time()

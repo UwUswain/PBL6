@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import TEXT from '../../content/patient_text.json'
-import { api, type Region } from '../../lib/api'
+import PatientForm, { PatientInfo } from '../../components/PatientForm'
+import { api, type Patient, type Region } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { useFormat } from '../doctor/common'
 
@@ -60,8 +61,9 @@ export function PatientHome() {
   const [results, setResults] = useState<Result[] | null>(null)
   useEffect(() => { api<Result[]>('/me/results').then(setResults) }, [])
   return (
-    <section>
+    <section className="patient-page">
       <h1>{t('patientHome')}</h1>
+      <p className="muted">{t('patientHomeHint')}</p>
       {!results ? <p className="muted">{t('loading')}</p> : results.length === 0 ? (
         <p className="card">{t('noApprovedResults')}</p>
       ) : (
@@ -114,6 +116,35 @@ export function PatientResult() {
           {list(P.questions)}
         </article>
       </div>
+    </section>
+  )
+}
+
+export function PatientProfile() {
+  const { t } = useI18n()
+  const [me, setMe] = useState<Patient | null>(null)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  useEffect(() => { api<Patient>('/me/profile').then(setMe).catch((e) => setError(e.message)) }, [])
+
+  return (
+    <section className="patient-page">
+      <h1>{t('profileTitle')}</h1>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {!me ? !error && <p className="muted">{t('loading')}</p> : (
+        <>
+          <div className="card"><PatientInfo patient={me} /></div>
+          <h2>{t('editInfo')}</h2>
+          <p className="muted small">{t('contactHint')}</p>
+          <PatientForm key={me.phone + String(me.email)} mode="contact" initial={me} submitLabel={t('save')}
+            onSubmit={async (body) => {
+              setSaved(false)
+              setMe(await api<Patient>('/me/profile', { method: 'PATCH', body: JSON.stringify(body) }))
+              setSaved(true)
+            }} />
+          {saved && <p className="muted" role="status">{t('saved')}</p>}
+        </>
+      )}
     </section>
   )
 }

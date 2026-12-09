@@ -1,4 +1,4 @@
-import type { CaseStatus, Region } from '../../lib/api'
+import type { CaseStatus, MaskStats, Region } from '../../lib/api'
 import { useI18n, type Key } from '../../lib/i18n'
 
 export function StatusTag({ status }: { status: CaseStatus }) {
@@ -18,4 +18,25 @@ export function useFormat() {
       ? `${t(`region_${r.region}` as Key)}${r.side ? ' ' + t(`side_${r.side}` as Key) : ''}`
       : '–',
   }
+}
+
+/** Lesion volume per lobe-level region, same 5% cut-off as the legacy web. */
+export function RegionTable({ stats }: { stats: MaskStats }) {
+  const { t } = useI18n()
+  const f = useFormat()
+  return (
+    <>
+      <table>
+        <thead><tr><th>{t('brainRegion')}</th><th>{t('volume')}</th><th>%</th></tr></thead>
+        <tbody>
+          {(stats.regions ?? []).filter((r) => r.share >= 0.05).map((r) => (
+            <tr key={`${r.region}-${r.side}`}><td>{r.region ? f.region(r) : t('regionOutside')}</td><td>{f.num(r.ml)} mL</td><td>{Math.round(r.share * 100)}%</td></tr>
+          ))}
+        </tbody>
+      </table>
+      {stats.atlas_fit != null && (
+        <p className="muted small">{t('regionNote', { fit: f.num(stats.atlas_fit) })} {stats.atlas_fit < 0.8 && t('regionLowFit')}</p>
+      )}
+    </>
+  )
 }

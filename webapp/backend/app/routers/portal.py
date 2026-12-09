@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.deps import Principal, audit, get_db, require_roles
 from app.models import Approval, Case, MaskVersion, Patient, User, Volume
+from app.routers.clinical import PatientContact, PatientOut, apply_update
 
 router = APIRouter(prefix="/api/v1/me", tags=["patient portal"])
 patient_only = require_roles("patient")
@@ -27,6 +28,27 @@ class ResultOut(BaseModel):
     show_functions: bool
     edited_by_doctor: bool
     stats: dict
+
+
+def _me(db: Session, p: Principal) -> Patient:
+    pt = db.scalar(select(Patient).where(Patient.user_id == p.user.id, Patient.deleted_at.is_(None)))
+    if pt is None:
+        raise HTTPException(404, "No patient record")
+    return pt
+
+
+@router.get("/profile", response_model=PatientOut)
+def my_profile(p: Principal = Depends(patient_only), db: Session = Depends(get_db)):
+    return _me(db, p)
+
+
+@router.patch("/profile", response_model=PatientOut)
+def update_my_profile(body: PatientContact, request: Request, p: Principal = Depends(patient_only),
+                      db: Session = Depends(get_db)):
+    """Contact details only; name, birth date and sex stay with the doctor."""
+    pt = _me(db, p)
+    apply_update(db, request, p.user.id, pt, body.model_dump(exclude_unset=True))
+    return pt
 
 
 def _approved(db: Session, p: Principal, case_id: uuid.UUID | None = None):

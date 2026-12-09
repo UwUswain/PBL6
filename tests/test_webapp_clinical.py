@@ -117,6 +117,38 @@ class ClinicalFlowTest(unittest.TestCase):
         mine = self.c.get("/api/v1/patients?q=ISO", headers=self.doc_a).json()
         self.assertEqual((mine[0]["code"], mine[0]["case_count"]), ("PT-ISO", 1))
 
+    def test_patient_profile_edit_delete_restore(self):
+        r = self.c.post("/api/v1/patients", headers=self.doc_a, json={
+            "code": "PT-PROF", "full_name": "Nguyễn Văn An", "date_of_birth": "1958-03-04", "sex": "M",
+            "phone": "0905 123 456", "address": "Đà Nẵng"})
+        self.assertEqual(r.status_code, 201, r.text)
+        pid = r.json()["id"]
+        self.assertEqual(r.json()["birth_year"], 1958)  # follows the birth date
+        for bad in ({"phone": "abc"}, {"email": "no-at"}, {"date_of_birth": "2999-01-01"}):
+            self.assertEqual(self.c.patch(f"/api/v1/patients/{pid}", headers=self.doc_a, json=bad).status_code, 422, bad)
+        r = self.c.patch(f"/api/v1/patients/{pid}", headers=self.doc_a, json={"emergency_name": "Con gái", "emergency_phone": "0912000111"})
+        self.assertEqual((r.status_code, r.json()["emergency_name"], r.json()["full_name"]), (200, "Con gái", "Nguyễn Văn An"))
+        self.assertEqual([p["code"] for p in self.c.get("/api/v1/patients?q=Văn An", headers=self.doc_a).json()], ["PT-PROF"])
+        self.assertEqual([p["code"] for p in self.c.get("/api/v1/patients?q=0905", headers=self.doc_a).json()], ["PT-PROF"])
+
+        case = self.c.post(f"/api/v1/patients/{pid}/cases", headers=self.doc_a, json={}).json()
+        self.assertEqual(self.c.post(f"/api/v1/patients/{pid}/delete", headers=self.doc_a, json={"reason": ""}).status_code, 422)
+        self.assertEqual(self.c.post(f"/api/v1/patients/{pid}/delete", headers=self.doc_b, json={"reason": "trùng"}).status_code, 404)
+        r = self.c.post(f"/api/v1/patients/{pid}/delete", headers=self.doc_a, json={"reason": "Hồ sơ trùng"})
+        self.assertEqual(r.json()["delete_reason"], "Hồ sơ trùng")
+        # Hidden everywhere: list, detail, its cases; listed under deleted.
+        self.assertNotIn(pid, [p["id"] for p in self.c.get("/api/v1/patients", headers=self.doc_a).json()])
+        self.assertEqual(self.c.get(f"/api/v1/patients/{pid}", headers=self.doc_a).status_code, 404)
+        self.assertEqual(self.c.get(f"/api/v1/cases/{case['id']}", headers=self.doc_a).status_code, 404)
+        self.assertNotIn(case["id"], [c["id"] for c in self.c.get("/api/v1/cases", headers=self.doc_a).json()])
+        self.assertIn(pid, [p["id"] for p in self.c.get("/api/v1/patients?deleted=true", headers=self.doc_a).json()])
+        self.assertEqual(self.c.post(f"/api/v1/patients/{pid}/restore", headers=self.doc_b).status_code, 404)
+        self.assertEqual(self.c.post(f"/api/v1/patients/{pid}/restore", headers=self.doc_a).status_code, 200)
+        self.assertEqual(self.c.get(f"/api/v1/cases/{case['id']}", headers=self.doc_a).status_code, 200)
+        events = self.c.get("/api/v1/admin/audit-events", headers=self.admin).json()
+        upd = next(e for e in events if e["action"] == "patient.update" and e["resource_id"] == pid)
+        self.assertEqual(upd["detail"], {"fields": ["emergency_name", "emergency_phone"]})  # names only, no values
+
     def test_uploads_validation_grid_check_and_lock(self):
         _, case = self.new_case("PT-UP")
         cid = case["id"]
@@ -173,6 +205,48 @@ class ClinicalFlowTest(unittest.TestCase):
         self.assertEqual((r.json()["status"], r.json()["approval"]), ("awaiting_review", None))
         queue = self.c.get("/api/v1/cases?status=awaiting_review", headers=self.doc_a).json()
         self.assertIn(cid, [c["id"] for c in queue])
+
+    def test_admin_monitor(self):
+        import sys
+        import uuid
+        from datetime import datetime, timedelta, timezone
+
+        from app.db import SessionLocal
+        from app.models import Job, User
+
+        _, case = self.new_case("PT-MON")
+        self.add_model("mon1")
+        t0 = datetime.now(timezone.utc)
+        with SessionLocal() as db:
+            doc = db.query(User).filter_by(username="doc.a").one()
+            db.add(Job(case_id=uuid.UUID(case["id"]), model_name="mon1", state="succeeded", created_by=doc.id,
+                       worker_id="gpu-test", started_at=t0, finished_at=t0 + timedelta(seconds=12)))
+            db.commit()
+        self.assertEqual(self.c.get("/api/v1/admin/monitor", headers=self.doc_a).status_code, 403)
+        r = self.c.get("/api/v1/admin/monitor", headers=self.admin)
+        self.assertEqual(r.status_code, 200, r.text)
+        m = next(x for x in r.json()["models"] if x["name"] == "mon1")
+        self.assertEqual((m["runs"], m["succeeded"], m["avg_seconds"]), (1, 1, 12.0))
+        self.assertIn("gpu-test", [w["worker_id"] for w in r.json()["workers"]])
+        # Times carry their zone even on SQLite, or the browser shows them hours off.
+        self.assertRegex(self.c.get(f"/api/v1/cases/{case['id']}", headers=self.doc_a).json()["jobs"][0]["created_at"], r"(Z|\+00:00)$")
+
+        # A running job whose lease ran out shows as stale, and the worker's idle sweep marks it failed.
+        with SessionLocal() as db:
+            stuck = Job(case_id=uuid.UUID(case["id"]), model_name="mon1", state="running", created_by=doc.id,
+                        started_at=t0 - timedelta(hours=1), lease_expires_at=t0 - timedelta(minutes=1))
+            db.add(stuck)
+            db.commit()
+            stuck_id = stuck.id
+        self.assertGreaterEqual(self.c.get("/api/v1/admin/monitor", headers=self.admin).json()["stale"], 1)
+        root = Path(__file__).resolve().parent.parent
+        os.environ.setdefault("APP_ROOT", str(root))
+        sys.path.insert(0, str(root / "webapp" / "worker"))
+        import worker
+
+        worker.fail_stale_jobs()
+        with SessionLocal() as db:
+            self.assertEqual(db.get(Job, stuck_id).state, "failed")
 
     def test_doctor_edit_becomes_new_version_and_worker_recomputes(self):
         import io

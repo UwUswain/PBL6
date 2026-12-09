@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { LangSwitch } from '../components/AppShell'
+import { Brand, LangSwitch } from '../components/AppShell'
 import { ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useI18n } from '../lib/i18n'
@@ -34,7 +34,7 @@ export default function ChangePasswordPage() {
 
   return (
     <div className="auth-screen">
-      <header className="topbar"><strong className="brand">{t('appName')}</strong><LangSwitch /></header>
+      <header className="topbar"><Brand /><LangSwitch /></header>
       <main className="auth-card">
         <h1>{t('changeTitle')}</h1>
         {user?.must_change_password && <p className="notice">{t('changeForced')}</p>}

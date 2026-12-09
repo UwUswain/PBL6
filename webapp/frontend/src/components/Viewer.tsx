@@ -15,6 +15,12 @@ interface Props {
   caseId: string
   modalities: Modality[]
   maskId?: string | null
+  /** Where to open the view: centre of the largest lesion, in mm. */
+  focusMm?: number[] | null
+  /** Second mask, to compare two results of the same study. */
+  compareId?: string | null
+  /** Receives a picture of the current view (PNG data URL) for the printed report. */
+  onReport?: (image: string) => void
   /** Doctor may edit (an AI mask exists, not approved, no job running). */
   editable?: boolean
   /** Called after an edit was saved as a new version. */
@@ -40,12 +46,37 @@ function lesionSlices(mask: NVImage): [number, number, number][] {
   return out  // shortcut: assumes the third voxel axis is roughly axial (true for ISLES); reorient for oblique uploads
 }
 
-export default function Viewer({ caseId, modalities, maskId, editable = false, onEditSaved }: Props) {
-  const { t } = useI18n()
+/** Raw voxel -> world mm with the file's affine; NiiVue reorients images, so raw voxels cannot go to frac directly. */
+function voxelMm(mask: NVImage, [i, j, k]: [number, number, number]): number[] {
+  return mask.hdr!.affine.slice(0, 3).map((r) => r[0] * i + r[1] * j + r[2] * k + r[3])
+}
+
+interface Agreement { dice: number; both: number; onlyA: number; onlyB: number }  // volumes in mL
+
+/** Voxel-wise agreement of two masks (null when not on the same grid). Turns b into a label map: 1 = only a, 2 = only b, 3 = both. */
+function agreement(a: NVImage, b: NVImage): Agreement | null {
+  const x = a.img as ArrayLike<number>, y = b.img as unknown as number[]
+  if (x.length !== y.length) return null
+  let both = 0, onlyA = 0, onlyB = 0
+  for (let i = 0; i < x.length; i++) {
+    const label = (x[i] > 0 ? 1 : 0) + (y[i] > 0 ? 2 : 0)
+    if (label === 3) both++; else if (label === 2) onlyB++; else if (label === 1) onlyA++
+    y[i] = label
+  }
+  // Same colours as .sw in index.css; two see-through overlays would show the overlap as plain green.
+  b.setColormapLabel({ R: [0, 224, 0, 255], G: [0, 0, 176, 160], B: [0, 0, 0, 0], A: [0, 255, 255, 255], I: [0, 1, 2, 3], labels: ['', 'A', 'B', 'A+B'] })
+  const px = a.hdr!.pixDims, ml = Math.abs(px[1] * px[2] * px[3]) / 1000
+  const sum = 2 * both + onlyA + onlyB
+  return { dice: sum ? (2 * both) / sum : 1, both: both * ml, onlyA: onlyA * ml, onlyB: onlyB * ml }
+}
+
+export default function Viewer({ caseId, modalities, maskId, focusMm, compareId, editable = false, onEditSaved, onReport }: Props) {
+  const { t, lang } = useI18n()
   const canvas = useRef<HTMLCanvasElement>(null)
   const nvRef = useRef<Niivue | null>(null)
   const cache = useRef<Partial<Record<Modality, NVImage>>>({})
   const maskRef = useRef<NVImage | null>(null)
+  const compareRef = useRef<NVImage | null>(null)
   const slicesRef = useRef<[number, number, number][]>([])
   const maxRef = useRef<Panel | null>(null)
   const [bg, setBg] = useState<Modality>(modalities.includes('dwi') ? 'dwi' : modalities[0])
@@ -56,6 +87,7 @@ export default function Viewer({ caseId, modalities, maskId, editable = false, o
   const [loc, setLoc] = useState('')
   const [status, setStatus] = useState<string>('')
   const [lesionInfo, setLesionInfo] = useState({ index: -1, count: 0 })
+  const [agree, setAgree] = useState<Agreement | null>(null)
   const [editing, setEditing] = useState(false)
   const [tool, setTool] = useState<'draw' | 'erase'>('draw')
   const [pen, setPen] = useState(2)
@@ -84,6 +116,11 @@ export default function Viewer({ caseId, modalities, maskId, editable = false, o
     })))
   }, [])
 
+  const goTo = useCallback((nv: Niivue, mm: number[]) => {
+    nv.scene.crosshairPos = nv.mm2frac(mm as unknown as Parameters<Niivue['mm2frac']>[0], 0, true)
+    nv.drawScene()
+  }, [])
+
   // Create NiiVue once.
   useEffect(() => {
     const nv = new Niivue({
@@ -106,7 +143,7 @@ export default function Viewer({ caseId, modalities, maskId, editable = false, o
       observer = new ResizeObserver(() => { if (nv.volumes.length) layout(nv, maxRef.current) })
       observer.observe(nv.canvas!)
     })
-    return () => { observer?.disconnect(); nvRef.current = null; cache.current = {}; maskRef.current = null }
+    return () => { observer?.disconnect(); nvRef.current = null; cache.current = {}; maskRef.current = null; compareRef.current = null }
   }, [layout, updateLive])
 
   useEffect(() => {
@@ -124,31 +161,48 @@ export default function Viewer({ caseId, modalities, maskId, editable = false, o
       setStatus(t('loading'))
       try {
         cache.current[bg] ??= await loadImage(`/cases/${caseId}/volumes/${bg}/file`, `${bg}.nii`, 'gray')
+        const newMask = !!maskId && maskRef.current?.name !== `mask-${maskId}.nii`
         if (maskId && maskRef.current?.name !== `mask-${maskId}.nii`) {
           maskRef.current = await loadImage(`/masks/${maskId}/file`, `mask-${maskId}.nii`, 'red', opacity)
           slicesRef.current = lesionSlices(maskRef.current)
           setLesionInfo({ index: -1, count: slicesRef.current.length })
         }
         if (!maskId) { maskRef.current = null; slicesRef.current = []; setLesionInfo({ index: -1, count: 0 }) }
+        if (!compareId) compareRef.current = null
+        else if (compareRef.current?.name !== `compare-${maskId}-${compareId}.nii`) {
+          const other = await loadImage(`/masks/${compareId}/file`, `compare-${maskId}-${compareId}.nii`, 'green', opacity)
+          if (cancelled) return
+          setAgree(maskRef.current ? agreement(maskRef.current, other) : null)
+          compareRef.current = other
+        }
         if (cancelled) return
-        nv.volumes = [cache.current[bg]!, ...(maskRef.current ? [maskRef.current] : [])]
+        if (!compareId) setAgree(null)
+        nv.volumes = [cache.current[bg]!, ...[maskRef.current, compareRef.current].filter((v) => v !== null)]
         nv.setVolume(cache.current[bg]!, 0)
         layout(nv, maxRef.current)
+        if (newMask && focusMm) {
+          goTo(nv, focusMm)
+          const dz = slicesRef.current.map((s) => Math.abs(voxelMm(maskRef.current!, s)[2] - focusMm[2]))
+          setLesionInfo({ index: dz.indexOf(Math.min(...dz)), count: dz.length })
+        }
         setStatus('')
       } catch (e) {
         if (!cancelled) setStatus(String((e as Error).message ?? e))
       }
     })()
     return () => { cancelled = true }
-  }, [caseId, bg, maskId, layout])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [caseId, bg, maskId, compareId, layout])  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const nv = nvRef.current
-    if (nv && maskRef.current && nv.volumes.includes(maskRef.current)) {
+    if (!nv) return
+    for (const overlay of [maskRef.current, compareRef.current]) {
       // While editing, the drawing layer shows the mask; the overlay copy would double it.
-      nv.setOpacity(nv.volumes.indexOf(maskRef.current), showMask && !editing ? opacity : 0)
+      // While comparing, the label map shows both masks.
+      const hidden = !showMask || editing || (overlay === maskRef.current && !!agree)
+      if (overlay && nv.volumes.includes(overlay)) nv.setOpacity(nv.volumes.indexOf(overlay), hidden ? 0 : opacity)
     }
-  }, [showMask, opacity, lesionInfo.count, bg, editing])
+  }, [showMask, opacity, lesionInfo.count, bg, editing, agree])
 
   // Editing starts once the DWI background is loaded: the drawing must share the mask's (DWI) grid.
   useEffect(() => {
@@ -182,6 +236,20 @@ export default function Viewer({ caseId, modalities, maskId, editable = false, o
     setEditing(true)
   }
 
+  function report() {
+    const nv = nvRef.current
+    if (!nv?.canvas) return
+    nv.drawScene()  // WebGL clears its buffer after each frame: draw and read in the same tick
+    const out = document.createElement('canvas')
+    out.width = nv.canvas.width
+    out.height = nv.canvas.height
+    const g = out.getContext('2d')!
+    g.fillStyle = '#000'
+    g.fillRect(0, 0, out.width, out.height)
+    g.drawImage(nv.canvas, 0, 0)
+    onReport?.(out.toDataURL('image/png'))
+  }
+
   async function saveEdit() {
     const nv = nvRef.current
     if (!nv) return
@@ -210,15 +278,10 @@ export default function Viewer({ caseId, modalities, maskId, editable = false, o
     if (!nv || !mask || !slices.length) return
     setLesionInfo((s) => {
       const index = (s.index + step + slices.length) % slices.length
-      // Raw voxel -> world mm with the file's affine; NiiVue reorients images, so raw voxels cannot go to frac directly.
-      const [i, j, k] = slices[index]
-      const A = mask.hdr!.affine
-      const mm = [0, 1, 2].map((r) => A[r][0] * i + A[r][1] * j + A[r][2] * k + A[r][3])
-      nv.scene.crosshairPos = nv.mm2frac(mm as unknown as Parameters<Niivue['mm2frac']>[0], 0, true)
-      nv.drawScene()
+      goTo(nv, voxelMm(mask, slices[index]))
       return { ...s, index }
     })
-  }, [])
+  }, [goTo])
 
   function onKey(e: React.KeyboardEvent) {
     const nv = nvRef.current
@@ -247,6 +310,8 @@ export default function Viewer({ caseId, modalities, maskId, editable = false, o
     if (fn) { e.preventDefault(); fn() }
   }
 
+  const num = (x: number, digits = 2) => x.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: digits })
+
   return (
     <div className="viewer-wrap">
       <div className="viewer-tools" role="toolbar" aria-label={t('viewerTools')}>
@@ -274,6 +339,7 @@ export default function Viewer({ caseId, modalities, maskId, editable = false, o
         {maskId && !editing && (
           <button type="button" className="btn-small" onClick={startEditing} disabled={!editable} title={editable ? '' : t('editLocked')}>{t('editStart')}</button>
         )}
+        {maskId && onReport && !editing && <button type="button" className="btn-small" onClick={report} disabled={!!status}>{t('exportPdf')}</button>}
       </div>
 
       {editing && (
@@ -286,11 +352,19 @@ export default function Viewer({ caseId, modalities, maskId, editable = false, o
             <input type="range" min={1} max={10} value={pen} onChange={(e) => setPen(Number(e.target.value))} />
           </label>
           <button type="button" className="btn-small" onClick={() => { nvRef.current?.drawUndo(); updateLive() }}>{t('undo')}</button>
-          <strong className="live">{liveMl === null ? t('loading') : t('editLive', { v: liveMl.toFixed(2) })}</strong>
+          <strong className="live">{liveMl === null ? t('loading') : t('editLive', { v: num(liveMl) })}</strong>
           <input className="edit-note" placeholder={t('editNote')} aria-label={t('editNote')} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
           <button type="button" className="btn-primary" onClick={saveEdit} disabled={saving || liveMl === null}>{saving ? t('saving') : t('saveEdit')}</button>
           <button type="button" className="btn-small" onClick={stopEditing} disabled={saving}>{t('cancel')}</button>
         </div>
+      )}
+      {agree && !editing && (
+        <p className="compare-legend small" role="status">
+          <span className="sw a" /> {t('onlyShown')} {num(agree.onlyA)} mL
+          <span className="sw b" /> {t('onlyCompared')} {num(agree.onlyB)} mL
+          <span className="sw ab" /> {t('inBoth')} {num(agree.both)} mL
+          <strong>{t('agreementDice', { d: num(agree.dice, 3) })}</strong>
+        </p>
       )}
       {editError && <p className="form-error" role="alert">{editError}</p>}
 
