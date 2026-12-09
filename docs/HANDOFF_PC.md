@@ -1,5 +1,10 @@
 # Bàn giao: chuyển dự án PBL6 từ laptop sang PC
 
+> **Cập nhật 09/12: PC đã dựng xong.** Các điểm dưới đây khác với nội dung gốc:
+> - **PC dùng RTX 5060 nên phải dùng torch 2.8 (CUDA ≥ 12.8)**, không dùng lệnh cài torch 2.5.1/cu121 ở mục 3.3. Image worker cũng đã đổi sang torch 2.8; không quay lại bản khóa 2.5.1 ở mục 3.4.
+> - **Checkpoint có sẵn trên PC** (SegResNet, SwinUNETR, MedNeXt), không phải chép từ laptop. Riêng v4 vẫn thiếu. Web đã có 8 model.
+> - **M3 chưa đủ** chức năng viewer. Việc tiếp theo xem [web/04_product_scope_v2.md](web/04_product_scope_v2.md), thay cho thứ tự ở mục 4.
+>
 > Viết ngày 07/12/2026. Mục đích: trên PC mới, đọc file này là dựng lại được môi trường và biết làm gì tiếp.
 > Lịch: **nộp chính thức ~15/12/2026**, **vấn đáp 31/12/2026**. Nhật ký quyết định web: [web/03_web_decisions_log.md](web/03_web_decisions_log.md).
 

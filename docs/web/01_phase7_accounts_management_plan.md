@@ -1,6 +1,12 @@
 # Giai đoạn 7: Tài khoản, quản lý bệnh nhân và triển khai Docker
 
-> Trạng thái: **đã chốt phạm vi (mục 0), chuẩn bị M0**. Viết ngày 25/11/2026.
+> **Kế hoạch hiện hành là [04_product_scope_v2.md](04_product_scope_v2.md) (từ 08/12).** File này giữ lại để thấy quá trình. Những điểm đã đổi:
+> - Bệnh nhân giả danh (mục 5, 6) → lưu họ tên và thông tin liên lạc.
+> - Mốc ngày ở mục 0 và 4 → nhóm tự sắp lịch. Hạn nộp và ngày vấn đáp giữ nguyên.
+> - Mục 3 ("C lõi", phiên thay JWT) và mục 6 câu 2 (giữ HTML thuần) không được chọn; mục 0 mới là quyết định.
+> - M0–M2 xong; M3 còn thiếu một số chức năng viewer; M4 đang làm (xem file 04, mục 7).
+>
+> Viết ngày 25/11/2026.
 > Mốc thời gian: nộp bản chính thức khoảng **15/12/2026**, thi vấn đáp **31/12/2026**.
 > Tài liệu liên quan: [02_reference_hwolp_brats_analysis.md](02_reference_hwolp_brats_analysis.md) (phân tích đồ án nhóm bạn) và [03_web_decisions_log.md](03_web_decisions_log.md) (nhật ký quyết định).
 

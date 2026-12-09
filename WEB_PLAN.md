@@ -1,5 +1,7 @@
 # Kế hoạch xây dựng web demo PBL6
 
+> **File này chỉ nói về web cũ (`web/`, cổng 8000).** Nền tảng chính hiện nay là `webapp/`, kế hoạch ở [docs/web/04_product_scope_v2.md](docs/web/04_product_scope_v2.md). Mục "Sẽ không làm" (đăng nhập, lưu hồ sơ, DICOM, thông báo) và "không dùng React" chỉ áp dụng cho web cũ.
+>
 > Trạng thái: **giai đoạn 1–6 đã xong và đã test** (backend, trang bác sĩ, duyệt + chế độ bệnh nhân + PDF, chuẩn bị demo, cọ sửa mask, vùng não theo atlas). Còn chờ: người có chuyên môn y khoa duyệt câu chữ.
 > Chạy thử: mở terminal ở thư mục này, gõ `python -m uvicorn web.app:app --port 8000`, rồi mở http://127.0.0.1:8000
 > Nguồn ý tưởng: `big_Q.md`, `gehihi.md`, `gpt.md`, `zanti.md`.

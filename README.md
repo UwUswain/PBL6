@@ -93,9 +93,44 @@ All patient explanation text (Vietnamese and English) lives in `web/static/patie
 
 `web/regions.py` registers the MNI152 brain mask to the DWI brain mask (affine, SimpleITK) and reports lesion volume per lobe-level region, shown in the clinician panel and in patient mode. Atlases in `web/atlas/` are from FSL (MNI Structural Atlas, Harvard-Oxford subcortical) and are licensed for non-commercial use only. Accuracy is lobe level and has not been measured: ISLES has no region labels.
 
+## Clinical Platform (`webapp/`)
+
+The multi-user version of the web demo: accounts and roles, patient records, a GPU job queue and approved results for patients. It reuses `web/inference.py`, `web/regions.py` and `web/config.yaml`, so both apps run the same models.
+
+| Part | Stack |
+|---|---|
+| API | FastAPI + SQLAlchemy + Alembic, PostgreSQL 16 |
+| Frontend | React 19 + Vite + TypeScript, NiiVue viewer |
+| Worker | Python on the GPU, polls the job queue (`FOR UPDATE SKIP LOCKED`) |
+| Proxy | nginx, the only exposed port (8080) |
+
+Roles:
+- **Admin:** create, lock and reset accounts; audit log; job and worker monitoring; model evaluation on labelled test sets (`evaluation_sets` in `web/config.yaml`). No access to clinical data.
+- **Doctor:** patient records (name, birth date, sex, contact details; soft delete and restore), studies, validated DWI/ADC/FLAIR uploads, run a model, 4-panel viewer, mask editing saved as new versions, approve or withdraw a result.
+- **Patient** (`bn-<code>`, issued by the doctor): sees only approved results, as a see-through 3D brain with a plain-language explanation; can edit their own contact details.
+
+Personal data is not encrypted at rest yet: use made-up patients only. This is a decision-support prototype, not a diagnostic device.
+
+Security: Argon2id passwords, JWT RS256 access tokens (10 min) checked against a server-side session, rotating refresh tokens with reuse detection, login lockout, forced password change at first login.
+
+### Run (Docker)
+
+Needs Docker Desktop with WSL2 and an NVIDIA driver. The checkpoints listed in `web/config.yaml` must be present under `experiments/runs/` (mounted read-only into the worker).
+
+```powershell
+cd webapp
+copy .env.example .env   # set POSTGRES_PASSWORD and BOOTSTRAP_ADMIN_PASSWORD
+docker compose up -d --build
+docker compose exec worker python gpu_check.py
+```
+
+Open http://localhost:8080 and sign in as the bootstrap admin (the password must be changed at first login). The worker image uses PyTorch 2.8 + CUDA 12.8, which supports RTX 40xx and 50xx GPUs.
+
+Current plan: [docs/web/04_product_scope_v2.md](docs/web/04_product_scope_v2.md). Design decisions and their reasons: [docs/web/03_web_decisions_log.md](docs/web/03_web_decisions_log.md).
+
 ## Documentation & Decisions
 
 - **[ISLES-2022 Knowledge Vault](notes/00_ISLES2022_Knowledge_Vault.md):** Medical domain context, ischemic cascade, multi-modal MRI signals, and challenge guidelines.
-- **[Model Benchmark Report](Benchmark.md):** Comparative benchmark on ISLES-2022 dataset and selection of **MedNeXt** (MICCAI 2023) as core contribution.
-- **[Cloud GPU Pricing & Training Guide](server_pricing.md):** GPU server rental analysis (RunPod / Vast.ai), budget estimation (~$10 USD), and remote training workflow.
+- **[Model Benchmark Report](docs/Benchmark.md):** Early literature benchmark, which picked MedNeXt. The group's best model since then is **Dual-Encoder SegResNet v4** (5-fold Dice 0.7477, [results](experiments/results/dual_segresnet_v4_5fold_summary.md)); MedNeXt reached 0.512.
+- **[Cloud GPU Pricing & Training Guide](docs/infra_budget.md):** GPU server rental analysis (RunPod / Vast.ai), budget estimation (~$10 USD), and remote training workflow.
 

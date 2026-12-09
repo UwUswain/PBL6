@@ -62,3 +62,13 @@ webapp/frontend/dist/
 # Temporary folders/files anywhere in the repo
 tmp/
 *.tmp
+
+# Archives and reference papers stay on the local machine (heavy files never go to GitHub)
+*.rar
+*.7z
+10papers/
+
+# Local personal notes (kept off GitHub)
+dat1.md
+dat2.md
+experiments/baocao_so_sanh_4runs.md

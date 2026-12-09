@@ -1,5 +1,7 @@
 # Tham khảo: đồ án phân đoạn u não (BraTS) của nhóm bạn cùng lớp
 
+> **Cột "Nhóm mình" là tình trạng ngày 25/11.** Sau đó nhóm đã chọn React, PostgreSQL và JWT RS256 xoay vòng (giống nhóm bạn), và từ 08/12 có lưu họ tên bệnh nhân. Không dùng các câu "không React", "phiên thay vì JWT", "không lưu họ tên" ở mục 5–6 khi vấn đáp.
+>
 > Đọc ngày 25/11/2026. Mục đích: **học ý tưởng giao diện và nghiệp vụ**, không chép code.
 > - Repo: https://github.com/hwolp/Brain-Tumor-Segmentation (nhánh `master`, commit `1389847`).
 > - Bản đọc lưu ở `D:\PBL6-test_model\references\Brain-Tumor-Segmentation`, **ngoài repo của mình**, chỉ đọc.
