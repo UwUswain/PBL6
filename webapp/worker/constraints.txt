@@ -1,0 +1,2 @@
+# The base image already has torch 2.8.0 + CUDA 12.8 (runs on RTX 40xx and 50xx); never let pip replace it (it once pulled torch 2.15/cu132, +10 GB).
+torch==2.8.0

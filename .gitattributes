@@ -1,0 +1,2 @@
+# Vendored libraries are pinned by an SRI hash in web/static/index.html: never convert their line endings
+web/static/vendor/** -text
