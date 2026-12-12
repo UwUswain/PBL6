@@ -3,7 +3,7 @@ import { useI18n, type Key } from '../../lib/i18n'
 
 export function StatusTag({ status }: { status: CaseStatus }) {
   const { t } = useI18n()
-  const tone = status === 'approved' ? 'ok' : status === 'failed' ? 'off' : status === 'awaiting_review' ? 'warn' : ''
+  const tone = status === 'approved' ? 'ok' : status === 'failed' ? 'off' : status === 'awaiting_review' ? 'warn' : status === 'queued' || status === 'running' ? 'info' : ''
   return <span className={`tag ${tone}`}>{t(`st_${status}` as Key)}</span>
 }
 

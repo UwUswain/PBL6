@@ -60,6 +60,9 @@
 | 10/12 | **Làm lại giao diện**, giữ tông đen–đỏ: đỏ chỉ dùng cho nút chính và mục đang mở. Trang ca bệnh chia hai cột (ảnh đứng yên bên trái, các bước bên phải); trang bệnh nhân hai cột; đầu trang dính | Trước đây bác sĩ phải cuộn khỏi ảnh mới chạy AI hoặc xem kết quả |
 | 10/12 | Trang đăng nhập có lát cắt MRI thật kéo được (ca ISLES 0039, nhãn chuyên gia, CC BY 4.0, 72 KB). Chọn ca ổ vừa, không chọn ca nặng | Cho thấy ngay sản phẩm làm gì; bệnh nhân cũng vào trang này |
 | 10/12 | Bỏ font Poppins, dùng Segoe UI/hệ thống. Chuyển động ngắn (dưới 0,3 giây), tắt khi máy bật giảm chuyển động | Poppins không có đủ dấu tiếng Việt và chưa từng được tải kèm |
+| 10/12 | **Bảng màu y tế làm mặc định**: xanh `#2563EB` cho nút và liên kết, teal `#0D9488` cho mục đang chọn, cyan `#38BDF8` cho tiến trình AI, nền `#F8FAFC`, chữ `#0F172A`; màu riêng cho thành công, cảnh báo, lỗi, thông tin. Nút "Màu sắc" vẫn cho đổi sang Ngọc, Đỏ, Xám than và nền Tự động, Sáng, Tối (lưu trên trình duyệt; trang ca chụp mặc định nền tối). Thay quy tắc đen–đỏ, không xanh–trắng ngày 25/11 | Gợi cảm giác tin cậy, sạch, quen với web y tế; mỗi người vẫn đổi được |
+| 10/12 | Bố cục và chữ theo hướng IBM: font **IBM Plex Sans** (OFL 1.1, để sẵn trong `webapp/frontend/src/fonts`), menu bên trái, góc vuông; trang ca chụp 3 cột (ảnh và chạy AI, viewer, kết quả và duyệt) | Tham khảo `awesome-design-md`; font có đủ dấu tiếng Việt, không cần mạng |
+| 10/12 | Tên trên giao diện: **"Stroke MRI"** ở cả hai ngôn ngữ (web mới và web cũ), bỏ "PBL6 …" | Ngắn, dễ nhớ |
 
 ## 2. Việc đang dở
 

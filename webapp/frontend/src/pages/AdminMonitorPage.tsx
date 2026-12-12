@@ -24,7 +24,7 @@ interface Monitor {
     worker_id: string | null; created_at: string; seconds: number | null }[]
 }
 
-const STATE_TAG: Record<string, string> = { succeeded: 'ok', failed: 'off', running: 'warn', queued: 'warn' }
+const STATE_TAG: Record<string, string> = { succeeded: 'ok', failed: 'off', running: 'info', queued: 'info' }
 
 export default function AdminMonitorPage() {
   const { t, lang } = useI18n()

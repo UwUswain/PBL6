@@ -58,7 +58,7 @@ export default function CasePage() {
     return api(`/cases/${id}/volumes/${seq}`, { method: 'PUT', body })
   })
 
-  if (!c) return <p className="muted" role="status">{error || t('loading')}</p>
+  if (!c) return <p className="case-page muted" role="status">{error || t('loading')}</p>
   const selectedModel = models.find((m) => m.name === model)
   const have = new Set(c.volumes.map((v) => v.modality))
   const missing = selectedModel?.required.filter((r) => !have.has(r as 'dwi')) ?? []
@@ -79,19 +79,7 @@ export default function CasePage() {
       {error && <p className="form-error" role="alert">{error}</p>}
 
       <div className={c.volumes.length > 0 ? 'workspace' : ''}>
-      {c.volumes.length > 0 && (
-        <div className="card stage">
-          <h2>{t('viewerTitle')}</h2>
-          <Suspense fallback={<p className="muted">{t('loading')}</p>}>
-            <Viewer caseId={c.id} modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} focusMm={shown?.stats.focus_mm} compareId={compared}
-              editable={!c.approval && !activeJob && c.masks.length > 0}
-              onEditSaved={() => { setViewMask(null); setCompareMask(null); load() }}
-              onReport={shown && !shown.stats.pending ? (image) => act('report', async () => setReport({ image, patient: await api<Patient>(`/patients/${c.patient_id}`) })) : undefined} />
-          </Suspense>
-        </div>
-      )}
-
-      <div className="rail">
+      <div className="setup">
       <div className="card">
         <h2>{t('stepImages')}</h2>
         {c.inputs_locked && <p className="muted small">{t('locked')}</p>}
@@ -145,7 +133,21 @@ export default function CasePage() {
           </div>
         ))}
       </div>
+      </div>
 
+      {c.volumes.length > 0 && (
+        <div className="card stage">
+          <h2>{t('viewerTitle')}</h2>
+          <Suspense fallback={<p className="muted">{t('loading')}</p>}>
+            <Viewer caseId={c.id} modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} focusMm={shown?.stats.focus_mm} compareId={compared}
+              editable={!c.approval && !activeJob && c.masks.length > 0}
+              onEditSaved={() => { setViewMask(null); setCompareMask(null); load() }}
+              onReport={shown && !shown.stats.pending ? (image) => act('report', async () => setReport({ image, patient: await api<Patient>(`/patients/${c.patient_id}`) })) : undefined} />
+          </Suspense>
+        </div>
+      )}
+
+      <div className="rail">
       <div className="card">
         <h2>{t('stepResults')}</h2>
         {c.masks.length === 0 ? <p className="muted">{t('noResults')}</p> : (

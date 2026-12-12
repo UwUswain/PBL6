@@ -1,7 +1,17 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 
 const vi = {
-  appName: 'PBL6 · Phân đoạn nhồi máu não',
+  appName: 'Stroke MRI',
+  theme: 'Màu sắc',
+  palette: 'Bảng màu',
+  palette_medical: 'Xanh y tế',
+  palette_teal: 'Ngọc',
+  palette_red: 'Đỏ',
+  palette_graphite: 'Xám than',
+  mode: 'Nền',
+  mode_auto: 'Tự động (trang ca chụp nền tối)',
+  mode_light: 'Sáng',
+  mode_dark: 'Tối',
   loginTitle: 'Đăng nhập',
   loginHint: 'Tài khoản do quản trị viên cấp. Không có đăng ký công khai.',
   username: 'Tên đăng nhập',
@@ -251,7 +261,17 @@ const vi = {
 type Dict = typeof vi
 
 const en: Dict = {
-  appName: 'PBL6 · Stroke Lesion Segmentation',
+  appName: 'Stroke MRI',
+  theme: 'Colours',
+  palette: 'Palette',
+  palette_medical: 'Medical blue',
+  palette_teal: 'Teal',
+  palette_red: 'Red',
+  palette_graphite: 'Graphite',
+  mode: 'Background',
+  mode_auto: 'Automatic (dark study page)',
+  mode_light: 'Light',
+  mode_dark: 'Dark',
   loginTitle: 'Sign in',
   loginHint: 'Accounts are issued by an administrator. There is no public sign-up.',
   username: 'Username',

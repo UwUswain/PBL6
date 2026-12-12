@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { Brand, LangSwitch } from '../components/AppShell'
+import { Brand, LangSwitch, ThemeSwitch } from '../components/AppShell'
 import { ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useI18n } from '../lib/i18n'
@@ -34,7 +34,7 @@ export default function ChangePasswordPage() {
 
   return (
     <div className="auth-screen">
-      <header className="topbar"><Brand /><LangSwitch /></header>
+      <header className="topbar"><Brand /><div className="topbar-right"><ThemeSwitch /><LangSwitch /></div></header>
       <main className="auth-card">
         <h1>{t('changeTitle')}</h1>
         {user?.must_change_password && <p className="notice">{t('changeForced')}</p>}
@@ -51,7 +51,7 @@ export default function ChangePasswordPage() {
           </label>
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="btn-primary" disabled={busy || !current || !next || !confirm}>{busy ? t('saving') : t('save')}</button>
-          <button type="button" className="btn-ghost dark" onClick={logout}>{t('signOut')}</button>
+          <button type="button" className="btn-ghost" onClick={logout}>{t('signOut')}</button>
         </form>
       </main>
     </div>

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
 
-import { Brand, LangSwitch } from '../components/AppShell'
+import { Brand, LangSwitch, ThemeSwitch } from '../components/AppShell'
 import SliceScroller from '../components/SliceScroller'
 import { ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -40,7 +40,7 @@ export default function LoginPage() {
 
   return (
     <div className="auth-screen">
-      <header className="topbar"><Brand /><LangSwitch /></header>
+      <header className="topbar"><Brand /><div className="topbar-right"><ThemeSwitch /><LangSwitch /></div></header>
       <div className="login-split">
       <section className="login-art">
         <h2>{t('loginHeadline')}</h2>
