@@ -4,7 +4,7 @@
 >
 > Trạng thái: **giai đoạn 1–6 đã xong và đã test** (backend, trang bác sĩ, duyệt + chế độ bệnh nhân + PDF, chuẩn bị demo, cọ sửa mask, vùng não theo atlas). Còn chờ: người có chuyên môn y khoa duyệt câu chữ.
 > Chạy thử: mở terminal ở thư mục này, gõ `python -m uvicorn web.app:app --port 8000`, rồi mở http://127.0.0.1:8000
-> Nguồn ý tưởng: `big_Q.md`, `gehihi.md`, `gpt.md`, `zanti.md`.
+> Nguồn ý tưởng: `big_Q.md`, `gehihi.md`, `gpt.md`, `zanti.md` (đã gỡ khỏi repo ngày 12/12, xem trong lịch sử git).
 > Cách sửa: sửa thẳng vào file này. Chỗ còn cần bạn quyết định được đánh dấu **[CẦN QUYẾT]**.
 
 ## 1. Mục tiêu và phạm vi
