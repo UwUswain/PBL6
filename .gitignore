@@ -49,11 +49,32 @@ experiments/runs/
 experiments/Kaggle/
 experiments/results/*.csv
 
-# Local scratch work
-/tmp/
+# Trọng số model ngoài (DeepISLES/Zenodo), không commit
+external/
+# Atlas FSL nhỏ (~75 KB) cần cho chức năng vùng não của web
+!web/atlas/*.nii.gz
 
-# Local-only notes and reports
+# Secrets, installed libraries and build output, in any folder
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+build/
+.conda/
+*.map
+*.log
+
+# Temporary folders/files anywhere in the repo
+tmp/
+*.tmp
+
+# Archives and reference papers stay on the local machine (heavy files never go to GitHub)
+*.rar
+*.7z
+10papers/
+
+# Local personal notes (kept off GitHub)
 dat1.md
 dat2.md
 experiments/baocao_so_sanh_4runs.md
-docs/10papers.rar

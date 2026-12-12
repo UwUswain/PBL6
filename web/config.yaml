@@ -1,0 +1,181 @@
+# Cấu hình web demo. Đổi model = thêm một mục dưới `models` rồi sửa `default_model`, sau đó khởi động lại server.
+#
+# Mỗi model:
+#   label        Tên hiển thị trên giao diện.
+#   arch         Tên kiến trúc truyền cho src.models.builder.get_model
+#                (segresnet | dual_segresnet | swin_unetr | mednext).
+#   modalities   Thứ tự kênh đầu vào, đúng như lúc train. Chọn từ: dwi, adc, flair, edwi.
+#   checkpoints  Một file = một model; nhiều file = ensemble (lấy trung bình xác suất).
+#   roi_size     Kích thước patch sliding window, đúng như lúc train.
+#   kwargs       Tham số thêm cho kiến trúc (vd. init_filters, fusion_mode).
+#   threshold    Ngưỡng xác suất để ra mask.
+#   min_lesion_ml  Bỏ các ổ nhỏ hơn mức này (mL). 0 = không lọc.
+
+data_dir: ISLES-2022          # nguồn ca mẫu cho demo
+default_model: segresnet_fold0
+
+# Ca hiện ở đầu danh sách khi demo. Chọn trong tập kiểm định fold 0 (model chưa thấy khi train).
+# Danh sách chọn theo kết quả của SegResNet fold 0 (Dice 0.23–0.91); đổi model thì nên chọn lại.
+featured_cases:
+  sub-strokecase0061: {vi: "Ổ rất nhỏ, bán cầu trái", en: "Very small lesion, left hemisphere"}
+  sub-strokecase0121: {vi: "Ổ nhỏ, bán cầu phải", en: "Small lesion, right hemisphere"}
+  sub-strokecase0020: {vi: "Cỡ vừa, bán cầu trái", en: "Medium lesion, left hemisphere"}
+  sub-strokecase0039: {vi: "Cỡ vừa, bán cầu phải", en: "Medium lesion, right hemisphere"}
+  sub-strokecase0201: {vi: "Ổ lớn, bán cầu phải", en: "Large lesion, right hemisphere"}
+  sub-strokecase0010: {vi: "Nhiều ổ rải rác hai bên", en: "Many scattered lesions, both sides"}
+  sub-strokecase0181: {vi: "Ca khó: model bỏ sót nhiều", en: "Hard case: model misses a lot"}
+
+# Bộ ca có nhãn để admin chấm điểm model (webapp/, trang "Đánh giá model"). Khởi động lại worker sau khi sửa.
+#   root   Thư mục dữ liệu, tính từ thư mục dự án (Docker: phải mount thêm trong webapp/docker-compose.yml).
+#   fold   Chỉ dùng cho ISLES-2022: lấy 50 ca kiểm định của fold này, và bỏ các checkpoint đã train trên chúng.
+#   Không có `fold`: mỗi ca một thư mục con chứa dwi.nii.gz, adc.nii.gz, mask.nii.gz, flair.nii.gz (tùy chọn);
+#   ảnh đã tách sọ, mask cùng lưới với DWI.
+evaluation_sets:
+  isles2022_fold0:
+    label: "ISLES-2022, fold 0 (50 ca)"
+    root: ISLES-2022
+    fold: 0
+
+models:
+  segresnet_fold0:
+    label: "SegResNet (DWI+ADC+FLAIR, fold 0)"
+    arch: segresnet
+    modalities: [dwi, adc, flair]
+    checkpoints:
+      - experiments/runs/segresnet_fold0_20260929_003648/best_metric_model.pth
+    roi_size: [96, 96, 32]
+    kwargs: {}
+    threshold: 0.5
+    min_lesion_ml: 0
+    # Hiện ở mục "Về mô hình". Khóa được hiểu: dice, hd95_mm, avd_ml, lcd, lesion_f1.
+    metrics:
+      source: "ISLES-2022, fold 0 validation (50 cases), best epoch 25/30"
+      values: {dice: 0.533}
+
+  # Các model dưới đây dùng checkpoint có sẵn trong experiments/runs. Số Dice = "Best Validation Dice" trong train.log
+  # (fold 1–4 của SegResNet không có log nên lấy trung bình 5 fold trong experiments/results/segresnet_5fold_summary.md).
+  # Ensemble 5 fold: mỗi fold đã thấy 4/5 dữ liệu khi train, nên trên ca mẫu ISLES kết quả sẽ lạc quan hơn thực tế.
+  segresnet_5fold:
+    label: "SegResNet ensemble 5 fold (DWI+ADC+FLAIR)"
+    arch: segresnet
+    modalities: [dwi, adc, flair]
+    checkpoints:
+      - experiments/runs/segresnet_fold0_20260929_003648/best_metric_model.pth
+      - experiments/runs/segresnet_fold1_20260929_205558/best_metric_model.pth
+      - experiments/runs/segresnet_fold2_20260929_223942/best_metric_model.pth
+      - experiments/runs/segresnet_fold3_20260930_001003/best_metric_model.pth
+      - experiments/runs/segresnet_fold4_20260930_014055/best_metric_model.pth
+    roi_size: [96, 96, 32]
+    kwargs: {}
+    threshold: 0.5
+    min_lesion_ml: 0
+    metrics:
+      source: "ISLES-2022, 5-fold validation mean (single models), 30 epochs"
+      values: {dice: 0.5503}
+
+  segresnet_2ch_fold0:
+    label: "SegResNet (DWI+ADC, fold 0)"
+    arch: segresnet
+    modalities: [dwi, adc]
+    checkpoints:
+      - experiments/runs/segresnet_fold0_20261019_144641/best_metric_model.pth
+    roi_size: [96, 96, 32]
+    kwargs: {}
+    threshold: 0.5
+    min_lesion_ml: 0
+    metrics:
+      source: "ISLES-2022, fold 0 validation (50 cases), 30 epochs"
+      values: {dice: 0.526}
+
+  swin_unetr_fold0:
+    label: "SwinUNETR (DWI+ADC+FLAIR, fold 0)"
+    arch: swin_unetr
+    modalities: [dwi, adc, flair]
+    checkpoints:
+      - experiments/runs/swin_unetr_fold0_20261010_215204/best_metric_model.pth
+    roi_size: [96, 96, 32]
+    kwargs: {}
+    threshold: 0.5
+    min_lesion_ml: 0
+    metrics:
+      source: "ISLES-2022, fold 0 validation (50 cases), 30 epochs"
+      values: {dice: 0.586}
+
+  swin_unetr_5fold:
+    label: "SwinUNETR ensemble 5 fold (DWI+ADC+FLAIR)"
+    arch: swin_unetr
+    modalities: [dwi, adc, flair]
+    checkpoints:
+      - experiments/runs/swin_unetr_fold0_20261010_215204/best_metric_model.pth
+      - experiments/runs/swin_unetr_fold1_20261010_235703/best_metric_model.pth
+      - experiments/runs/swin_unetr_fold2_20261011_020628/best_metric_model.pth
+      - experiments/runs/swin_unetr_fold3_20261011_041846/best_metric_model.pth
+      - experiments/runs/swin_unetr_fold4_20261011_062605/best_metric_model.pth
+    roi_size: [96, 96, 32]
+    kwargs: {}
+    threshold: 0.5
+    min_lesion_ml: 0
+    metrics:
+      source: "ISLES-2022, 5-fold validation mean (single models), 30 epochs"
+      values: {dice: 0.627}
+
+  swin_unetr_2ch_fold0:
+    label: "SwinUNETR (DWI+ADC, fold 0)"
+    arch: swin_unetr
+    modalities: [dwi, adc]
+    checkpoints:
+      - experiments/runs/swin_unetr_fold0_20261019_131531/best_metric_model.pth
+    roi_size: [96, 96, 32]
+    kwargs: {}
+    threshold: 0.5
+    min_lesion_ml: 0
+    metrics:
+      source: "ISLES-2022, fold 0 validation (50 cases), 30 epochs"
+      values: {dice: 0.5675}
+
+  swin_unetr_edwi_fold0:
+    label: "SwinUNETR (DWI+ADC+eDWI, fold 0)"
+    arch: swin_unetr
+    modalities: [dwi, adc, edwi]
+    checkpoints:
+      - experiments/runs/swin_unetr_fold0_20261012_135150/best_metric_model.pth
+    roi_size: [96, 96, 32]
+    kwargs: {}
+    threshold: 0.5
+    min_lesion_ml: 0
+    metrics:
+      source: "ISLES-2022, fold 0 validation (50 cases), 30 epochs"
+      values: {dice: 0.490}
+
+  mednext_5fold:
+    label: "MedNeXt ensemble 5 fold (DWI+ADC+FLAIR)"
+    arch: mednext
+    modalities: [dwi, adc, flair]
+    checkpoints:
+      - experiments/runs/mednext_fold0_20261007_211243/best_metric_model.pth
+      - experiments/runs/mednext_fold1_20261008_002357/best_metric_model.pth
+      - experiments/runs/mednext_fold2_20261008_033155/best_metric_model.pth
+      - experiments/runs/mednext_fold3_20261008_064033/best_metric_model.pth
+      - experiments/runs/mednext_fold4_20261008_095106/best_metric_model.pth
+    roi_size: [96, 96, 32]
+    kwargs: {}
+    threshold: 0.5
+    min_lesion_ml: 0
+    metrics:
+      source: "ISLES-2022, 5-fold validation mean (single models), 30 epochs"
+      values: {dice: 0.512}
+
+  # Mẫu cho DualEncoderSegResNet v4 — bỏ dấu # sau khi chép checkpoint về máy.
+  # dual_segresnet_v4:
+  #   label: "DualEncoderSegResNet v4 (DWI+ADC)"
+  #   arch: dual_segresnet
+  #   modalities: [dwi, adc]
+  #   checkpoints:
+  #     - experiments/runs/dual_segresnet_fold0_20261108_070024/best_metric_model.pth
+  #   roi_size: [96, 96, 64]
+  #   kwargs: {init_filters: 32, fusion_mode: bidirectional, deep_supervision: true}
+  #   threshold: 0.5
+  #   min_lesion_ml: 0.008
+  #   metrics:
+  #     source: "ISLES-2022, fold 0 validation (50 cases), with post-processing"
+  #     values: {dice: 0.7075, hd95_mm: 22.70, avd_ml: 2.69, lcd: 5.52, lesion_f1: 0.6331}

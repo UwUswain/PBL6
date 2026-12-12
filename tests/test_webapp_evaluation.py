@@ -1,0 +1,105 @@
+"""Model evaluation: scoring, leak filter, per-case stepping in the worker, admin-only API."""
+
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import nibabel as nib
+import numpy as np
+
+from tests.webapp_env import ADMIN_PASS, ADMIN_USER
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class EvaluationTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        os.environ.setdefault("APP_ROOT", str(ROOT))
+        for p in (ROOT, ROOT / "webapp" / "worker"):
+            sys.path.insert(0, str(p))
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+
+        cls.ctx = TestClient(app)
+        cls.c = cls.ctx.__enter__()
+        login = lambda pw: cls.c.post("/api/v1/auth/login", json={"username": ADMIN_USER, "password": pw})
+        r = login("Strong-New-Pass-42")
+        if r.status_code != 200:  # this file may run first
+            h = {"Authorization": f"Bearer {login(ADMIN_PASS).json()['access_token']}"}
+            r = cls.c.post("/api/v1/auth/change-password", headers=h,
+                           json={"current_password": ADMIN_PASS, "new_password": "Strong-New-Pass-42"})
+        cls.admin = {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.ctx.__exit__(None, None, None)
+
+    def test_leak_filter(self):
+        import evaluate
+
+        cfg = {"checkpoints": [f"experiments/runs/m_fold{k}_2026/best.pth" for k in range(5)]}
+        self.assertEqual([Path(p).parent.name for p in evaluate.unseen_checkpoints(cfg, 0)], ["m_fold0_2026"])
+        self.assertEqual(len(evaluate.unseen_checkpoints(cfg, None)), 5)  # external data: the whole ensemble
+
+    def test_run_from_api_to_summary(self):
+        import evaluate
+
+        from app.db import SessionLocal
+        from app.models import ModelEntry
+
+        root = Path(tempfile.mkdtemp(prefix="pbl6_eval_"))
+        affine = np.diag([10, 10, 10, 1.0])  # 1 voxel = 1 mL
+        gt = np.zeros((8, 8, 8), np.uint8)
+        gt[1:3, 1:3, 1] = 1  # 4 mL, found
+        gt[6, 6, 6] = 1  # 1 mL, missed
+        pred = np.zeros_like(gt)
+        pred[1:3, 1:3, 1] = 1
+        masks = {"a_hit": gt, "b_empty": np.zeros_like(gt), "c_bad_grid": gt[:-1]}
+        for name, mask in masks.items():
+            (root / name).mkdir()
+            for k, data in (("dwi", gt), ("adc", gt), ("mask", mask)):
+                nib.save(nib.Nifti1Image(data, affine), str(root / name / f"{k}.nii.gz"))
+        (root / "d_no_mask").mkdir()
+        config = {"evaluation_sets": {"ext": {"label": "Ext", "root": str(root)}},
+                  "models": {"ev1": {"modalities": ["dwi", "adc"], "checkpoints": ["x_fold1_/b.pth"], "arch": "segresnet"},
+                             "ev2": {"modalities": ["dwi", "flair"], "checkpoints": ["x_fold1_/b.pth"], "arch": "segresnet"}}}
+        evaluate.register_sets(config)
+        with SessionLocal() as db:
+            for name in config["models"]:
+                db.merge(ModelEntry(name=name, label=name, modalities=["dwi"], required=["dwi"], available=True, is_default=False))
+            db.commit()
+
+        url = "/api/v1/admin/evaluations"
+        self.assertEqual(self.c.get(url).status_code, 401)
+        body = {"set_name": "ext", "model_names": ["ev1", "ev2"]}
+        self.assertEqual(self.c.post(url, headers=self.admin, json={**body, "set_name": "nope"}).status_code, 404)
+        self.assertEqual(self.c.post(url, headers=self.admin, json={**body, "model_names": ["nope"]}).status_code, 400)
+        self.assertEqual(self.c.post(url, headers=self.admin, json=body).status_code, 201)
+        self.assertEqual(self.c.post(url, headers=self.admin, json=body).status_code, 409)  # already queued
+
+        with mock.patch.object(evaluate, "predict", lambda paths, cfg: (nib.Nifti1Image(pred, affine), {})):
+            self.assertTrue(evaluate.step(config))  # one case per step
+            run = lambda m: next(r for r in self.c.get(url, headers=self.admin).json()["runs"] if r["model_name"] == m)
+            self.assertEqual((run("ev1")["state"], run("ev1")["done"], run("ev1")["total"]), ("running", 1, 3))
+            while evaluate.step(config):
+                pass
+        s = run("ev1")["summary"]
+        self.assertEqual((run("ev1")["state"], s["n"], s["failed"]), ("succeeded", 2, 1))  # the bad grid is counted
+        self.assertAlmostEqual(s["dice_mean"], (8 / 9 + 0) / 2)
+        self.assertAlmostEqual(s["avd_ml"], (1 + 4) / 2)
+        self.assertEqual((s["no_lesion_cases"], s["no_lesion_false_alarms"]), (1, 1))
+        self.assertEqual([(b["total"], b["missed"]) for b in s["missed"]], [(0, 0), (2, 1), (0, 0)])
+        self.assertEqual(s["worst"][0]["case_id"], "b_empty")
+        self.assertEqual(run("ev2")["state"], "failed")  # needs FLAIR, the set has none
+        self.assertEqual(self.c.post(url, headers=self.admin, json=body).status_code, 201)
+        self.assertEqual(self.c.post(f"{url}/cancel", headers=self.admin).json(), {"cancelled": 2})
+        self.assertFalse(evaluate.step(config))
+
+
+if __name__ == "__main__":
+    unittest.main()
