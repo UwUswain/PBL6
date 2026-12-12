@@ -63,6 +63,7 @@
 | 10/12 | **Bảng màu y tế làm mặc định**: xanh `#2563EB` cho nút và liên kết, teal `#0D9488` cho mục đang chọn, cyan `#38BDF8` cho tiến trình AI, nền `#F8FAFC`, chữ `#0F172A`; màu riêng cho thành công, cảnh báo, lỗi, thông tin. Nút "Màu sắc" vẫn cho đổi sang Ngọc, Đỏ, Xám than và nền Tự động, Sáng, Tối (lưu trên trình duyệt; trang ca chụp mặc định nền tối). Thay quy tắc đen–đỏ, không xanh–trắng ngày 25/11 | Gợi cảm giác tin cậy, sạch, quen với web y tế; mỗi người vẫn đổi được |
 | 10/12 | Bố cục và chữ theo hướng IBM: font **IBM Plex Sans** (OFL 1.1, để sẵn trong `webapp/frontend/src/fonts`), menu bên trái, góc vuông; trang ca chụp 3 cột (ảnh và chạy AI, viewer, kết quả và duyệt) | Tham khảo `awesome-design-md`; font có đủ dấu tiếng Việt, không cần mạng |
 | 10/12 | Tên trên giao diện: **"Stroke MRI"** ở cả hai ngôn ngữ (web mới và web cũ), bỏ "PBL6 …" | Ngắn, dễ nhớ |
+| 12/12 | Gỡ khỏi repo: 4 ghi chú hỏi AI (`big_Q`, `gehihi`, `gpt`, `zanti`), `GEMINI.md`, `docs/Kaggel1111.md`, `docs/V3_150epoch.md`, `notes/day1.md`, `notes/my1sttrain.md`; bỏ theo dõi `docs/10papers.rar` (giữ trên máy). Nội dung cũ vẫn xem được trong lịch sử git | Repo gọn; ý tưởng đã gộp vào `docs/web/04_product_scope_v2.md` |
 
 ## 2. Việc đang dở
 
