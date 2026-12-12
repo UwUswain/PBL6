@@ -78,3 +78,6 @@ tmp/
 dat1.md
 dat2.md
 experiments/baocao_so_sanh_4runs.md
+
+# Images stay local (web assets are .webp/.svg)
+*.png
