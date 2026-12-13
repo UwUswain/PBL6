@@ -12,7 +12,7 @@
 #   min_lesion_ml  Bỏ các ổ nhỏ hơn mức này (mL). 0 = không lọc.
 
 data_dir: ISLES-2022          # nguồn ca mẫu cho demo
-default_model: segresnet_fold0
+default_model: dual_segresnet_v4
 
 # Ca hiện ở đầu danh sách khi demo. Chọn trong tập kiểm định fold 0 (model chưa thấy khi train).
 # Danh sách chọn theo kết quả của SegResNet fold 0 (Dice 0.23–0.91); đổi model thì nên chọn lại.
@@ -165,17 +165,17 @@ models:
       source: "ISLES-2022, 5-fold validation mean (single models), 30 epochs"
       values: {dice: 0.512}
 
-  # Mẫu cho DualEncoderSegResNet v4 — bỏ dấu # sau khi chép checkpoint về máy.
-  # dual_segresnet_v4:
-  #   label: "DualEncoderSegResNet v4 (DWI+ADC)"
-  #   arch: dual_segresnet
-  #   modalities: [dwi, adc]
-  #   checkpoints:
-  #     - experiments/runs/dual_segresnet_fold0_20261108_070024/best_metric_model.pth
-  #   roi_size: [96, 96, 64]
-  #   kwargs: {init_filters: 32, fusion_mode: bidirectional, deep_supervision: true}
-  #   threshold: 0.5
-  #   min_lesion_ml: 0.008
-  #   metrics:
-  #     source: "ISLES-2022, fold 0 validation (50 cases), with post-processing"
-  #     values: {dice: 0.7075, hd95_mm: 22.70, avd_ml: 2.69, lcd: 5.52, lesion_f1: 0.6331}
+  # Model mặc định của demo (tạm thời; v3 nhỉnh hơn v4 một chút theo 5-fold). Tham số khớp configs/dual_segresnet_v4.yaml.
+  dual_segresnet_v4:
+    label: "DualEncoderSegResNet v4 (DWI+ADC)"
+    arch: dual_segresnet
+    modalities: [dwi, adc]
+    checkpoints:
+      - experiments/runs/dual_segresnet_fold0_20261108_070024/best_metric_model.pth
+    roi_size: [96, 96, 64]
+    kwargs: {init_filters: 32, fusion_mode: bidirectional, deep_supervision: true}
+    threshold: 0.5
+    min_lesion_ml: 0.008
+    metrics:
+      source: "ISLES-2022, fold 0 validation (50 cases), with post-processing; lesion F1/LCD use IoU >= 0.2 matching, not the official ISLES scorer"
+      values: {dice: 0.7075, hd95_mm: 22.70, avd_ml: 2.69, lcd: 5.52, lesion_f1: 0.6331}
