@@ -8,6 +8,8 @@ import { midlineX, splitLesions, type Lesion } from '../lib/lesions'
 import { percentileRange, toWL } from '../lib/windowing'
 
 export type Modality = 'dwi' | 'adc' | 'flair'
+/** idle: not editing; editing: open, nothing changed; dirty: unsaved changes; saving: upload in flight. */
+export type EditState = 'idle' | 'editing' | 'dirty' | 'saving'
 type Panel = 'coronal' | 'sagittal' | 'axial' | 'render'
 const PANELS: Panel[] = ['coronal', 'sagittal', 'axial', 'render']
 // Must match .vw-cells in index.css: gap between cells, header strip, inner padding (px).
@@ -33,6 +35,10 @@ interface Props {
   editable?: boolean
   /** Called after an edit was saved as a new version. */
   onEditSaved?: () => void
+  /** Reports the edit session so the page can lock version switching and approval. */
+  onEditStateChange?: (state: EditState) => void
+  /** Label of the shown version (e.g. "v2"), written into the new version's note as its source. */
+  maskLabel?: string
 }
 
 /** Axial slices (in the mask's own voxel grid) that contain lesion, with the in-slice centre of each. */
@@ -78,7 +84,7 @@ function agreement(a: NVImage, b: NVImage): Agreement | null {
   return { dice: sum ? (2 * both) / sum : 1, both: both * ml, onlyA: onlyA * ml, onlyB: onlyB * ml }
 }
 
-export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCount, compareId, editable = false, onEditSaved, onReport }: Props) {
+export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel }: Props) {
   const { t, lang } = useI18n()
   const canvas = useRef<HTMLCanvasElement>(null)
   const nvRef = useRef<Niivue | null>(null)
@@ -111,14 +117,23 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [editError, setEditError] = useState('')
+  // The edit session is tied to the version it started from, not to whatever the page shows later.
+  const [base, setBase] = useState<{ id: string; label: string } | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const baseBitmap = useRef<Uint8Array | null>(null)
 
   const updateLive = useCallback(() => {
     const nv = nvRef.current, mask = maskRef.current
     if (!nv?.drawBitmap || !mask) { setLiveMl(null); return }
-    let n = 0
-    for (const v of nv.drawBitmap) if (v) n++
+    let n = 0, changed = false
+    const start = baseBitmap.current
+    for (let i = 0; i < nv.drawBitmap.length; i++) {
+      if (nv.drawBitmap[i]) n++
+      if (start && (nv.drawBitmap[i] > 0) !== (start[i] > 0)) changed = true
+    }
     const px = mask.hdr!.pixDims
     setLiveMl((n * Math.abs(px[1] * px[2] * px[3])) / 1000)
+    setDirty(changed)  // undo back to the start counts as clean
   }, [])
 
   const layout = useCallback((nv: Niivue, max: Panel | null) => {
@@ -244,11 +259,12 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
   // Editing starts once the DWI background is loaded: the drawing must share the mask's (DWI) grid.
   useEffect(() => {
     const nv = nvRef.current
-    if (!editing || !nv || bg !== 'dwi' || status || !maskRef.current || nv.drawBitmap) return
-    if (!nv.loadDrawing(maskRef.current)) { setEditing(false); setEditError(t('errEdit')); return }
+    if (!editing || !nv || bg !== 'dwi' || status || !base || maskRef.current?.name !== `mask-${base.id}.nii` || nv.drawBitmap) return
+    if (!nv.loadDrawing(maskRef.current)) { setEditing(false); setBase(null); setEditError(t('errEdit')); return }
+    baseBitmap.current = (nv.drawBitmap as Uint8Array | null)?.slice() ?? null  // TS narrowed it to null by the guard above
     nv.setDrawingEnabled(true)
     updateLive()
-  }, [editing, bg, status, updateLive, t])
+  }, [editing, bg, status, base, updateLive, t])
 
   useEffect(() => {
     const nv = nvRef.current
@@ -298,14 +314,41 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
     setEditing(false)
     setLiveMl(null)
     setNote('')
+    setDirty(false)
+    setBase(null)
+    baseBitmap.current = null
   }, [])
 
-  useEffect(() => { if (!editable && editing) stopEditing() }, [editable, editing, stopEditing])
+  // Never end a session on the page's behalf (that silently dropped unsaved edits); saving is blocked instead.
+  const saveBlocked = editing && (!editable || !base || maskId !== base.id)
+
+  const editState: EditState = !editing ? 'idle' : saving ? 'saving' : dirty ? 'dirty' : 'editing'
+  useEffect(() => { onEditStateChange?.(editState) }, [editState, onEditStateChange])
+
+  // Warn before the page goes away with unsaved changes: reload, close, typed URL, and links inside the app.
+  useEffect(() => {
+    if (editState !== 'dirty' && editState !== 'saving') return
+    const unload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    const link = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.('a[href]')
+      if (a && !window.confirm(t('discardEdits'))) { e.preventDefault(); e.stopPropagation() }
+    }
+    window.addEventListener('beforeunload', unload)
+    document.addEventListener('click', link, true)
+    return () => { window.removeEventListener('beforeunload', unload); document.removeEventListener('click', link, true) }
+  }, [editState, t])
 
   function startEditing() {
+    if (!maskId) return
     setEditError('')
+    setBase({ id: maskId, label: maskLabel ?? '' })
     setBg('dwi')
     setEditing(true)
+  }
+
+  function cancelEditing() {
+    if (dirty && !window.confirm(t('discardEdits'))) return
+    stopEditing()
   }
 
   function report() {
@@ -324,7 +367,7 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
 
   async function saveEdit() {
     const nv = nvRef.current
-    if (!nv) return
+    if (!nv || saveBlocked || !base) return
     setSaving(true)
     setEditError('')
     try {
@@ -332,7 +375,10 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
       if (!(bytes instanceof Uint8Array)) throw new Error(t('errEdit'))
       const body = new FormData()
       body.append('file', new Blob([bytes as BlobPart]), 'edited.nii')
-      if (note.trim()) body.append('note', note.trim())
+      // The API keeps no link to the source version, so the note records it.
+      const from = base.label ? t('editFrom', { v: base.label }) : ''
+      const text = [note.trim(), from].filter(Boolean).join(' · ')
+      if (text) body.append('note', text.slice(0, 1000))
       await api(`/cases/${caseId}/masks`, { method: 'POST', body })
       stopEditing()
       onEditSaved?.()
@@ -456,9 +502,11 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
           </label>
           <button type="button" className="btn-small" onClick={() => { nvRef.current?.drawUndo(); updateLive() }}>{t('undo')}</button>
           <strong className="live">{liveMl === null ? t('loading') : t('editLive', { v: num(liveMl) })}</strong>
+          {base?.label && <span className="small">{t('editFrom', { v: base.label })}</span>}
+          {dirty && <span className="dirty small">{t('unsaved')}</span>}
           <input className="edit-note" placeholder={t('editNote')} aria-label={t('editNote')} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
-          <button type="button" className="btn-primary" onClick={saveEdit} disabled={saving || liveMl === null}>{saving ? t('saving') : t('saveEdit')}</button>
-          <button type="button" className="btn-small" onClick={stopEditing} disabled={saving}>{t('cancel')}</button>
+          <button type="button" className="btn-primary" onClick={saveEdit} disabled={saving || liveMl === null || saveBlocked}>{saving ? t('saving') : t('saveEdit')}</button>
+          <button type="button" className="btn-small" onClick={cancelEditing} disabled={saving}>{t('cancel')}</button>
         </div>
       )}
       {agree && !editing && (
@@ -469,6 +517,7 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
           <strong>{t('agreementDice', { d: num(agree.dice, 3) })}</strong>
         </p>
       )}
+      {saveBlocked && <p className="form-error" role="alert">{t('editBlocked')}</p>}
       {editError && <p className="form-error" role="alert">{editError}</p>}
 
       <div className="vw" tabIndex={0} onKeyDown={onKey} aria-label={t('viewerHelp')}>
