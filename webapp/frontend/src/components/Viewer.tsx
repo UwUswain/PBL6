@@ -1,16 +1,21 @@
-import { Niivue, NVImage, SHOW_RENDER } from '@niivue/niivue'
+import { DRAG_MODE, Niivue, NVImage, SHOW_RENDER } from '@niivue/niivue'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, ApiError } from '../lib/api'
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
 import { midlineX, splitLesions, type Lesion } from '../lib/lesions'
+import { percentileRange, toWL } from '../lib/windowing'
 
 export type Modality = 'dwi' | 'adc' | 'flair'
 type Panel = 'coronal' | 'sagittal' | 'axial' | 'render'
 const PANELS: Panel[] = ['coronal', 'sagittal', 'axial', 'render']
 // Must match .vw-cells in index.css: gap between cells, header strip, inner padding (px).
 const GAP = 10, HEAD = 31, PAD = 6
+type Mouse = 'crosshair' | 'windowing' | 'pan'
+type Preset = 'auto' | 'bright' | 'dark' | ''  // '' = set by hand
+// Percentiles of the image's own non-zero voxels: MRI has no fixed intensity scale like CT's HU.
+const PRESETS: Record<'bright' | 'dark', [number, number]> = { bright: [50, 99.9], dark: [1, 50] }
 
 interface Props {
   caseId: string
@@ -83,6 +88,8 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
   const slicesRef = useRef<[number, number, number][]>([])
   const maxRef = useRef<Panel | null>(null)
   const [bg, setBg] = useState<Modality>(modalities.includes('dwi') ? 'dwi' : modalities[0])
+  const bgRef = useRef(bg)
+  bgRef.current = bg
   const [showMask, setShowMask] = useState(true)
   const [opacity, setOpacity] = useState(0.5)
   const [maxPanel, setMaxPanel] = useState<Panel | null>(null)
@@ -94,6 +101,9 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
   const [lesions, setLesions] = useState<Lesion[]>([])
   const [activeLesion, setActiveLesion] = useState(-1)
   const [allLesions, setAllLesions] = useState(false)
+  const [mouse, setMouse] = useState<Mouse>('crosshair')
+  const [presets, setPresets] = useState<Partial<Record<Modality, Preset>>>({})
+  const [wl, setWl] = useState<{ w: number; l: number } | null>(null)
   const [editing, setEditing] = useState(false)
   const [tool, setTool] = useState<'draw' | 'erase'>('draw')
   const [pen, setPen] = useState(2)
@@ -122,6 +132,11 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
     })))
   }, [])
 
+  const showWl = useCallback(() => {
+    const v = nvRef.current?.volumes[0]
+    setWl(v ? toWL({ min: v.cal_min!, max: v.cal_max! }) : null)
+  }, [])
+
   const goTo = useCallback((nv: Niivue, mm: number[]) => {
     nv.scene.crosshairPos = nv.mm2frac(mm as unknown as Parameters<Niivue['mm2frac']>[0], 0, true)
     nv.drawScene()
@@ -146,11 +161,12 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
       nv.setSliceType(nv.sliceTypeMultiplanar)
       nv.onLocationChange = (d) => setLoc((d as { string?: string }).string ?? '')
       nv.onDrawingChanged = () => updateLive()
+      nv.onIntensityChange = () => { showWl(); setPresets((p) => ({ ...p, [bgRef.current]: '' })) }
       observer = new ResizeObserver(() => { if (nv.volumes.length) layout(nv, maxRef.current) })
       observer.observe(nv.canvas!)
     })
     return () => { observer?.disconnect(); nvRef.current = null; cache.current = {}; maskRef.current = null; compareRef.current = null }
-  }, [layout, updateLive])
+  }, [layout, updateLive, showWl])
 
   useEffect(() => {
     maxRef.current = maxPanel
@@ -193,6 +209,7 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
         nv.volumes = [cache.current[bg]!, ...[maskRef.current, compareRef.current].filter((v) => v !== null)]
         nv.setVolume(cache.current[bg]!, 0)
         layout(nv, maxRef.current)
+        showWl()
         if (newMask && focusMm) {
           goTo(nv, focusMm)
           const dz = slicesRef.current.map((s) => Math.abs(voxelMm(maskRef.current!, s)[2] - focusMm[2]))
@@ -232,6 +249,41 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
     nv.setPenValue(tool === 'erase' ? 0 : 1, false)
     nv.opts.penSize = pen
   }, [tool, pen, editing, liveMl === null])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Left button follows the chosen mode (the pen while editing); right always windows, middle always pans.
+  useEffect(() => {
+    nvRef.current?.setMouseEventConfig({
+      leftButton: { primary: editing ? DRAG_MODE.crosshair : DRAG_MODE[mouse] },
+      rightButton: DRAG_MODE.windowing,
+      centerButton: DRAG_MODE.pan,
+    })
+  }, [mouse, editing])
+
+  function applyPreset(p: Preset) {
+    const nv = nvRef.current, v = cache.current[bg]
+    if (!nv || !v || !p) return
+    const r = p === 'auto' ? { min: v.robust_min!, max: v.robust_max! }
+      : percentileRange(v.img as ArrayLike<number>, ...PRESETS[p], v.hdr!.scl_slope, v.hdr!.scl_inter)
+    if (!r || !(r.max > r.min)) return
+    v.cal_min = r.min
+    v.cal_max = r.max
+    nv.updateGLVolume()
+    showWl()
+    setPresets((x) => ({ ...x, [bg]: p }))
+  }
+
+  function zoom(factor: number) {
+    const nv = nvRef.current
+    if (!nv) return
+    const [x, y, z, k] = nv.scene.pan2Dxyzmm
+    nv.setPan2Dxyzmm([x, y, z, Math.min(8, Math.max(0.5, k * factor))])
+  }
+
+  function resetView() {
+    nvRef.current?.setPan2Dxyzmm([0, 0, 0, 1])
+    applyPreset('auto')
+    setMouse('crosshair')
+  }
 
   const stopEditing = useCallback(() => {
     const nv = nvRef.current
@@ -312,6 +364,10 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
       n: () => jumpLesion(1),
       p: () => jumpLesion(-1),
       m: () => setShowMask((v) => !v),
+      r: () => resetView(),
+      '+': () => zoom(1.25),
+      '=': () => zoom(1.25),
+      '-': () => zoom(0.8),
       Escape: () => setMaxPanel(null),
       '0': () => setMaxPanel(null),
       '1': () => setMaxPanel('coronal'),
@@ -323,6 +379,8 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
     if (fn) { e.preventDefault(); fn() }
   }
 
+  // ADC can be stored in mm²/s (~0.0008), so round to significant digits, not decimals.
+  const sig = (x: number) => x.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { maximumSignificantDigits: 3 })
   const num = (x: number, digits = 2) => x.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: digits })
 
   return (
@@ -353,6 +411,30 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
           <button type="button" className="btn-small" onClick={startEditing} disabled={!editable} title={editable ? '' : t('editLocked')}>{t('editStart')}</button>
         )}
         {maskId && onReport && !editing && <button type="button" className="btn-small" onClick={report} disabled={!!status}>{t('exportPdf')}</button>}
+      </div>
+
+      <div className="viewer-tools wl-bar" role="toolbar" aria-label={t('wlTools')}>
+        <div className="seg" role="radiogroup" aria-label={t('leftMouse')}>
+          {(['crosshair', 'windowing', 'pan'] as Mouse[]).map((m) => (
+            <button key={m} type="button" role="radio" aria-checked={!editing && mouse === m} disabled={editing} onClick={() => setMouse(m)}>
+              {t(`mouse_${m}` as Key)}
+            </button>
+          ))}
+        </div>
+        <label className="inline">{t('wlPreset')}
+          <select value={presets[bg] ?? 'auto'} onChange={(e) => applyPreset(e.target.value as Preset)} disabled={!!status}>
+            <option value="auto">{t('wl_auto')}</option>
+            <option value="bright">{t('wl_bright')}</option>
+            <option value="dark">{t('wl_dark')}</option>
+            {presets[bg] === '' && <option value="">{t('wl_custom')}</option>}
+          </select>
+        </label>
+        {wl && <span className="small wl-readout">W {sig(wl.w)} · L {sig(wl.l)}</span>}
+        <div className="seg" role="group" aria-label={t('zoom')}>
+          <button type="button" onClick={() => zoom(0.8)} aria-label={t('zoomOut')} title="−">−</button>
+          <button type="button" onClick={() => zoom(1.25)} aria-label={t('zoomIn')} title="+">+</button>
+        </div>
+        <button type="button" className="btn-small" onClick={resetView} title="R">{t('resetView')}</button>
       </div>
 
       {editing && (

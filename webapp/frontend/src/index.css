@@ -247,6 +247,8 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .seg button:disabled { opacity: .4; cursor: not-allowed; }
 .lesion-nav { display: flex; align-items: center; gap: 6px; }
 .lesion-list { margin-top: 12px; }
+.wl-bar { margin-top: -4px; }
+.wl-readout { font-variant-numeric: tabular-nums; color: var(--color-text-secondary); min-width: 9ch; }
 .lesion-list h3 { margin: 0 0 8px; font-size: 15px; }
 .lesion-list tr.active { background: color-mix(in srgb, var(--color-primary) 10%, transparent); }
 .lesion-list > .btn-small { margin-top: 8px; }
