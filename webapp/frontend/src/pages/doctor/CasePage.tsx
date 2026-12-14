@@ -25,7 +25,7 @@ export default function CasePage() {
   const [allVersions, setAllVersions] = useState(false)
   const [viewMask, setViewMask] = useState<string | null>(null)
   const [compareMask, setCompareMask] = useState<string | null>(null)
-  const [report, setReport] = useState<{ image: string; patient: Patient } | null>(null)
+  const [report, setReport] = useState<{ image: string; radiological: boolean; patient: Patient } | null>(null)
 
   const load = useCallback(() => api<CaseDetail>(`/cases/${id}`).then(setCase), [id])
 
@@ -141,7 +141,7 @@ export default function CasePage() {
             <Viewer caseId={c.id} modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} focusMm={shown?.stats.focus_mm} lesionCount={shown?.stats.pending ? undefined : shown?.stats.lesion_count} compareId={compared}
               editable={!c.approval && !activeJob && c.masks.length > 0}
               onEditSaved={() => { setViewMask(null); setCompareMask(null); load() }}
-              onReport={shown && !shown.stats.pending ? (image) => act('report', async () => setReport({ image, patient: await api<Patient>(`/patients/${c.patient_id}`) })) : undefined} />
+              onReport={shown && !shown.stats.pending ? (image, radiological) => act('report', async () => setReport({ image, radiological, patient: await api<Patient>(`/patients/${c.patient_id}`) })) : undefined} />
           </Suspense>
         </div>
       )}
@@ -190,6 +190,7 @@ export default function CasePage() {
                 )}
               </div>
             )}
+            {shown && !shown.stats.pending && shown.stats.lesion_count === 0 && <p className="notice small" role="status">{t('noLesion')}</p>}
             <div className="versions-head">
               <span>{t('versions', { n: c.masks.length })}</span>
               {shownMask !== defaultMask && (
@@ -218,7 +219,7 @@ export default function CasePage() {
       </div>
       </div>
       {report && shown && (
-        <StudyReport study={c} mask={shown} patient={report.patient} image={report.image} onDone={() => setReport(null)} />
+        <StudyReport study={c} mask={shown} patient={report.patient} image={report.image} radiological={report.radiological} onDone={() => setReport(null)} />
       )}
     </section>
   )

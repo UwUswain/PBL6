@@ -1,4 +1,4 @@
-import { DRAG_MODE, Niivue, NVImage, SHOW_RENDER } from '@niivue/niivue'
+import { DRAG_MODE, Niivue, NVImage, SHOW_RENDER, type NiiVueLocation } from '@niivue/niivue'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, ApiError } from '../lib/api'
@@ -28,7 +28,7 @@ interface Props {
   /** Second mask, to compare two results of the same study. */
   compareId?: string | null
   /** Receives a picture of the current view (PNG data URL) for the printed report. */
-  onReport?: (image: string) => void
+  onReport?: (image: string, radiological: boolean) => void
   /** Doctor may edit (an AI mask exists, not approved, no job running). */
   editable?: boolean
   /** Called after an edit was saved as a new version. */
@@ -71,8 +71,8 @@ function agreement(a: NVImage, b: NVImage): Agreement | null {
     if (label === 3) both++; else if (label === 2) onlyB++; else if (label === 1) onlyA++
     y[i] = label
   }
-  // Same colours as .sw in index.css; two see-through overlays would show the overlap as plain green.
-  b.setColormapLabel({ R: [0, 224, 0, 255], G: [0, 0, 176, 160], B: [0, 0, 0, 0], A: [0, 255, 255, 255], I: [0, 1, 2, 3], labels: ['', 'A', 'B', 'A+B'] })
+  // Same colours as .sw in index.css: blue/orange/purple (Okabe–Ito) stay apart for red–green colour blindness.
+  b.setColormapLabel({ R: [0, 0, 230, 204], G: [0, 114, 159, 121], B: [0, 178, 0, 167], A: [0, 255, 255, 255], I: [0, 1, 2, 3], labels: ['', 'A', 'B', 'A+B'] })
   const px = a.hdr!.pixDims, ml = Math.abs(px[1] * px[2] * px[3]) / 1000
   const sum = 2 * both + onlyA + onlyB
   return { dice: sum ? (2 * both) / sum : 1, both: both * ml, onlyA: onlyA * ml, onlyB: onlyB * ml }
@@ -93,8 +93,8 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
   const [showMask, setShowMask] = useState(true)
   const [opacity, setOpacity] = useState(0.5)
   const [maxPanel, setMaxPanel] = useState<Panel | null>(null)
-  const [radiological, setRadiological] = useState(false)
-  const [loc, setLoc] = useState('')
+  const [radiological, setRadiological] = useState(true)  // screen left = patient right, as in reading rooms
+  const [loc, setLoc] = useState<{ mm: number[]; value?: number; inMask?: boolean } | null>(null)
   const [status, setStatus] = useState<string>('')
   const [lesionInfo, setLesionInfo] = useState({ index: -1, count: 0 })
   const [agree, setAgree] = useState<Agreement | null>(null)
@@ -152,6 +152,8 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
       isColorbar: false,
       dragAndDropEnabled: false,
       multiplanarShowRender: SHOW_RENDER.ALWAYS,
+      isRadiologicalConvention: true,  // a view transform on the RAS-resliced scene (from the affine), not a flip of the data
+      showAllOrientationMarkers: true,  // R/L, A/P, S/I on every side of each slice
     })
     nvRef.current = nv
     if (import.meta.env.DEV) (window as unknown as { __nv?: Niivue }).__nv = nv  // dev-only hook for browser tests
@@ -159,7 +161,12 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
     nv.attachToCanvas(canvas.current!).then(() => {
       nv.canvas!.parentElement!.style.backgroundColor = ''  // NiiVue paints the parent black
       nv.setSliceType(nv.sliceTypeMultiplanar)
-      nv.onLocationChange = (d) => setLoc((d as { string?: string }).string ?? '')
+      nv.onLocationChange = (d) => {
+        const { mm, values } = d as NiiVueLocation
+        const bgv = values.find((v) => v.name === `${bgRef.current}.nii`)
+        const mask = values.find((v) => v.name.startsWith('mask-'))
+        setLoc({ mm: Array.from(mm).slice(0, 3), value: bgv?.value, inMask: mask ? mask.value > 0 : undefined })
+      }
       nv.onDrawingChanged = () => updateLive()
       nv.onIntensityChange = () => { showWl(); setPresets((p) => ({ ...p, [bgRef.current]: '' })) }
       observer = new ResizeObserver(() => { if (nv.volumes.length) layout(nv, maxRef.current) })
@@ -312,7 +319,7 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
     g.fillStyle = '#000'
     g.fillRect(0, 0, out.width, out.height)
     g.drawImage(nv.canvas, 0, 0)
-    onReport?.(out.toDataURL('image/png'))
+    onReport?.(out.toDataURL('image/png'), radiological)
   }
 
   async function saveEdit() {
@@ -406,7 +413,8 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
             </div>
           </>
         )}
-        <label className="check"><input type="checkbox" checked={radiological} onChange={(e) => setRadiological(e.target.checked)} /> {t('radiological')}</label>
+        <button type="button" className="btn-small" aria-pressed={radiological} title={t('radiological')} aria-label={t('radiological')}
+          onClick={() => setRadiological((v) => !v)}>L⇄R</button>
         {maskId && !editing && (
           <button type="button" className="btn-small" onClick={startEditing} disabled={!editable} title={editable ? '' : t('editLocked')}>{t('editStart')}</button>
         )}
@@ -481,7 +489,13 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
           ))}
         </div>
         {status && <div className="vw-status" role="status">{status}</div>}
-        <div className="vw-loc">{loc}</div>
+        {loc && (
+          <div className="vw-loc">
+            {t('locMm')} {loc.mm.map((v) => num(v, 1)).join(', ')}
+            {loc.value !== undefined && ` · ${bg.toUpperCase()} ${sig(loc.value)}`}
+            {loc.inMask !== undefined && ` · ${t('locMask')}: ${t(loc.inMask ? 'yes' : 'no')}`}
+          </div>
+        )}
       </div>
       <p className="muted small">{t(editing ? 'editHelp' : 'viewerHelp')}</p>
 

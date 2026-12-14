@@ -330,7 +330,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 .compare-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; }
 .sw { width: 12px; height: 12px; border-radius: 2px; }
-.sw.a { background: #e00000; } .sw.b { background: #00b000; } .sw.ab { background: #d99000; }
+.sw.a { background: #0072b2; } .sw.b { background: #e69f00; } .sw.ab { background: #cc79a7; }
 .regions { margin-top: 12px; }
 .regions summary { cursor: pointer; font-weight: 600; }
 
