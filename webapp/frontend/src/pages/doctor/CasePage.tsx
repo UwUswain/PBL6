@@ -138,8 +138,7 @@ export default function CasePage() {
 
       {c.volumes.length > 0 && (
         <div className="card stage">
-          <h2>{t('viewerTitle')}</h2>
-          <Suspense fallback={<p className="muted">{t('loading')}</p>}>
+          <Suspense fallback={<><h2>{t('viewerTitle')}</h2><p className="muted">{t('loading')}</p></>}>
             <Viewer caseId={c.id} modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} lesionCount={shown?.stats.pending ? undefined : shown?.stats.lesion_count} compareId={compared}
               editable={!c.approval && !activeJob && c.masks.length > 0}
               onEditSaved={() => { setViewMask(null); setCompareMask(null); load() }}

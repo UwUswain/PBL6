@@ -5,19 +5,17 @@ import { api, ApiError } from '../lib/api'
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
 import { axialSlices, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
-import { percentileRange, toWL } from '../lib/windowing'
+import { toWL } from '../lib/windowing'
 
 export type Modality = 'dwi' | 'adc' | 'flair'
 /** idle: not editing; editing: open, nothing changed; dirty: unsaved changes; saving: upload in flight. */
 export type EditState = 'idle' | 'editing' | 'dirty' | 'saving'
 type Panel = 'coronal' | 'sagittal' | 'axial' | 'render'
-const PANELS: Panel[] = ['coronal', 'sagittal', 'axial', 'render']
-// Must match .vw-cells in index.css: gap between cells, header strip, inner padding (px).
+/** mpr: axial large on the left, coronal and sagittal stacked on the right; quad: four equal panels with 3D. */
+type Grid = 'mpr' | 'quad'
+const PANELS: Record<Grid, Panel[]> = { mpr: ['axial', 'coronal', 'sagittal'], quad: ['coronal', 'sagittal', 'axial', 'render'] }
+// Must match .vw-cells in index.css: gap between cells, header strip, inner padding (px); MPR columns are 2fr 1fr.
 const GAP = 10, HEAD = 31, PAD = 6
-type Mouse = 'crosshair' | 'windowing' | 'pan'
-type Preset = 'auto' | 'bright' | 'dark' | ''  // '' = set by hand
-// Percentiles of the image's own non-zero voxels: MRI has no fixed intensity scale like CT's HU.
-const PRESETS: Record<'bright' | 'dark', [number, number]> = { bright: [50, 99.9], dark: [1, 50] }
 
 interface Props {
   caseId: string
@@ -73,6 +71,10 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
   const slicesRef = useRef<[number, number, number, number][]>([])
   const positioned = useRef(false)  // the opening slice is chosen once per case, never on version or layout changes
   const maxRef = useRef<Panel | null>(null)
+  const [grid, setGrid] = useState<Grid>('mpr')  // temporary default until the DWI | ADC layout (phase C)
+  const gridRef = useRef(grid)
+  gridRef.current = grid
+  const [help, setHelp] = useState(false)
   const [bg, setBg] = useState<Modality>(modalities.includes('dwi') ? 'dwi' : modalities[0])
   const bgRef = useRef(bg)
   bgRef.current = bg
@@ -87,8 +89,6 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
   const [lesions, setLesions] = useState<Lesion[]>([])
   const [activeLesion, setActiveLesion] = useState(-1)
   const [allLesions, setAllLesions] = useState(false)
-  const [mouse, setMouse] = useState<Mouse>('crosshair')
-  const [presets, setPresets] = useState<Partial<Record<Modality, Preset>>>({})
   const [wl, setWl] = useState<{ w: number; l: number } | null>(null)
   const [editing, setEditing] = useState(false)
   const [tool, setTool] = useState<'draw' | 'erase'>('draw')
@@ -116,14 +116,17 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
     setDirty(changed)  // undo back to the start counts as clean
   }, [])
 
+  // One NiiVue instance for every layout: switching only moves panels, so crosshair, version, mask, W/L and drawing stay.
   const layout = useCallback((nv: Niivue, max: Panel | null) => {
     const W = nv.canvas!.clientWidth || 1, H = nv.canvas!.clientHeight || 1
     const type = { coronal: nv.sliceTypeCoronal, sagittal: nv.sliceTypeSagittal, axial: nv.sliceTypeAxial, render: nv.sliceTypeRender }
-    const cells: [number, number, Panel][] = max ? [[0, 0, max]] : [[0, 0, 'coronal'], [1, 0, 'sagittal'], [0, 1, 'axial'], [1, 1, 'render']]
-    const cw = max ? W : (W - GAP) / 2, ch = max ? H : (H - GAP) / 2
-    nv.setCustomLayout(cells.map(([col, row, p]) => ({
+    const hw = (W - GAP) / 2, hh = (H - GAP) / 2, aw = ((W - GAP) * 2) / 3
+    const cells: [number, number, number, number, Panel][] = max ? [[0, 0, W, H, max]]  // x, y, width, height (px)
+      : gridRef.current === 'quad' ? [[0, 0, hw, hh, 'coronal'], [hw + GAP, 0, hw, hh, 'sagittal'], [0, hh + GAP, hw, hh, 'axial'], [hw + GAP, hh + GAP, hw, hh, 'render']]
+        : [[0, 0, aw, H, 'axial'], [aw + GAP, 0, W - GAP - aw, hh, 'coronal'], [aw + GAP, hh + GAP, W - GAP - aw, hh, 'sagittal']]
+    nv.setCustomLayout(cells.map(([x, y, w, h, p]) => ({
       sliceType: type[p],
-      position: [(col * (cw + GAP) + PAD) / W, (row * (ch + GAP) + HEAD) / H, (cw - 2 * PAD) / W, (ch - HEAD - PAD) / H],
+      position: [(x + PAD) / W, (y + HEAD) / H, (w - 2 * PAD) / W, (h - HEAD - PAD) / H],
     })))
   }, [])
 
@@ -164,7 +167,25 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
         setLoc({ mm: Array.from(mm).slice(0, 3), value: bgv?.value, inMask: mask ? mask.value > 0 : undefined })
       }
       nv.onDrawingChanged = () => updateLive()
-      nv.onIntensityChange = () => { showWl(); setPresets((p) => ({ ...p, [bgRef.current]: '' })) }
+      nv.onIntensityChange = () => showWl()
+      nv.onMouseUp = () => showWl()  // DRAG_MODE.windowing changes cal_min/max without firing onIntensityChange
+      // NiiVue 0.69 windowing moves cal_min/max 2 intensity units per pixel and forces width >= 1: fine for DWI/FLAIR
+      // (hundreds to thousands), but ADC in mm²/s spans ~0.005, so one pixel blew it to W = 1. Same gesture and
+      // directions, step scaled to each image's own auto range (as Cornerstone3D does). Display only: data untouched.
+      nv.windowingHandler = (x, y, volIdx = 0) => {
+        const v = nv.volumes[volIdx], ui = nv.uiData
+        if (!v) return
+        const span = v.global_max! - v.global_min!
+        const step = (v.robust_max! - v.robust_min! || span || 1) / 512  // per pixel: 256 px right doubles the width
+        const w = Math.min(Math.max(v.cal_max! - v.cal_min! + 2 * (x - ui.windowX) * step, step), 2 * span || Infinity)
+        const l = Math.min(Math.max((v.cal_max! + v.cal_min!) / 2 - (y - ui.windowY) * step, v.global_min!), v.global_max!)
+        v.cal_min = l - w / 2
+        v.cal_max = l + w / 2
+        nv.refreshLayers(v, 0)
+        ui.windowX = x
+        ui.windowY = y
+        showWl()
+      }
       observer = new ResizeObserver(() => { if (nv.volumes.length) layout(nv, maxRef.current) })
       observer.observe(nv.canvas!)
     })
@@ -175,7 +196,7 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
     maxRef.current = maxPanel
     const nv = nvRef.current
     if (nv?.volumes.length) layout(nv, maxPanel)
-  }, [maxPanel, layout])
+  }, [maxPanel, grid, layout])
 
   useEffect(() => { positioned.current = false }, [caseId])
   useEffect(() => { try { localStorage.setItem('viewer-showMask', showMask ? '1' : '0') } catch { /* not persisted */ } }, [showMask])
@@ -259,26 +280,23 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
     nv.opts.penSize = pen
   }, [tool, pen, editing, liveMl === null])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Left button follows the chosen mode (the pen while editing); right always windows, middle always pans.
+  // No mouse modes: left = crosshair (the pen while editing), right or Ctrl+left = W/L, middle or Shift+left = pan.
+  // Modifiers are off while editing so a held key never turns a pen stroke into something else.
   useEffect(() => {
     nvRef.current?.setMouseEventConfig({
-      leftButton: { primary: editing ? DRAG_MODE.crosshair : DRAG_MODE[mouse] },
+      leftButton: editing ? { primary: DRAG_MODE.crosshair } : { primary: DRAG_MODE.crosshair, withCtrl: DRAG_MODE.windowing, withShift: DRAG_MODE.pan },
       rightButton: DRAG_MODE.windowing,
       centerButton: DRAG_MODE.pan,
     })
-  }, [mouse, editing])
+  }, [editing])
 
-  function applyPreset(p: Preset) {
-    const nv = nvRef.current, v = cache.current[bg]
-    if (!nv || !v || !p) return
-    const r = p === 'auto' ? { min: v.robust_min!, max: v.robust_max! }
-      : percentileRange(v.img as ArrayLike<number>, ...PRESETS[p], v.hdr!.scl_slope, v.hdr!.scl_inter)
-    if (!r || !(r.max > r.min)) return
-    v.cal_min = r.min
-    v.cal_max = r.max
+  /** Auto W/L (NiiVue's robust range) for the given images; each sequence keeps its own W/L. */
+  function autoWl(images: (NVImage | undefined)[]) {
+    const nv = nvRef.current
+    if (!nv) return
+    for (const v of images) if (v && v.robust_max! > v.robust_min!) { v.cal_min = v.robust_min!; v.cal_max = v.robust_max! }
     nv.updateGLVolume()
     showWl()
-    setPresets((x) => ({ ...x, [bg]: p }))
   }
 
   function zoom(factor: number) {
@@ -288,10 +306,10 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
     nv.setPan2Dxyzmm([x, y, z, Math.min(8, Math.max(0.5, k * factor))])
   }
 
+  // Reset: zoom/pan and every sequence's W/L back to default; the crosshair (anatomical position) and version stay.
   function resetView() {
     nvRef.current?.setPan2Dxyzmm([0, 0, 0, 1])
-    applyPreset('auto')
-    setMouse('crosshair')
+    autoWl(Object.values(cache.current))
   }
 
   const stopEditing = useCallback(() => {
@@ -407,7 +425,8 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
       '+': () => zoom(1.25),
       '=': () => zoom(1.25),
       '-': () => zoom(0.8),
-      Escape: () => setMaxPanel(null),
+      '?': () => setHelp((v) => !v),
+      Escape: () => { setHelp(false); setMaxPanel(null) },
       '0': () => setMaxPanel(null),
       '1': () => setMaxPanel('coronal'),
       '2': () => setMaxPanel('sagittal'),
@@ -424,6 +443,13 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
 
   return (
     <div className="viewer-wrap">
+      <div className="viewer-head">
+        <h2>{t('viewerTitle')}</h2>
+        {maskId && !editing && (
+          <button type="button" className="btn-small" onClick={startEditing} disabled={!editable} title={editable ? t('editStartTip') : t('editLocked')}>{t('editStart')}</button>
+        )}
+        {maskId && onReport && !editing && <button type="button" className="btn-small" onClick={report} disabled={!!status} title={t('exportPdfTip')}>{t('exportPdf')}</button>}
+      </div>
       <div className="viewer-tools" role="toolbar" aria-label={t('viewerTools')}>
         <div className="seg" role="radiogroup" aria-label={t('background')}>
           {(['dwi', 'adc', 'flair'] as Modality[]).map((m) => (
@@ -434,48 +460,43 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
         </div>
         {maskId && (
           <>
-            <label className="check"><input type="checkbox" checked={showMask} onChange={(e) => setShowMask(e.target.checked)} /> {t('showMask')}</label>
-            <label className="inline">{t('opacity')}
+            <label className="check" title={t('showMaskTip')}><input type="checkbox" checked={showMask} onChange={(e) => setShowMask(e.target.checked)} /> {t('showMask')}</label>
+            <label className="inline" title={t('opacityTip')}>{t('opacity')}
               <input type="range" min={0.1} max={1} step={0.05} value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} />
             </label>
             <div className="lesion-nav">
-              <button type="button" className="btn-small" onClick={() => jumpLesion(-1)} disabled={!lesionInfo.count} title="P">‹</button>
+              <button type="button" className="btn-small" onClick={() => jumpLesion(-1)} disabled={!lesionInfo.count} title={t('lesionPrevTip')} aria-label={t('lesionPrevTip')}>‹</button>
               <span className="small">{t('lesionSlices', { i: lesionInfo.index + 1 || '–', n: lesionInfo.count })}</span>
-              <button type="button" className="btn-small" onClick={() => jumpLesion(1)} disabled={!lesionInfo.count} title="N">›</button>
+              <button type="button" className="btn-small" onClick={() => jumpLesion(1)} disabled={!lesionInfo.count} title={t('lesionNextTip')} aria-label={t('lesionNextTip')}>›</button>
             </div>
           </>
         )}
-        <button type="button" className="btn-small" aria-pressed={radiological} title={t('radiological')} aria-label={t('radiological')}
-          onClick={() => setRadiological((v) => !v)}>L⇄R</button>
-        {maskId && !editing && (
-          <button type="button" className="btn-small" onClick={startEditing} disabled={!editable} title={editable ? '' : t('editLocked')}>{t('editStart')}</button>
-        )}
-        {maskId && onReport && !editing && <button type="button" className="btn-small" onClick={report} disabled={!!status}>{t('exportPdf')}</button>}
       </div>
 
       <div className="viewer-tools wl-bar" role="toolbar" aria-label={t('wlTools')}>
-        <div className="seg" role="radiogroup" aria-label={t('leftMouse')}>
-          {(['crosshair', 'windowing', 'pan'] as Mouse[]).map((m) => (
-            <button key={m} type="button" role="radio" aria-checked={!editing && mouse === m} disabled={editing} onClick={() => setMouse(m)}>
-              {t(`mouse_${m}` as Key)}
-            </button>
-          ))}
+        <button type="button" className="btn-small" onClick={() => autoWl([cache.current[bg]])} disabled={!!status} title={t('autoWlTip')}>{t('autoWl')}</button>
+        {wl && <span className="small wl-readout" title={t('wlReadoutTip')}>W {sig(wl.w)} · L {sig(wl.l)}</span>}
+        <div className="seg" role="group" aria-label={t('zoom')}>
+          <button type="button" onClick={() => zoom(0.8)} aria-label={t('zoomOut')} title={`${t('zoomOut')} (−)`}>−</button>
+          <button type="button" onClick={() => zoom(1.25)} aria-label={t('zoomIn')} title={`${t('zoomIn')} (+)`}>+</button>
         </div>
-        <label className="inline">{t('wlPreset')}
-          <select value={presets[bg] ?? 'auto'} onChange={(e) => applyPreset(e.target.value as Preset)} disabled={!!status}>
-            <option value="auto">{t('wl_auto')}</option>
-            <option value="bright">{t('wl_bright')}</option>
-            <option value="dark">{t('wl_dark')}</option>
-            {presets[bg] === '' && <option value="">{t('wl_custom')}</option>}
+        <button type="button" className="btn-small" onClick={resetView} title={t('resetTip')}>{t('resetView')}</button>
+        <button type="button" className="btn-small" aria-pressed={radiological} title={t('radiological')} aria-label={t('radiological')}
+          onClick={() => setRadiological((v) => !v)}>L⇄R</button>
+        <label className="inline" title={t('gridTip')}>{t('grid')}
+          <select value={grid} onChange={(e) => { setGrid(e.target.value as Grid); setMaxPanel(null) }}>
+            <option value="mpr">{t('grid_mpr')}</option>
+            <option value="quad">{t('grid_quad')}</option>
           </select>
         </label>
-        {wl && <span className="small wl-readout">W {sig(wl.w)} · L {sig(wl.l)}</span>}
-        <div className="seg" role="group" aria-label={t('zoom')}>
-          <button type="button" onClick={() => zoom(0.8)} aria-label={t('zoomOut')} title="−">−</button>
-          <button type="button" onClick={() => zoom(1.25)} aria-label={t('zoomIn')} title="+">+</button>
-        </div>
-        <button type="button" className="btn-small" onClick={resetView} title="R">{t('resetView')}</button>
+        <button type="button" className="btn-small" aria-expanded={help} aria-controls="viewer-help" onClick={() => setHelp((v) => !v)} title={t('helpTip')} aria-label={t('helpTip')}>?</button>
       </div>
+      {help && (
+        <div id="viewer-help" className="viewer-help" role="region" aria-label={t('helpTip')}>
+          <ul>{t('helpKeys').split('\n').map((line) => <li key={line}>{line}</li>)}</ul>
+          <button type="button" className="btn-small" onClick={() => setHelp(false)}>{t('close')}</button>
+        </div>
+      )}
 
       {editing && (
         <div className="edit-bar" role="toolbar" aria-label={t('editStart')}>
@@ -507,15 +528,15 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
       {editError && <p className="form-error" role="alert">{editError}</p>}
 
       <div className="vw" tabIndex={0} onKeyDown={onKey} aria-label={t('viewerHelp')}>
-        <div className={`vw-cells ${maxPanel ? 'single' : ''}`} aria-hidden="true">
-          {(maxPanel ? [maxPanel] : PANELS).map((p) => (
+        <div className={`vw-cells ${maxPanel ? 'single' : grid}`} aria-hidden="true">
+          {(maxPanel ? [maxPanel] : PANELS[grid]).map((p) => (
             <div key={p} className={`vw-cell ${p}`}><span>{t(`panel_${p}` as Key)}</span></div>
           ))}
         </div>
         <canvas ref={canvas} />
-        <div className={`vw-cells vw-max ${maxPanel ? 'single' : ''}`} role="group" aria-label={t('maximize')}>
-          {(maxPanel ? [maxPanel] : PANELS).map((p) => (
-            <div key={p} className="vw-cell-hit">
+        <div className={`vw-cells vw-max ${maxPanel ? 'single' : grid}`} role="group" aria-label={t('maximize')}>
+          {(maxPanel ? [maxPanel] : PANELS[grid]).map((p) => (
+            <div key={p} className={`vw-cell-hit ${p}`}>
               <button type="button" className="btn-max" onClick={() => setMaxPanel(maxPanel ? null : p)}
                 aria-label={maxPanel ? t('restore') : `${t('maximize')}: ${t(`panel_${p}` as Key)}`}>
                 {maxPanel ? '⤡' : '⤢'}
@@ -533,7 +554,7 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
           </div>
         )}
       </div>
-      <p className="muted small">{t(editing ? 'editHelp' : 'viewerHelp')}</p>
+      <p className="muted small">{t(editing ? 'editHelp' : 'viewerHint')}</p>
 
       {maskId && !editing && lesions.length > 0 && (
         <section className="lesion-list" aria-label={t('lesionList')}>

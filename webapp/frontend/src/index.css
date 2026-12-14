@@ -239,7 +239,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .viewer-wrap { margin-top: 8px; }
 .viewer-tools { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 10px; }
 .viewer-tools label { margin: 0; }
-.viewer-tools label.inline { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+.viewer-tools label.inline { display: flex; align-items: center; gap: 8px; font-weight: 400; white-space: nowrap; }
 .viewer-tools input[type="range"] { width: 90px; min-height: 0; margin: 0; padding: 0; accent-color: var(--color-primary); }
 .seg { display: inline-flex; }
 .seg button { background: var(--color-surface); color: var(--color-text-primary); border: 1px solid var(--color-border); padding: 6px 12px; font: inherit; font-weight: 600; cursor: pointer; min-height: 34px; }
@@ -250,6 +250,10 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .lesion-nav { display: flex; align-items: center; gap: 6px; }
 .lesion-list { margin-top: 12px; }
 .wl-bar { margin-top: -4px; }
+.viewer-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.viewer-head h2 { margin: 0 auto 0 0; }
+.viewer-help { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; margin-bottom: 10px; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: var(--radius); font-size: 13px; }
+.viewer-help ul { margin: 0; padding-left: 18px; columns: 2; column-gap: 24px; }
 .wl-readout { font-variant-numeric: tabular-nums; color: var(--color-text-secondary); min-width: 9ch; }
 .lesion-list h3 { margin: 0 0 8px; font-size: 15px; }
 .lesion-list tr.active { background: color-mix(in srgb, var(--color-primary) 10%, transparent); }
@@ -259,6 +263,8 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .vw canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .vw-cells { position: absolute; inset: 0; display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: 10px; pointer-events: none; }
 .vw-cells.single { grid-template: 1fr / 1fr; }
+.vw-cells.mpr { grid-template: 1fr 1fr / 2fr 1fr; }  /* must match layout() in Viewer.tsx */
+.vw-cells.mpr > .axial { grid-row: span 2; }
 .vw-cell { background: #000; border: 1px solid #262c32; border-top: 2px solid #3a3f47; border-radius: var(--radius); padding: 5px 10px; overflow: hidden; }
 .vw-cell span { font-size: 12px; font-weight: 600; line-height: 18px; color: #aab4bd; display: block; padding-right: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vw-max { z-index: 2; }
