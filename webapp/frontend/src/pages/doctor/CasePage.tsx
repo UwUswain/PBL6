@@ -139,7 +139,7 @@ export default function CasePage() {
         <div className="card stage">
           <h2>{t('viewerTitle')}</h2>
           <Suspense fallback={<p className="muted">{t('loading')}</p>}>
-            <Viewer caseId={c.id} modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} focusMm={shown?.stats.focus_mm} compareId={compared}
+            <Viewer caseId={c.id} modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} focusMm={shown?.stats.focus_mm} lesionCount={shown?.stats.pending ? undefined : shown?.stats.lesion_count} compareId={compared}
               editable={!c.approval && !activeJob && c.masks.length > 0}
               onEditSaved={() => { setViewMask(null); setCompareMask(null); load() }}
               onReport={shown && !shown.stats.pending ? (image) => act('report', async () => setReport({ image, patient: await api<Patient>(`/patients/${c.patient_id}`) })) : undefined} />

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../lib/api'
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
+import { midlineX, splitLesions, type Lesion } from '../lib/lesions'
 
 export type Modality = 'dwi' | 'adc' | 'flair'
 type Panel = 'coronal' | 'sagittal' | 'axial' | 'render'
@@ -17,6 +18,8 @@ interface Props {
   maskId?: string | null
   /** Where to open the view: centre of the largest lesion, in mm. */
   focusMm?: number[] | null
+  /** Lesion count the server computed for this mask, to cross-check the browser's split. */
+  lesionCount?: number
   /** Second mask, to compare two results of the same study. */
   compareId?: string | null
   /** Receives a picture of the current view (PNG data URL) for the printed report. */
@@ -70,7 +73,7 @@ function agreement(a: NVImage, b: NVImage): Agreement | null {
   return { dice: sum ? (2 * both) / sum : 1, both: both * ml, onlyA: onlyA * ml, onlyB: onlyB * ml }
 }
 
-export default function Viewer({ caseId, modalities, maskId, focusMm, compareId, editable = false, onEditSaved, onReport }: Props) {
+export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCount, compareId, editable = false, onEditSaved, onReport }: Props) {
   const { t, lang } = useI18n()
   const canvas = useRef<HTMLCanvasElement>(null)
   const nvRef = useRef<Niivue | null>(null)
@@ -88,6 +91,9 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, compareId,
   const [status, setStatus] = useState<string>('')
   const [lesionInfo, setLesionInfo] = useState({ index: -1, count: 0 })
   const [agree, setAgree] = useState<Agreement | null>(null)
+  const [lesions, setLesions] = useState<Lesion[]>([])
+  const [activeLesion, setActiveLesion] = useState(-1)
+  const [allLesions, setAllLesions] = useState(false)
   const [editing, setEditing] = useState(false)
   const [tool, setTool] = useState<'draw' | 'erase'>('draw')
   const [pen, setPen] = useState(2)
@@ -166,8 +172,15 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, compareId,
           maskRef.current = await loadImage(`/masks/${maskId}/file`, `mask-${maskId}.nii`, 'red', opacity)
           slicesRef.current = lesionSlices(maskRef.current)
           setLesionInfo({ index: -1, count: slicesRef.current.length })
+          const m = maskRef.current, hdr = m.hdr!, px = hdr.pixDims
+          // Midline from DWI like the server; ADC shares its grid, FLAIR does not (length check).
+          const brain = [cache.current.dwi, cache.current[bg]].find((v) => v && v.img!.length === m.img!.length)
+          const mid = brain ? midlineX(brain.img as ArrayLike<number>, hdr.dims.slice(1, 4), hdr.affine) : null
+          setLesions(splitLesions(m.img as ArrayLike<number>, hdr.dims.slice(1, 4), hdr.affine, Math.abs(px[1] * px[2] * px[3]) / 1000, mid))
+          setActiveLesion(-1)
+          setAllLesions(false)
         }
-        if (!maskId) { maskRef.current = null; slicesRef.current = []; setLesionInfo({ index: -1, count: 0 }) }
+        if (!maskId) { maskRef.current = null; slicesRef.current = []; setLesionInfo({ index: -1, count: 0 }); setLesions([]) }
         if (!compareId) compareRef.current = null
         else if (compareRef.current?.name !== `compare-${maskId}-${compareId}.nii`) {
           const other = await loadImage(`/masks/${compareId}/file`, `compare-${maskId}-${compareId}.nii`, 'green', opacity)
@@ -389,6 +402,40 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, compareId,
         <div className="vw-loc">{loc}</div>
       </div>
       <p className="muted small">{t(editing ? 'editHelp' : 'viewerHelp')}</p>
+
+      {maskId && !editing && lesions.length > 0 && (
+        <section className="lesion-list" aria-label={t('lesionList')}>
+          <h3>{t('lesionList')} ({lesions.length})</h3>
+          {lesionCount !== undefined && lesionCount !== lesions.length && (
+            <p className="form-error small" role="status">{t('lesionMismatch', { a: lesions.length, b: lesionCount })}</p>
+          )}
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>#</th><th>{t('volume')}</th><th>{t('hemisphere')}</th><th /></tr></thead>
+              <tbody>
+                {(allLesions ? lesions : lesions.slice(0, 10)).map((l, i) => (
+                  <tr key={i} className={i === activeLesion ? 'active' : ''}>
+                    <td>{i + 1}</td>
+                    <td>{num(l.ml, 3)} mL</td>
+                    <td>{l.side ? t(`hemi_${l.side}` as Key) : '–'}</td>
+                    <td className="row-actions">
+                      <button type="button" className="btn-small" aria-pressed={i === activeLesion}
+                        onClick={() => { const nv = nvRef.current; if (nv) { goTo(nv, l.mm); setActiveLesion(i) } }}>
+                        {t('lesionGo')}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {lesions.length > 10 && (
+            <button type="button" className="btn-small" onClick={() => setAllLesions((v) => !v)}>
+              {allLesions ? t('showLess') : t('showMore', { n: lesions.length - 10 })}
+            </button>
+          )}
+        </section>
+      )}
     </div>
   )
 }
