@@ -21,15 +21,13 @@ export default function CasePage() {
   const [model, setModel] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
-  const [approval, setApproval] = useState({ mask: '', note: '', show: true })
+  const [approval, setApproval] = useState({ note: '', show: true, open: false })
+  const [allVersions, setAllVersions] = useState(false)
   const [viewMask, setViewMask] = useState<string | null>(null)
   const [compareMask, setCompareMask] = useState<string | null>(null)
   const [report, setReport] = useState<{ image: string; patient: Patient } | null>(null)
 
-  const load = useCallback(() => api<CaseDetail>(`/cases/${id}`).then((d) => {
-    setCase(d)
-    setApproval((a) => ({ ...a, mask: a.mask || d.masks[0]?.id || '' }))
-  }), [id])
+  const load = useCallback(() => api<CaseDetail>(`/cases/${id}`).then(setCase), [id])
 
   useEffect(() => {
     load().catch((e) => setError(e.message))
@@ -63,7 +61,8 @@ export default function CasePage() {
   const have = new Set(c.volumes.map((v) => v.modality))
   const missing = selectedModel?.required.filter((r) => !have.has(r as 'dwi')) ?? []
   const approvedMask = c.approval ? c.masks.find((m) => m.id === c.approval!.mask_version_id) : null
-  const shownMask = viewMask ?? approvedMask?.id ?? c.masks[0]?.id ?? null
+  const defaultMask = approvedMask?.id ?? c.masks[0]?.id ?? null
+  const shownMask = viewMask ?? defaultMask
   const shown = c.masks.find((m) => m.id === shownMask)
   const compared = compareMask === shownMask ? null : compareMask
 
@@ -151,9 +150,63 @@ export default function CasePage() {
       <div className="card">
         <h2>{t('stepResults')}</h2>
         {c.masks.length === 0 ? <p className="muted">{t('noResults')}</p> : (
-          <ul className="results">
-            {c.masks.map((m) => <ResultItem key={m.id} m={m} shown={m.id === shownMask} compared={m.id === compared} onView={() => setViewMask(m.id)} onCompare={() => setCompareMask(m.id === compared ? null : m.id)} />)}
-          </ul>
+          <>
+            {c.approval ? (
+              <div className="decision approved" role="status">
+                <strong>✓ {t('approvedAt', { v: approvedMask?.version_no ?? '?', time: f.time(c.approval.approved_at) })}</strong>
+                {c.approval.patient_note && <p className="small">“{c.approval.patient_note}”</p>}
+                {shown && shown.id !== approvedMask?.id && <p className="small warn">{t('viewingOther', { v: shown.version_no })}</p>}
+                <div><button className="btn-small" disabled={!!busy} onClick={() => act('unapprove', () => api(`/cases/${id}/unapprove`, { method: 'POST' }))}>{t('unapprove')}</button></div>
+              </div>
+            ) : shown && (
+              <div className="decision">
+                <span className="eyebrow">{t('viewingDraft')}</span>
+                <strong>v{shown.version_no} · {shown.source === 'ai' ? shown.model_name : t('srcDoctor')}</strong>
+                <span className="small">{shown.stats.pending ? t('pendingStats') : `${f.num(shown.stats.volume_ml)} mL · ${t('lesionsN', { n: shown.stats.lesion_count })} · ${t(`hemi_${shown.stats.hemisphere}` as Key)}`}</span>
+                {!approval.open ? (
+                  <button className="btn-primary" disabled={!!shown.stats.pending || !!activeJob || !!busy} onClick={() => setApproval({ ...approval, open: true })}>
+                    ✓ {t('approveV', { v: shown.version_no })}
+                  </button>
+                ) : (
+                  <div className="decision-form" onKeyDown={(e) => { if (e.key === 'Escape') setApproval({ ...approval, open: false }) }}>
+                    <label>{t('patientNote')}
+                      <textarea autoFocus rows={3} maxLength={2000} value={approval.note} onChange={(e) => setApproval({ ...approval, note: e.target.value })} />
+                    </label>
+                    <label className="check">
+                      <input type="checkbox" checked={approval.show} onChange={(e) => setApproval({ ...approval, show: e.target.checked })} /> {t('showFunctions')}
+                    </label>
+                    <div className="row-actions">
+                      <button className="btn-primary" disabled={!!shown.stats.pending || !!activeJob || !!busy}
+                        onClick={() => act('approve', async () => {
+                          await api(`/cases/${id}/approve`, { method: 'POST', body: JSON.stringify({ mask_version_id: shown.id, patient_note: approval.note || null, show_functions: approval.show }) })
+                          setApproval({ note: '', show: true, open: false })
+                          setViewMask(null)
+                        })}>
+                        {t('confirmApprove', { v: shown.version_no })}
+                      </button>
+                      <button className="btn-small" onClick={() => setApproval({ ...approval, open: false })}>{t('cancel')}</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="versions-head">
+              <span>{t('versions', { n: c.masks.length })}</span>
+              {shownMask !== defaultMask && (
+                <button className="link-btn" onClick={() => setViewMask(null)}>↺ {t('backToDefault', { v: c.masks.find((m) => m.id === defaultMask)?.version_no ?? '?' })}</button>
+              )}
+            </div>
+            <ul className="results">
+              {c.masks.filter((m, i) => allVersions || i < 4 || m.id === shownMask).map((m) => (
+                <ResultItem key={m.id} m={m} shown={m.id === shownMask} approved={m.id === approvedMask?.id}
+                  others={c.masks.filter((o) => o.id !== m.id)} compared={compared}
+                  onView={() => setViewMask(m.id)} onCompare={setCompareMask} />
+              ))}
+            </ul>
+            {c.masks.length > 4 && (
+              <button className="link-btn" onClick={() => setAllVersions((v) => !v)}>{allVersions ? t('showLess') : t('olderVersions', { n: c.masks.length - 4 })}</button>
+            )}
+          </>
         )}
         {shown?.stats.regions && (
           <details className="regions">
@@ -162,37 +215,6 @@ export default function CasePage() {
           </details>
         )}
       </div>
-
-      {c.masks.length > 0 && (
-        <div className="card">
-          <h2>{t('stepApprove')}</h2>
-          {c.approval ? (
-            <>
-              <p className="approved">{t('approvedAt', { v: approvedMask?.version_no ?? '?', time: f.time(c.approval.approved_at) })}</p>
-              {c.approval.patient_note && <p className="note">{c.approval.patient_note}</p>}
-              <button className="btn-small" disabled={!!busy} onClick={() => act('unapprove', () => api(`/cases/${id}/unapprove`, { method: 'POST' }))}>{t('unapprove')}</button>
-            </>
-          ) : (
-            <>
-              <label>{t('approveVersion')}
-                <select value={approval.mask} onChange={(e) => setApproval({ ...approval, mask: e.target.value })}>
-                  {c.masks.filter((m) => !m.stats.pending).map((m) => <option key={m.id} value={m.id}>v{m.version_no} · {m.source === 'ai' ? m.model_name : t('srcDoctor')} · {f.num(m.stats.volume_ml)} mL</option>)}
-                </select>
-              </label>
-              <label>{t('patientNote')}
-                <textarea rows={3} maxLength={2000} value={approval.note} onChange={(e) => setApproval({ ...approval, note: e.target.value })} />
-              </label>
-              <label className="check">
-                <input type="checkbox" checked={approval.show} onChange={(e) => setApproval({ ...approval, show: e.target.checked })} /> {t('showFunctions')}
-              </label>
-              <button className="btn-primary" disabled={!approval.mask || !!activeJob || !!busy}
-                onClick={() => act('approve', () => api(`/cases/${id}/approve`, { method: 'POST', body: JSON.stringify({ mask_version_id: approval.mask, patient_note: approval.note || null, show_functions: approval.show }) }))}>
-                {t('approve')}
-              </button>
-            </>
-          )}
-        </div>
-      )}
       </div>
       </div>
       {report && shown && (
@@ -202,31 +224,42 @@ export default function CasePage() {
   )
 }
 
-function ResultItem({ m, shown, compared, onView, onCompare }: { m: MaskVersion; shown: boolean; compared: boolean; onView: () => void; onCompare: () => void }) {
+function ResultItem({ m, shown, approved, others, compared, onView, onCompare }: {
+  m: MaskVersion; shown: boolean; approved: boolean; others: MaskVersion[]; compared: string | null; onView: () => void; onCompare: (id: string | null) => void
+}) {
   const { t } = useI18n()
   const f = useFormat()
   const top = (m.stats.regions ?? []).filter((r) => r.region && r.share >= 0.15).slice(0, 3)
+  const src = (x: MaskVersion) => (x.source === 'ai' ? t('srcAi') : t('srcDoctorShort'))
   return (
     <li className={`result ${shown ? 'shown' : ''}`}>
-      <div className="result-head">
-        <strong>v{m.version_no} · {m.source === 'ai' ? m.model_name : t('srcDoctor')}</strong>
-        <span className="muted small">{f.time(m.created_at)}</span>
-      </div>
-      {m.note && <p className="muted small">{m.note}</p>}
-      {m.stats.pending ? <p className="muted">{t('pendingStats')}</p> : (
-        <>
-          <p className="result-volume"><strong>{f.num(m.stats.volume_ml)}</strong> mL</p>
-          <p className="small">
-            {t('lesions')}: {m.stats.lesion_count} · {t('hemisphere')}: {t(`hemi_${m.stats.hemisphere}` as Key)}
-            {top.length > 0 && <><br />{top.map((r) => `${f.region(r)} ${Math.round(r.share * 100)}%`).join(', ')}</>}
-          </p>
-        </>
+      <button type="button" className="result-row" onClick={onView} aria-pressed={shown}>
+        <span className="dot" aria-hidden="true" />
+        <strong>v{m.version_no}</strong>
+        <span className={`tag src-${m.source}`}>{src(m)}</span>
+        <span className="result-sum">
+          {m.stats.pending ? t('pendingStats') : <><b>{f.num(m.stats.volume_ml)}</b> mL · {t('lesionsN', { n: m.stats.lesion_count })} · {t(`hemi_${m.stats.hemisphere}` as Key)}</>}
+        </span>
+        {approved && <span className="ok" title={t('st_approved')}>✓<span className="sr-only">{t('st_approved')}</span></span>}
+      </button>
+      {shown && (
+        <div className="result-detail small">
+          <span>{m.source === 'ai' ? `${t('srcAi')} · ${m.model_name}` : t('srcDoctor')} · {f.time(m.created_at)}</span>
+          {m.note && <span>“{m.note}”</span>}
+          {top.length > 0 && <span>{top.map((r) => `${f.region(r)} ${Math.round(r.share * 100)}%`).join(', ')}</span>}
+          <div className="row-actions">
+            {others.length > 0 && (
+              <label className="inline">{t('compareWith')}
+                <select value={compared ?? ''} onChange={(e) => onCompare(e.target.value || null)}>
+                  <option value="">—</option>
+                  {others.map((o) => <option key={o.id} value={o.id}>v{o.version_no} · {src(o)}</option>)}
+                </select>
+              </label>
+            )}
+            <button className="btn-small" onClick={() => downloadFile(`/masks/${m.id}/file`, `mask_v${m.version_no}.nii.gz`)}>{t('download')}</button>
+          </div>
+        </div>
       )}
-      <div className="row-actions">
-        <button className="btn-small" onClick={onView} aria-pressed={shown}>{t(shown ? 'viewing' : 'viewVersion')}</button>
-        {!shown && <button className="btn-small" onClick={onCompare} aria-pressed={compared}>{t('compare')}</button>}
-        <button className="btn-small" onClick={() => downloadFile(`/masks/${m.id}/file`, `mask_v${m.version_no}.nii.gz`)}>{t('download')}</button>
-      </div>
     </li>
   )
 }
