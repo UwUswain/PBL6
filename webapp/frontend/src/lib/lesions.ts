@@ -70,3 +70,55 @@ export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], aff
   }
   return out.sort((p, q) => q.voxels - p.voxels)
 }
+
+/**
+ * Axial slices (third voxel axis) holding mask voxels: [anchor x, anchor y, z, voxel count].
+ * The anchor is the voxel of the slice's largest 8-connected region nearest that region's centroid, so it is always
+ * inside the mask (a centroid of several regions, or of a C-shaped one, can fall on healthy tissue).
+ * Equal-area regions and equidistant voxels: the first in voxel order (lowest y, then x) wins.
+ */
+export function axialSlices(img: ArrayLike<number>, [nx, ny, nz]: number[]): [number, number, number, number][] {
+  const out: [number, number, number, number][] = []
+  const seen = new Uint8Array(nx * ny), stack = new Int32Array(nx * ny)
+  for (let z = 0; z < nz; z++) {
+    const base = z * nx * ny
+    let n = 0, best: number[] = []
+    seen.fill(0)
+    for (let start = 0; start < nx * ny; start++) {
+      if (seen[start] || !(img[base + start] > 0)) continue
+      const region: number[] = []
+      let top = 0
+      stack[top++] = start; seen[start] = 1
+      while (top) {
+        const v = stack[--top], x = v % nx, y = (v - x) / nx
+        region.push(v)
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, yy = y + dy, w = yy * nx + xx
+          if (xx >= 0 && xx < nx && yy >= 0 && yy < ny && !seen[w] && img[base + w] > 0) { seen[w] = 1; stack[top++] = w }
+        }
+      }
+      n += region.length
+      if (region.length > best.length) best = region
+    }
+    if (!n) continue
+    best.sort((a, b) => a - b)  // flood-fill order is not voxel order; sort so ties are deterministic
+    const cx = best.reduce((a, v) => a + (v % nx), 0) / best.length, cy = best.reduce((a, v) => a + Math.floor(v / nx), 0) / best.length
+    let anchor = best[0], d0 = Infinity
+    for (const v of best) { const d = (v % nx - cx) ** 2 + (Math.floor(v / nx) - cy) ** 2; if (d < d0) { d0 = d; anchor = v } }
+    out.push([anchor % nx, Math.floor(anchor / nx), z, n])
+  }
+  return out  // shortcut: assumes the third voxel axis is roughly axial (true for ISLES); reorient for oblique uploads
+}
+
+/** Index of the slice with the most mask voxels; ties go to the one nearest the mask's z-centre, then the lower z. */
+export function largestSlice(slices: [number, number, number, number][]): number {
+  if (!slices.length) return -1
+  const total = slices.reduce((a, s) => a + s[3], 0)
+  const zc = slices.reduce((a, s) => a + s[2] * s[3], 0) / total
+  let best = 0
+  for (let i = 1; i < slices.length; i++) {
+    const [s, b] = [slices[i], slices[best]]
+    if (s[3] > b[3] || (s[3] === b[3] && Math.abs(s[2] - zc) < Math.abs(b[2] - zc))) best = i
+  }
+  return best
+}

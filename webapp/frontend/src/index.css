@@ -266,6 +266,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .btn-max { pointer-events: auto; position: absolute; top: 4px; right: 6px; width: 26px; height: 22px; padding: 0; border: 1px solid #3a3f47; border-radius: 6px; background: #111; color: #d9d9d9; cursor: pointer; font-size: 14px; line-height: 1; }
 .btn-max:hover { border-color: var(--color-primary); color: #fff; }
 .vw-status { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #d9d9d9; background: rgba(0, 0, 0, .7); padding: 8px 14px; border-radius: 6px; z-index: 3; }
+.vw-hidden { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); padding: 3px 10px; font-size: 12.5px; font-weight: 600; color: #1d1405; background: var(--color-warning); border-radius: var(--radius); z-index: 3; pointer-events: none; }
 .vw-loc { position: absolute; left: 0; bottom: 0; max-width: calc(50% - 5px); padding: 3px 10px; font: 12px ui-monospace, Consolas, monospace; color: #cfd8e3; background: rgba(0, 0, 0, .55); border-radius: 0 0 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 2; pointer-events: none; }
 .edit-bar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--color-primary); border-radius: var(--radius); background: color-mix(in srgb, var(--color-primary) 6%, transparent); }
 .edit-bar label { margin: 0; }

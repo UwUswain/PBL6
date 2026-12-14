@@ -1,5 +1,5 @@
 // Self-check for lesions.ts. Run: node src/lib/lesions.check.ts  (Node >= 23 runs TypeScript directly)
-import { midlineX, splitLesions } from './lesions.ts'
+import { axialSlices, largestSlice, midlineX, splitLesions } from './lesions.ts'
 
 function eq(actual: unknown, expected: unknown, what: string) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what}: got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`)
@@ -35,5 +35,25 @@ const shifted = [[2, 0, 0, -10], [0, 1, 0, 0], [0, 0, 1, 5], [0, 0, 0, 1]]
 eq(splitLesions(mask([1, 2, 3]), dims, shifted, 1, null)[0].mm, [-8, 2, 8], 'mm centre')
 eq(midlineX(mask([0, 0, 0], [4, 1, 2]), dims, shifted), -6, 'midline')
 eq(midlineX(mask(), dims, eye), null, 'midline of empty brain')
+
+// Opening slice: most voxels wins; equal areas go to the slice nearest the mask's z-centre.
+eq(largestSlice([]), -1, 'no slices')
+eq(axialSlices(mask([1, 1, 0], [2, 1, 1], [3, 1, 1], [2, 2, 2]), dims).map((s) => [s[2], s[3]]), [[0, 1], [1, 2], [2, 1]], 'per-slice counts')
+// Crosshair anchor: always a mask voxel of the slice's largest 8-connected region, nearest its centroid.
+const anchorIn = (m: Uint8Array) => axialSlices(m, dims).every(([x, y, z]) => m[at(x, y, z)] > 0)
+eq(axialSlices(mask(), dims), [], 'empty mask: no slices')
+eq(axialSlices(mask([3, 2, 1]), dims), [[3, 2, 1, 1]], 'single voxel')
+eq(axialSlices(mask([1, 1, 1], [2, 1, 1], [3, 1, 1]), dims)[0], [2, 1, 1, 3], 'one region: its middle voxel')
+eq(axialSlices(mask([2, 2, 1], [3, 3, 1]), dims)[0].slice(0, 2), [2, 2], 'diagonal voxels are one region (8-connected); tie -> voxel order')
+const split = mask([0, 0, 1], [0, 1, 1], [0, 2, 1], [5, 4, 1])  // 3-voxel column + far single voxel: plain centroid (1.25, 1.75) is empty
+eq(axialSlices(split, dims)[0], [0, 1, 1, 4], 'several regions: largest region, count still the whole slice')
+const ring = mask([1, 1, 1], [2, 1, 1], [3, 1, 1], [1, 2, 1], [3, 2, 1], [1, 3, 1], [2, 3, 1], [3, 3, 1])  // centre (2,2) is a hole
+eq(ring[at(2, 2, 1)], 0, 'ring centroid is outside the mask')
+eq(axialSlices(ring, dims)[0].slice(0, 2), [2, 1], 'ring: nearest mask voxel to the centroid, first in voxel order')
+eq(axialSlices(mask([0, 0, 1], [0, 1, 1], [5, 3, 1], [5, 4, 1]), dims)[0].slice(0, 2), [0, 0], 'equal regions: first in voxel order')
+for (const m of [split, ring, mask([1, 1, 0], [2, 1, 1], [3, 1, 1], [2, 2, 2])]) eq(anchorIn(m), true, 'anchor inside the mask')
+eq(largestSlice(axialSlices(mask([1, 1, 0], [2, 1, 1], [3, 1, 1], [2, 2, 2]), dims)), 1, 'largest area')
+eq(largestSlice(axialSlices(mask([0, 0, 0], [0, 0, 1], [0, 0, 2], [0, 0, 3]), dims)), 1, 'tie: nearest z-centre then lower z')
+eq(largestSlice(axialSlices(mask([0, 0, 1], [0, 0, 2], [0, 0, 3]), dims)), 1, 'tie: middle slice')
 
 console.log('lesions.check: all passed')

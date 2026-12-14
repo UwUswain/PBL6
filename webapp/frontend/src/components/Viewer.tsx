@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../lib/api'
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
-import { midlineX, splitLesions, type Lesion } from '../lib/lesions'
+import { axialSlices, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
 import { percentileRange, toWL } from '../lib/windowing'
 
 export type Modality = 'dwi' | 'adc' | 'flair'
@@ -23,8 +23,6 @@ interface Props {
   caseId: string
   modalities: Modality[]
   maskId?: string | null
-  /** Where to open the view: centre of the largest lesion, in mm. */
-  focusMm?: number[] | null
   /** Lesion count the server computed for this mask, to cross-check the browser's split. */
   lesionCount?: number
   /** Second mask, to compare two results of the same study. */
@@ -41,27 +39,8 @@ interface Props {
   maskLabel?: string
 }
 
-/** Axial slices (in the mask's own voxel grid) that contain lesion, with the in-slice centre of each. */
-function lesionSlices(mask: NVImage): [number, number, number][] {
-  const dims = mask.hdr!.dims
-  const [nx, ny, nz] = [dims[1], dims[2], dims[3]]
-  const img = mask.img as ArrayLike<number>
-  const out: [number, number, number][] = []
-  for (let z = 0; z < nz; z++) {
-    let n = 0, sx = 0, sy = 0
-    const base = z * nx * ny
-    for (let y = 0; y < ny; y++) {
-      for (let x = 0; x < nx; x++) {
-        if (img[base + y * nx + x] > 0) { n++; sx += x; sy += y }
-      }
-    }
-    if (n) out.push([sx / n, sy / n, z])
-  }
-  return out  // shortcut: assumes the third voxel axis is roughly axial (true for ISLES); reorient for oblique uploads
-}
-
 /** Raw voxel -> world mm with the file's affine; NiiVue reorients images, so raw voxels cannot go to frac directly. */
-function voxelMm(mask: NVImage, [i, j, k]: [number, number, number]): number[] {
+function voxelMm(mask: NVImage, [i, j, k]: number[]): number[] {
   return mask.hdr!.affine.slice(0, 3).map((r) => r[0] * i + r[1] * j + r[2] * k + r[3])
 }
 
@@ -84,19 +63,20 @@ function agreement(a: NVImage, b: NVImage): Agreement | null {
   return { dice: sum ? (2 * both) / sum : 1, both: both * ml, onlyA: onlyA * ml, onlyB: onlyB * ml }
 }
 
-export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel }: Props) {
+export default function Viewer({ caseId, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel }: Props) {
   const { t, lang } = useI18n()
   const canvas = useRef<HTMLCanvasElement>(null)
   const nvRef = useRef<Niivue | null>(null)
   const cache = useRef<Partial<Record<Modality, NVImage>>>({})
   const maskRef = useRef<NVImage | null>(null)
   const compareRef = useRef<NVImage | null>(null)
-  const slicesRef = useRef<[number, number, number][]>([])
+  const slicesRef = useRef<[number, number, number, number][]>([])
+  const positioned = useRef(false)  // the opening slice is chosen once per case, never on version or layout changes
   const maxRef = useRef<Panel | null>(null)
   const [bg, setBg] = useState<Modality>(modalities.includes('dwi') ? 'dwi' : modalities[0])
   const bgRef = useRef(bg)
   bgRef.current = bg
-  const [showMask, setShowMask] = useState(true)
+  const [showMask, setShowMask] = useState(() => { try { return localStorage.getItem('viewer-showMask') !== '0' } catch { return true } })
   const [opacity, setOpacity] = useState(0.5)
   const [maxPanel, setMaxPanel] = useState<Panel | null>(null)
   const [radiological, setRadiological] = useState(true)  // screen left = patient right, as in reading rooms
@@ -155,6 +135,7 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
   const goTo = useCallback((nv: Niivue, mm: number[]) => {
     nv.scene.crosshairPos = nv.mm2frac(mm as unknown as Parameters<Niivue['mm2frac']>[0], 0, true)
     nv.drawScene()
+    nv.createOnLocationChange()  // refresh the position line for jumps made in code
   }, [])
 
   // Create NiiVue once.
@@ -196,6 +177,9 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
     if (nv?.volumes.length) layout(nv, maxPanel)
   }, [maxPanel, layout])
 
+  useEffect(() => { positioned.current = false }, [caseId])
+  useEffect(() => { try { localStorage.setItem('viewer-showMask', showMask ? '1' : '0') } catch { /* not persisted */ } }, [showMask])
+
   // Load the background and the mask whenever the selection changes.
   useEffect(() => {
     let cancelled = false
@@ -205,10 +189,9 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
       setStatus(t('loading'))
       try {
         cache.current[bg] ??= await loadImage(`/cases/${caseId}/volumes/${bg}/file`, `${bg}.nii`, 'gray')
-        const newMask = !!maskId && maskRef.current?.name !== `mask-${maskId}.nii`
         if (maskId && maskRef.current?.name !== `mask-${maskId}.nii`) {
           maskRef.current = await loadImage(`/masks/${maskId}/file`, `mask-${maskId}.nii`, 'red', opacity)
-          slicesRef.current = lesionSlices(maskRef.current)
+          slicesRef.current = axialSlices(maskRef.current.img as ArrayLike<number>, maskRef.current.hdr!.dims.slice(1, 4))
           setLesionInfo({ index: -1, count: slicesRef.current.length })
           const m = maskRef.current, hdr = m.hdr!, px = hdr.pixDims
           // Midline from DWI like the server; ADC shares its grid, FLAIR does not (length check).
@@ -232,11 +215,14 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
         nv.setVolume(cache.current[bg]!, 0)
         layout(nv, maxRef.current)
         showWl()
-        if (newMask && focusMm) {
-          goTo(nv, focusMm)
-          const dz = slicesRef.current.map((s) => Math.abs(voxelMm(maskRef.current!, s)[2] - focusMm[2]))
-          setLesionInfo({ index: dz.indexOf(Math.min(...dz)), count: dz.length })
-        }
+        // Position once per case, when its first mask has loaded (an empty one counts: later versions never jump);
+        // no mask yet (AI not run) keeps waiting. Lesion: the largest axial slice; empty: NiiVue's middle slice.
+        const first = maskId && !positioned.current ? largestSlice(slicesRef.current) : -1
+        if (maskId) positioned.current = true
+        if (first >= 0) {
+          goTo(nv, voxelMm(maskRef.current!, slicesRef.current[first]))
+          setLesionInfo({ index: first, count: slicesRef.current.length })
+        } else nv.createOnLocationChange()  // show where the crosshair already is (middle slice on first open)
         setStatus('')
       } catch (e) {
         if (!cancelled) setStatus(String((e as Error).message ?? e))
@@ -538,6 +524,7 @@ export default function Viewer({ caseId, modalities, maskId, focusMm, lesionCoun
           ))}
         </div>
         {status && <div className="vw-status" role="status">{status}</div>}
+        {maskId && !showMask && <div className="vw-hidden" role="status">{t('maskHidden')}</div>}
         {loc && (
           <div className="vw-loc">
             {t('locMm')} {loc.mm.map((v) => num(v, 1)).join(', ')}
