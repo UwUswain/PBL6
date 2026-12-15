@@ -20,7 +20,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     apiClient.setSessionEndHandler(() => setUser(null))
     // A reload loses the in-memory access token; the refresh cookie restores the session.
-    apiClient.refreshSession().then((u) => { setUser(u); setReady(true) })
+    apiClient.refreshSession().catch(() => null).then((u) => { setUser(u); setReady(true) })
   }, [])
 
   const value: Auth = {

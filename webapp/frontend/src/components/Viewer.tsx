@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useBlocker } from 'react-router-dom'
 
-import { api, ApiError, type MaskVersion } from '../lib/api'
+import { api, ApiError, fetchAuthed, type CaseDetail, type MaskVersion } from '../lib/api'
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
 import { axialSlices, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
@@ -21,6 +21,7 @@ type Grid = 'dual' | 'mpr' | 'quad'
 const PANELS: Record<Grid, Panel[]> = { dual: ['axial'], mpr: ['axial', 'coronal', 'sagittal'], quad: ['coronal', 'sagittal', 'axial', 'render'] }
 // Must match .vw-cells in index.css: gap between cells and inner padding (px); MPR columns are 2fr 1fr.
 const GAP = 6, PAD = 4
+const SAVE_TIMEOUT = 60_000  // a mask is a few MB
 
 /** Renders a fragment: toolbar, bars, stage and status line are areas of the study page's grid (.study in index.css). */
 interface Props {
@@ -253,6 +254,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [base, setBase] = useState<{ id: string; label: string } | null>(null)
   const [dirty, setDirty] = useState(false)
   const baseBitmap = useRef<Uint8Array | null>(null)
+  const unsure = useRef(false)  // the last save got no clear answer: it may be on the server already
 
   /** Copy the drawing to the ADC side (same grid: the server checks DWI and ADC at upload). It only displays there. */
   const mirrorDrawing = useCallback(() => {
@@ -582,6 +584,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     setDirty(false)
     setBase(null)
     baseBitmap.current = null
+    unsure.current = false
   }, [])
 
   // Never end a session on the page's behalf (that silently dropped unsaved edits); saving is blocked instead.
@@ -647,6 +650,19 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     onReport?.(out.toDataURL('image/png'), radiological)
   }
 
+  /** The version an unanswered save may have left behind: same note, same voxels (one byte each, at the end of the file;
+   *  the worker rewrites the header). */
+  async function findSaved(bytes: Uint8Array, voxels: number, text: string) {
+    const mine = bytes.subarray(-voxels)
+    const signal = AbortSignal.timeout(SAVE_TIMEOUT)
+    for (const m of (await api<CaseDetail>(`/cases/${caseId}`, { signal })).masks) {
+      if (m.source !== 'doctor' || (m.note ?? '') !== text) continue
+      const there = new Uint8Array(await (await fetchAuthed(`/masks/${m.id}/file`)).arrayBuffer()).subarray(-voxels)
+      if (there.length === voxels && there.every((x, i) => x === mine[i])) return m
+    }
+    return null
+  }
+
   async function saveEdit() {
     const nv = nvRef.current
     if (!nv || saveBlocked || !base) return
@@ -661,11 +677,14 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       const from = base.label ? t('editFrom', { v: base.label }) : ''
       const text = [note.trim(), from].filter(Boolean).join(' · ')
       if (text) body.append('note', text.slice(0, 1000))
-      const saved = await api<MaskVersion>(`/cases/${caseId}/masks`, { method: 'POST', body })
+      const saved = (unsure.current && await findSaved(bytes, nv.drawBitmap!.length, text.slice(0, 1000)))
+        || await api<MaskVersion>(`/cases/${caseId}/masks`, { method: 'POST', body, signal: AbortSignal.timeout(SAVE_TIMEOUT) })
       stopEditing()
       onEditSaved?.(saved)
     } catch (e) {
-      setEditError(e instanceof ApiError ? e.message : String((e as Error).message ?? e))
+      const status = e instanceof ApiError ? e.status : null
+      if (status === 0 || (status ?? 0) >= 500) unsure.current = true
+      setEditError(status === 0 ? t('errSaveNetwork') : status !== null && status >= 500 ? t('errSaveServer', { s: status }) : String((e as Error).message ?? e))
     } finally {
       setSaving(false)
     }
@@ -809,11 +828,11 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
             <label className="inline">{t('penSize')} {pen}
               <input type="range" min={1} max={10} value={pen} onChange={(e) => setPen(Number(e.target.value))} />
             </label>
-            <button type="button" className="btn-small" onClick={() => { nvRef.current?.drawUndo(); updateLive() }}>{t('undo')}</button>
+            <button type="button" className="btn-small" disabled={saving} onClick={() => { nvRef.current?.drawUndo(); updateLive() }}>{t('undo')}</button>
             <strong className="live">{liveMl === null ? t('loading') : t('editLive', { v: num(liveMl) })}</strong>
             {base?.label && <span className="small">{t('editFrom', { v: base.label })}</span>}
             {dirty && <span className="dirty small">{t('unsaved')}</span>}
-            <input className="edit-note" placeholder={t('editNote')} aria-label={t('editNote')} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+            <input className="edit-note" placeholder={t('editNote')} aria-label={t('editNote')} value={note} maxLength={1000} disabled={saving} onChange={(e) => setNote(e.target.value)} />
             <button type="button" className="btn-primary" onClick={saveEdit} disabled={saving || liveMl === null || saveBlocked}>{saving ? t('saving') : t('saveEdit')}</button>
             <button type="button" className="btn-small" onClick={cancelEditing} disabled={saving}>{t('cancel')}</button>
           </div>
@@ -822,7 +841,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
         {editError && <p className="form-error" role="alert">{editError}</p>}
       </div>
 
-      <div className="vw" tabIndex={0} onKeyDown={onKey} aria-label={t('viewerHelp')}>
+      <div className="vw" inert={saving /* a stroke made now would not be in the upload */} tabIndex={0} onKeyDown={onKey} aria-label={t('viewerHelp')}>
         <div className={`vw-cells ${cellClass}`} aria-hidden="true">
           {boxes.map((b) => <div key={b.key} className={`vw-cell ${b.key}${editing && pair && b.m === 'dwi' ? ' drawing' : ''}${pair && !linked && b.m === side ? ' turn' : ''}`} />)}
         </div>

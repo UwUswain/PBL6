@@ -37,8 +37,12 @@ export function setSessionEndHandler(fn: () => void) {
   onSessionEnd = fn
 }
 
+/** fetch, with "no answer" (offline, timed out, cut off) as status 0. The server may still have done the work. */
+const request = (url: string, init?: RequestInit) => fetch(url, init).catch(noAnswer)
+const noAnswer = (e: Error): never => { throw new ApiError(0, e.message) }
+
 async function parse<T>(res: Response): Promise<T> {
-  if (res.ok) return (res.status === 204 ? undefined : await res.json()) as T
+  if (res.ok) return (res.status === 204 ? undefined : await res.json().catch(noAnswer)) as T
   const body = await res.json().catch(() => ({}))
   const detail = typeof body.detail === 'string' ? body.detail : res.statusText
   throw new ApiError(res.status, detail, Number(res.headers.get('retry-after')) || undefined)
@@ -49,11 +53,11 @@ function take(t: TokenOut): User {
   return t.user
 }
 
-/** Uses the refresh cookie; one refresh at a time even if many requests hit 401 together. */
+/** Uses the refresh cookie; one refresh at a time even if many requests hit 401 together.
+ *  null only when the server refuses the session (401); throws when it could not be asked, which ends nothing. */
 export function refreshSession(): Promise<User | null> {
-  refreshing ??= fetch('/api/v1/auth/refresh', { method: 'POST' })
-    .then((r) => (r.ok ? r.json().then(take) : null))
-    .catch(() => null)
+  refreshing ??= request('/api/v1/auth/refresh', { method: 'POST', signal: AbortSignal.timeout(30_000) })
+    .then((r) => (r.status === 401 ? null : parse<TokenOut>(r).then(take)))
     .finally(() => { refreshing = null })
   return refreshing
 }
@@ -62,7 +66,7 @@ export async function api<T>(path: string, init: RequestInit = {}, retried = fal
   const headers = new Headers(init.headers)
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
-  const res = await fetch(`/api/v1${path}`, { ...init, headers })
+  const res = await request(`/api/v1${path}`, { ...init, headers })
   if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
     if (await refreshSession()) return api<T>(path, init, true)
     accessToken = null
