@@ -204,7 +204,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const slicesRef = useRef<[number, number, number, number][]>([])
   const positioned = useRef(false)  // the opening slice is chosen once per case, never on version or layout changes
   const maxRef = useRef<Panel | null>(null)
-  const [grid, setGrid] = useState<Grid>('mpr')  // temporary default until the DWI | ADC layout (phase C)
+  const [grid, setGrid] = useState<Grid>('dual')  // falls back to MPR when the study has no ADC
   const canDual = modalities.includes('dwi') && modalities.includes('adc')
   const view: Grid = grid === 'dual' && !canDual ? 'mpr' : grid
   const dual = view === 'dual'

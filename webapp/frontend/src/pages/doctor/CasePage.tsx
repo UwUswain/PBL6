@@ -213,7 +213,8 @@ export default function CasePage() {
 
       {c.volumes.length > 0 && user ? (
         <Suspense fallback={<p className="study-empty muted" role="status">{t('loading')}</p>}>
-          <Viewer caseId={c.id} userId={user.id} lesionSlot={lesionSlot} pdfSlot={pdfSlot}
+          {/* The key changes only when an image is uploaded or replaced (impossible once the AI has run): the viewer caches images. */}
+          <Viewer key={c.volumes.map((v) => v.uploaded_at).join()} caseId={c.id} userId={user.id} lesionSlot={lesionSlot} pdfSlot={pdfSlot}
             modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} lesionCount={shown?.stats.pending ? undefined : shown?.stats.lesion_count} compareId={compared}
             editable={!c.approval && !activeJob && c.masks.length > 0}
             onEditSaved={(saved) => { show(saved); setCompareMask(null); load() }}
