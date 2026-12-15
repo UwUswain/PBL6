@@ -1,10 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import { api, ApiError, downloadFile, type CaseDetail, type MaskVersion, type ModelInfo, type Patient } from '../../lib/api'
+import { MainMenu } from '../../components/AppShell'
 import type { EditState, Modality } from '../../components/Viewer'
+import { useAuth } from '../../lib/auth'
 import { useI18n, type Key } from '../../lib/i18n'
+import { effective, READING, type PanelKey } from '../../lib/workspace'
 import { RegionTable, StatusTag, useFormat } from './common'
+import Panel from './Panel'
 import StudyReport from './StudyReport'
 
 // NiiVue is ~1 MB of JS: load it only when a study page opens.
@@ -27,8 +31,37 @@ export default function CasePage() {
   const [compareMask, setCompareMask] = useState<string | null>(null)
   const [edit, setEdit] = useState<EditState>('idle')
   const [report, setReport] = useState<{ image: string; radiological: boolean; patient: Patient } | null>(null)
+  const { user } = useAuth()
+  // Panels: what the doctor chose, plus a temporary state of the left one (never part of the choice).
+  const [layout, setLayout] = useState(READING)
+  const [tempLeft, setTempLeft] = useState<boolean | null>(null)
+  const [front, setFront] = useState<PanelKey>('r')
+  const [width, setWidth] = useState(() => window.innerWidth)
+  const fell = useRef({ l: false, r: false })
+  // Filled by the viewer, which owns the lesion list and the picture for the PDF.
+  const [lesionSlot, setLesionSlot] = useState<HTMLElement | null>(null)
+  const [pdfSlot, setPdfSlot] = useState<HTMLElement | null>(null)
+  // Highest version the doctor has been shown; anything newer is announced, never switched to.
+  const [seenNo, setSeenNo] = useState(0)
+  const opened = useRef<'empty' | 'results' | null>(null)
+  const [firstResult, setFirstResult] = useState(false)
 
-  const load = useCallback(() => api<CaseDetail>(`/cases/${id}`).then(setCase), [id])
+  const load = useCallback(() => api<CaseDetail>(`/cases/${id}`).then((d) => {
+    setCase(d)
+    if (!d.masks.length) { opened.current = 'empty'; return }
+    if (opened.current === 'results') return
+    // Pin the version on screen when results are first seen: a later AI run must not replace it on its own.
+    setFirstResult(opened.current === 'empty')
+    opened.current = 'results'
+    setViewMask(d.approval?.mask_version_id ?? d.masks[0].id)
+    setSeenNo(d.masks[0].version_no)
+  }), [id])
+
+  useEffect(() => {
+    const onResize = () => setWidth(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
   useEffect(() => {
     load().catch((e) => setError(e.message))
@@ -57,7 +90,33 @@ export default function CasePage() {
     return api(`/cases/${id}/volumes/${seq}`, { method: 'PUT', body })
   })
 
-  if (!c) return <p className="case-page muted" role="status">{error || t('loading')}</p>
+  const eff = effective(layout, width, tempLeft, fell.current)
+  useEffect(() => { fell.current = { l: eff.l.fallback, r: eff.r.fallback } })
+
+  function togglePanel(k: PanelKey) {
+    setFront(k)
+    if (k === 'l') {
+      setTempLeft(null)
+      if (tempLeft !== null && tempLeft !== layout.l.open) return  // undoing a temporary state is not a choice
+    }
+    setLayout({ ...layout, [k]: { ...layout[k], open: !layout[k].open } })
+  }
+
+  // An open overlay on the left covers DWI, where the drawing happens: close it once when an edit starts, restore it after.
+  function onEditState(state: EditState) {
+    setEdit(state)
+    if (state === 'idle') setTempLeft((v) => (edit === 'idle' ? v : null))
+    else if (edit === 'idle' && eff.l.open && eff.l.mode === 'overlay') setTempLeft(false)
+  }
+
+  if (!c) {
+    return (
+      <section className="case-page study">
+        <header className="study-head"><MainMenu /><Link to="/doctor">← {t('navPatients')}</Link></header>
+        <p className="study-empty muted" role="status">{error || t('loading')}</p>
+      </section>
+    )
+  }
   const selectedModel = models.find((m) => m.name === model)
   const have = new Set(c.volumes.map((v) => v.modality))
   const missing = selectedModel?.required.filter((r) => !have.has(r as 'dwi')) ?? []
@@ -67,20 +126,36 @@ export default function CasePage() {
   const shown = c.masks.find((m) => m.id === shownMask)
   const compared = compareMask === shownMask ? null : compareMask
   const locked = edit !== 'idle'  // an open edit session pins the shown version
+  const newest = c.masks[0]
+  const fresh = newest && seenNo && newest.version_no > seenNo ? newest : null
+  const failed = !activeJob && c.jobs[0]?.state === 'failed'
+  const show = (m: MaskVersion) => { setViewMask(m.id); setSeenNo((n) => Math.max(n, m.version_no)); setFirstResult(false) }
 
   return (
-    <section className="case-page">
-      <p><Link to={`/doctor/patients/${c.patient_id}`}>← {t('patientTitle', { code: c.patient_code })}</Link></p>
-      <div className="case-head">
-        <h1>{t('caseTitle', { code: c.patient_code })}</h1>
+    <section className="case-page study" style={{ '--l': eff.l.open && eff.l.mode === 'push' ? `${eff.l.w}px` : '0px', '--r': eff.r.open && eff.r.mode === 'push' ? `${eff.r.w}px` : '0px' } as React.CSSProperties}>
+      <header className="study-head">
+        <MainMenu />
+        <Link to={`/doctor/patients/${c.patient_id}`} title={t('patientTitle', { code: c.patient_code })}>←</Link>
+        <h1>{c.patient_code}</h1>
+        <span className="muted study-meta" title={c.notes ?? undefined}>{[c.study_date && f.date(c.study_date), c.notes].filter(Boolean).join(' · ')}</span>
         <StatusTag status={c.status} />
-        <span className="muted">{t('studyDate')}: {f.date(c.study_date)}{c.notes ? ` · ${c.notes}` : ''}</span>
-      </div>
-      <p className="notice" role="note">{t('aiDisclaimer')}</p>
-      {error && <p className="form-error" role="alert">{error}</p>}
+        {shown && <span className={`tag ${approvedMask?.id === shown.id ? 'ok' : 'warn'}`}>{t('showingV', { v: shown.version_no })} · {t(approvedMask?.id === shown.id ? 'st_approved' : 'notApproved')}</span>}
+        <span role="status" className="ai-chip">
+          {activeJob ? <button type="button" className="btn-small" onClick={() => { if (!eff.l.open) togglePanel('l') }}><span className="dot pulse" />{t('aiRunning')}{activeJob.stage ? `: ${t(`stage_${activeJob.stage}` as Key)}` : ''}</button>
+            : fresh ? <button type="button" className="btn-small new" disabled={locked} title={locked ? t('aiNewLocked') : undefined} onClick={() => show(fresh)}><span className="dot" />{t('aiNew', { v: fresh.version_no })}</button>
+              : failed ? <button type="button" className="btn-small bad" onClick={() => { if (!eff.l.open) togglePanel('l') }}><span className="dot" />{t('aiFailed')}</button>
+                : firstResult && shown ? <span className="tag ok">{t('aiFirst', { v: shown.version_no })}</span> : null}
+        </span>
+        <span className="push-right" />
+        <div className="seg" role="group" aria-label="Panel">
+          <button type="button" aria-pressed={eff.l.open} title={t('panelToggleTip')} onClick={() => togglePanel('l')}>{t('panelData')}</button>
+          <button type="button" aria-pressed={eff.r.open} title={t('panelToggleTip')} onClick={() => togglePanel('r')}>{t('panelResults')}</button>
+        </div>
+      </header>
+      {error && <p className="form-error study-error" role="alert">{error} <button type="button" className="link-btn" onClick={() => setError('')}>{t('close')}</button></p>}
 
-      <div className={c.volumes.length > 0 ? 'workspace' : ''}>
-      <div className="setup">
+      <Panel side="l" title={t('panelData')} state={eff.l} chosen={layout.l.mode} front={front === 'l'} onFront={() => setFront('l')}
+        onMode={(mode) => setLayout({ ...layout, l: { ...layout.l, mode } })} onClose={() => togglePanel('l')}>
       <div className="card">
         <h2>{t('stepImages')}</h2>
         {c.inputs_locked && <p className="muted small">{t('locked')}</p>}
@@ -134,23 +209,22 @@ export default function CasePage() {
           </div>
         ))}
       </div>
-      </div>
+      </Panel>
 
-      {c.volumes.length > 0 && (
-        <div className="card stage">
-          <Suspense fallback={<><h2>{t('viewerTitle')}</h2><p className="muted">{t('loading')}</p></>}>
-            <Viewer caseId={c.id} modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} lesionCount={shown?.stats.pending ? undefined : shown?.stats.lesion_count} compareId={compared}
-              editable={!c.approval && !activeJob && c.masks.length > 0}
-              onEditSaved={() => { setViewMask(null); setCompareMask(null); load() }}
-              onEditStateChange={setEdit} maskLabel={shown ? `v${shown.version_no}` : undefined}
-              onReport={shown && !shown.stats.pending ? (image, radiological) => act('report', async () => setReport({ image, radiological, patient: await api<Patient>(`/patients/${c.patient_id}`) })) : undefined} />
-          </Suspense>
-        </div>
-      )}
+      {c.volumes.length > 0 && user ? (
+        <Suspense fallback={<p className="study-empty muted" role="status">{t('loading')}</p>}>
+          <Viewer caseId={c.id} userId={user.id} lesionSlot={lesionSlot} pdfSlot={pdfSlot}
+            modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} lesionCount={shown?.stats.pending ? undefined : shown?.stats.lesion_count} compareId={compared}
+            editable={!c.approval && !activeJob && c.masks.length > 0}
+            onEditSaved={(saved) => { show(saved); setCompareMask(null); load() }}
+            onEditStateChange={onEditState} maskLabel={shown ? `v${shown.version_no}` : undefined}
+            onReport={shown && !shown.stats.pending ? (image, radiological) => act('report', async () => setReport({ image, radiological, patient: await api<Patient>(`/patients/${c.patient_id}`) })) : undefined} />
+        </Suspense>
+      ) : <p className="study-empty muted">{t('uploadFirst')}</p>}
 
-      <div className="rail">
+      <Panel side="r" title={t('panelResults')} state={eff.r} chosen={layout.r.mode} front={front === 'r'} onFront={() => setFront('r')}
+        onMode={(mode) => setLayout({ ...layout, r: { ...layout.r, mode } })} onClose={() => togglePanel('r')}>
       <div className="card">
-        <h2>{t('stepResults')}</h2>
         {c.masks.length === 0 ? <p className="muted">{t('noResults')}</p> : (
           <>
             {c.approval ? (
@@ -182,7 +256,6 @@ export default function CasePage() {
                         onClick={() => act('approve', async () => {
                           await api(`/cases/${id}/approve`, { method: 'POST', body: JSON.stringify({ mask_version_id: shown.id, patient_note: approval.note || null, show_functions: approval.show }) })
                           setApproval({ note: '', show: true, open: false })
-                          setViewMask(null)
                         })}>
                         {t('confirmApprove', { v: shown.version_no })}
                       </button>
@@ -196,7 +269,7 @@ export default function CasePage() {
             <div className="versions-head">
               <span>{t('versions', { n: c.masks.length })}</span>
               {shownMask !== defaultMask && (
-                <button className="link-btn" disabled={locked} onClick={() => setViewMask(null)}>↺ {t('backToDefault', { v: c.masks.find((m) => m.id === defaultMask)?.version_no ?? '?' })}</button>
+                <button className="link-btn" disabled={locked} onClick={() => setViewMask(defaultMask)}>↺ {t('backToDefault', { v: c.masks.find((m) => m.id === defaultMask)?.version_no ?? '?' })}</button>
               )}
             </div>
             {locked && <p className="small warn" role="status">{t('lockedWhileEditing')}</p>}
@@ -204,7 +277,7 @@ export default function CasePage() {
               {c.masks.filter((m, i) => allVersions || i < 4 || m.id === shownMask).map((m) => (
                 <ResultItem key={m.id} m={m} shown={m.id === shownMask} approved={m.id === approvedMask?.id}
                   others={c.masks.filter((o) => o.id !== m.id)} compared={compared} locked={locked}
-                  onView={() => setViewMask(m.id)} onCompare={setCompareMask} />
+                  onView={() => show(m)} onCompare={setCompareMask} />
               ))}
             </ul>
             {c.masks.length > 4 && (
@@ -219,8 +292,9 @@ export default function CasePage() {
           </details>
         )}
       </div>
-      </div>
-      </div>
+      <div ref={setLesionSlot} />
+      <div ref={setPdfSlot} />
+      </Panel>
       {report && shown && (
         <StudyReport study={c} mask={shown} patient={report.patient} image={report.image} radiological={report.radiological} onDone={() => setReport(null)} />
       )}
