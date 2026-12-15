@@ -157,8 +157,8 @@ const vi = {
   open: 'Mở',
   st_draft: 'Thiếu ảnh', st_ready: 'Sẵn sàng chạy', st_queued: 'Đang chờ', st_running: 'Đang chạy AI',
   st_awaiting_review: 'Chờ bác sĩ duyệt', st_approved: 'Đã duyệt', st_failed: 'Lỗi',
-  stepImages: '1. Ảnh MRI',
-  stepRun: '2. Chạy AI',
+  stepImages: 'Ảnh MRI',
+  stepRun: 'Chạy AI',
   upload: 'Tải lên',
   replace: 'Thay',
   uploading: 'Đang tải…',
@@ -315,6 +315,11 @@ const vi = {
   tab_atlas: 'Atlas',
   noRegions: 'Bản này chưa có thông tin vùng não.',
   lesionsWhileEditing: 'Danh sách ổ sẽ tính lại sau khi lưu bản sửa.',
+  dataReady: 'Đủ dữ liệu',
+  dataMissing: 'Thiếu {list}',
+  runApproved: 'Ca đã duyệt. Hủy duyệt nếu muốn chạy AI lại.',
+  imageDetails: 'Chi tiết ảnh',
+  runHistory: 'Lịch sử chạy AI ({n})',
 }
 
 type Dict = typeof vi
@@ -477,8 +482,8 @@ const en: Dict = {
   open: 'Open',
   st_draft: 'Images missing', st_ready: 'Ready to run', st_queued: 'Queued', st_running: 'AI running',
   st_awaiting_review: 'Awaiting review', st_approved: 'Approved', st_failed: 'Failed',
-  stepImages: '1. MRI images',
-  stepRun: '2. Run AI',
+  stepImages: 'MRI images',
+  stepRun: 'Run the AI',
   upload: 'Upload',
   replace: 'Replace',
   uploading: 'Uploading…',
@@ -633,6 +638,11 @@ const en: Dict = {
   tab_atlas: 'Atlas',
   noRegions: 'No brain region data for this version.',
   lesionsWhileEditing: 'The lesion list is recomputed after you save the edit.',
+  dataReady: 'Complete',
+  dataMissing: 'Missing {list}',
+  runApproved: 'The study is approved. Withdraw the approval to run the AI again.',
+  imageDetails: 'Image details',
+  runHistory: 'AI run history ({n})',
 }
 
 export type Lang = 'vi' | 'en'

@@ -164,17 +164,9 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .toolbar .btn-small { min-height: 40px; }
 .grow { flex: 1; }
 .pad { padding: 16px; margin: 0; }
-.seq-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.seq { border: 1px dashed var(--color-border); border-radius: var(--radius); padding: 12px; }
-.seq.has { border-style: solid; }
-.seq.has > strong::after { content: " ✓"; color: var(--color-success); }
-.seq p { margin: 4px 0 8px; }
-.seq p:last-child { margin-bottom: 0; }
 .file-btn { position: relative; display: inline-flex; margin: 0; overflow: hidden; }
 .file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; min-height: 0; margin: 0; }
 .file-btn:focus-within { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-.run-row { display: flex; gap: 12px; align-items: end; }
-.run-row label { margin: 0; }
 .job { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-background); font-size: 13px; }
 .job strong::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--color-text-secondary); }
 .job-running strong::before, .job-queued strong::before { background: var(--color-info); }
@@ -249,9 +241,11 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .panel-foot { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--color-border); }
 .panel-foot .btn-primary { flex: 1; min-height: 36px; padding: 5px 14px; } .panel-foot .btn-small { min-height: 36px; }
 .foot-note { flex: 1 0 100%; max-height: 40vh; overflow: auto; font-size: 13px; } .foot-note p { margin: 2px 0 0; } .foot-note label { margin: 0 0 8px; }
-.panel .card { margin: 0 0 16px; padding: 0; border: 0; box-shadow: none; }
-.panel .seq-grid { grid-template-columns: 1fr; gap: 8px; } .panel .seq { padding: 8px 12px; }
-.panel .run-row { flex-direction: column; align-items: stretch; }
+.data-panel section { margin-bottom: 18px; } .data-panel h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; font-size: 14px; } .data-panel h3 .tag { margin: 0; }
+.data-panel section > button { width: 100%; min-height: 36px; margin-top: 4px; } .data-panel .notice { margin: 0 0 8px; } .data-panel details p { margin: 6px 0 0; }
+.data-panel summary { padding: 7px 0; font-weight: 600; cursor: pointer; } .data-panel details { border-top: 1px solid var(--color-border); }
+.seqs { margin: 0; padding: 0; list-style: none; } .seqs li { display: flex; align-items: center; justify-content: space-between; min-height: 34px; }
+.seqs strong::before { content: "–"; display: inline-block; width: 18px; color: var(--color-text-secondary); } .seqs .has strong::before { content: "✓"; color: var(--color-success); }
 .main-menu { position: fixed; inset: 44px auto auto 8px; width: 250px; margin: 0; padding: 14px; background: var(--color-surface); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / .4); }
 .main-menu > * { margin: 0 0 10px; } .main-menu > :last-child { margin: 0; }
 .main-menu .who { display: block; }
@@ -314,7 +308,6 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .patient-cols > div + div .inline-form { grid-template-columns: 1fr 1fr; }
   .patient-grid .brain { position: sticky; top: 64px; }
 }
-.run-row .btn-small { min-height: 40px; }
 .account-row p { margin: 0; }
 .account-row > .btn-small { min-height: 36px; }
 /* Patient portal: larger text, calm layout */
@@ -340,9 +333,8 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .study-head, .viewer-tools { flex-wrap: nowrap; overflow: auto hidden; scrollbar-width: none; } .study-head > *, .viewer-tools > * { flex: none; }
   .brain-canvas { height: 92vw; }
   .account-row { flex-direction: column; align-items: stretch; }
-  .seq-grid { grid-template-columns: 1fr; }
   .stats { grid-template-columns: 1fr 1fr; }
-  .run-row, .toolbar { flex-direction: column; align-items: stretch; }
+  .toolbar { flex-direction: column; align-items: stretch; }
   .span-2 { grid-column: auto; }
   .inline-form { grid-template-columns: 1fr; }
   .page { padding: 20px 14px 40px; }
