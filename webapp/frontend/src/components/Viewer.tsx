@@ -126,6 +126,14 @@ function createNv(onWl: () => void): Niivue {
     isRadiologicalConvention: true,  // a view transform on the RAS-resliced scene (from the affine), not a flip of the data
     showAllOrientationMarkers: true,  // R/L, A/P, S/I on every side of each slice
   })
+  // NiiVue's own shortcuts act as soon as the picture has the focus, next to ours: M cycles its drag mode (in "pan" the
+  // wheel zooms instead of changing slice), V changes the plane, ? alerts its version. The app's keys are all in onKey.
+  nv.keyDownListener = nv.keyUpListener = () => undefined
+  const leave = nv.mouseLeaveListener
+  nv.mouseLeaveListener = () => {
+    leave.call(nv)
+    nv.clearActiveDragMode()  // NiiVue forgets this: a pan released outside the picture left the wheel on zoom
+  }
   nv.onIntensityChange = onWl
   nv.onMouseUp = onWl  // DRAG_MODE.windowing changes cal_min/max without firing onIntensityChange
   // NiiVue 0.69 windowing moves cal_min/max 2 intensity units per pixel and forces width >= 1: fine for DWI/FLAIR
