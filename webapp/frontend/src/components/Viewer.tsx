@@ -42,6 +42,59 @@ function voxelMm(mask: NVImage, [i, j, k]: number[]): number[] {
   return mask.hdr!.affine.slice(0, 3).map((r) => r[0] * i + r[1] * j + r[2] * k + r[3])
 }
 
+type Cell = [number, number, number, number, Panel]  // x, y, width, height (px), panel
+/** Panel boxes of a layout on a W x H canvas; must match .vw-cells in index.css (MPR columns 2fr 1fr). */
+function cells(W: number, H: number, grid: Grid, max: Panel | null): Cell[] {
+  const hw = (W - GAP) / 2, hh = (H - GAP) / 2, aw = ((W - GAP) * 2) / 3
+  return max ? [[0, 0, W, H, max]]
+    : grid === 'quad' ? [[0, 0, hw, hh, 'coronal'], [hw + GAP, 0, hw, hh, 'sagittal'], [0, hh + GAP, hw, hh, 'axial'], [hw + GAP, hh + GAP, hw, hh, 'render']]
+      : [[0, 0, aw, H, 'axial'], [aw + GAP, 0, W - GAP - aw, hh, 'coronal'], [aw + GAP, hh + GAP, W - GAP - aw, hh, 'sagittal']]
+}
+// Display axes (ortho mm: 0 = x, 1 = y, 2 = z) shown across and up each 2D panel.
+const AXES: Partial<Record<Panel, [number, number]>> = { axial: [0, 1], coronal: [0, 2], sagittal: [1, 2] }
+
+/**
+ * Zoom and pan (NiiVue pan2Dxyzmm) that fill the 2D panels with the brain without cropping it.
+ * Brain = voxels of `brain` above 10% of its auto range; its box goes voxel -> world mm (affine) -> NiiVue's display
+ * ("ortho") mm of `view`. NiiVue 0.69 zooms about the origin, so the pan re-centres the box: visible centre = (c - pan) / k.
+ */
+function brainFit(brain: NVImage, view: NVImage, W: number, H: number): [number, number, number, number] {
+  const hdr = brain.hdr!, [nx, ny, nz] = hdr.dims.slice(1, 4), img = brain.img as ArrayLike<number>
+  const thr = (brain.robust_min! + 0.1 * (brain.robust_max! - brain.robust_min!) - (hdr.scl_inter || 0)) / (hdr.scl_slope || 1)
+  const lo = [nx, ny, nz], hi = [-1, -1, -1]
+  for (let k = 0, n = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, n++) {
+    if (!(img[n] > thr)) continue
+    if (i < lo[0]) lo[0] = i; if (i > hi[0]) hi[0] = i
+    if (j < lo[1]) lo[1] = j; if (j > hi[1]) hi[1] = j
+    if (k < lo[2]) lo[2] = k; if (k > hi[2]) hi[2] = k
+  }
+  const eMin = view.extentsMinOrtho, eMax = view.extentsMaxOrtho
+  if (hi[0] < 0 || !eMin || !eMax) return [0, 0, 0, 1]
+  const M = view.mm2ortho ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]  // column-major mat4
+  const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity]
+  for (let c = 0; c < 8; c++) {
+    const v = [0, 1, 2].map((a) => ((c >> a) & 1 ? hi[a] + 0.5 : lo[a] - 0.5))  // voxel box corners
+    const mm = hdr.affine.slice(0, 3).map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2] + r[3])
+    for (let r = 0; r < 3; r++) {
+      const o = M[r] * mm[0] + M[4 + r] * mm[1] + M[8 + r] * mm[2] + M[12 + r]
+      mn[r] = Math.min(mn[r], o); mx[r] = Math.max(mx[r], o)
+    }
+  }
+  // Each panel shows its two axes scaled by s = min(w / fov_a, h / fov_b) (NiiVue keeps the aspect); zoom k must keep the
+  // brain box inside every 2D panel of both layouts, since switching layout keeps the zoom. 5% margin, k in [1, 3].
+  let k = 3
+  for (const [, , cw, ch, p] of [...cells(W, H, 'mpr', null), ...cells(W, H, 'quad', null)]) {
+    const ax = AXES[p]
+    if (!ax) continue
+    const [a, b] = ax, w = cw - 2 * PAD, h = ch - HEAD - PAD
+    const s = Math.min(w / (eMax[a] - eMin[a]), h / (eMax[b] - eMin[b]))
+    k = Math.min(k, (0.95 * w) / (s * (mx[a] - mn[a])), (0.95 * h) / (s * (mx[b] - mn[b])))
+  }
+  k = Math.max(1, k)
+  const [x, y, z] = [0, 1, 2].map((a) => (eMin[a] + eMax[a]) / 2 - (k * (mn[a] + mx[a])) / 2)
+  return [x, y, z, k]
+}
+
 interface Agreement { dice: number; both: number; onlyA: number; onlyB: number }  // volumes in mL
 
 /** Voxel-wise agreement of two masks (null when not on the same grid). Turns b into a label map: 1 = only a, 2 = only b, 3 = both. */
@@ -63,7 +116,10 @@ function agreement(a: NVImage, b: NVImage): Agreement | null {
 
 export default function Viewer({ caseId, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel }: Props) {
   const { t, lang } = useI18n()
-  const canvas = useRef<HTMLCanvasElement>(null)
+  const host = useRef<HTMLDivElement>(null)
+  const fitted = useRef(false)  // brain-fit zoom applied for this case
+  const [full, setFull] = useState(false)
+  const wrap = useRef<HTMLDivElement>(null)
   const nvRef = useRef<Niivue | null>(null)
   const cache = useRef<Partial<Record<Modality, NVImage>>>({})
   const maskRef = useRef<NVImage | null>(null)
@@ -82,7 +138,7 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
   const [opacity, setOpacity] = useState(0.5)
   const [maxPanel, setMaxPanel] = useState<Panel | null>(null)
   const [radiological, setRadiological] = useState(true)  // screen left = patient right, as in reading rooms
-  const [loc, setLoc] = useState<{ mm: number[]; value?: number; inMask?: boolean } | null>(null)
+  const [loc, setLoc] = useState<{ mm: number[]; values: [Modality, number][]; inMask?: boolean } | null>(null)
   const [status, setStatus] = useState<string>('')
   const [lesionInfo, setLesionInfo] = useState({ index: -1, count: 0 })
   const [agree, setAgree] = useState<Agreement | null>(null)
@@ -120,11 +176,7 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
   const layout = useCallback((nv: Niivue, max: Panel | null) => {
     const W = nv.canvas!.clientWidth || 1, H = nv.canvas!.clientHeight || 1
     const type = { coronal: nv.sliceTypeCoronal, sagittal: nv.sliceTypeSagittal, axial: nv.sliceTypeAxial, render: nv.sliceTypeRender }
-    const hw = (W - GAP) / 2, hh = (H - GAP) / 2, aw = ((W - GAP) * 2) / 3
-    const cells: [number, number, number, number, Panel][] = max ? [[0, 0, W, H, max]]  // x, y, width, height (px)
-      : gridRef.current === 'quad' ? [[0, 0, hw, hh, 'coronal'], [hw + GAP, 0, hw, hh, 'sagittal'], [0, hh + GAP, hw, hh, 'axial'], [hw + GAP, hh + GAP, hw, hh, 'render']]
-        : [[0, 0, aw, H, 'axial'], [aw + GAP, 0, W - GAP - aw, hh, 'coronal'], [aw + GAP, hh + GAP, W - GAP - aw, hh, 'sagittal']]
-    nv.setCustomLayout(cells.map(([x, y, w, h, p]) => ({
+    nv.setCustomLayout(cells(W, H, gridRef.current, max).map(([x, y, w, h, p]) => ({
       sliceType: type[p],
       position: [(x + PAD) / W, (y + HEAD) / H, (w - 2 * PAD) / W, (h - HEAD - PAD) / H],
     })))
@@ -133,6 +185,12 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
   const showWl = useCallback(() => {
     const v = nvRef.current?.volumes[0]
     setWl(v ? toWL({ min: v.cal_min!, max: v.cal_max! }) : null)
+  }, [])
+
+  // Brain box from DWI (FLAIR's own grid gets its own fit through its display space).
+  const fitBrain = useCallback((nv: Niivue) => {
+    const view = nv.volumes[0]
+    if (view) nv.setPan2Dxyzmm(brainFit(cache.current.dwi ?? view, view, nv.canvas!.clientWidth || 1, nv.canvas!.clientHeight || 1))
   }, [])
 
   const goTo = useCallback((nv: Niivue, mm: number[]) => {
@@ -157,14 +215,20 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
     nvRef.current = nv
     if (import.meta.env.DEV) (window as unknown as { __nv?: Niivue }).__nv = nv  // dev-only hook for browser tests
     let observer: ResizeObserver | null = null
-    nv.attachToCanvas(canvas.current!).then(() => {
+    // A fresh canvas per mount: a canvas whose WebGL context was released cannot be used again (StrictMode remounts).
+    const canvas = host.current!.appendChild(document.createElement('canvas'))
+    nv.attachToCanvas(canvas).then(() => {
       nv.canvas!.parentElement!.style.backgroundColor = ''  // NiiVue paints the parent black
       nv.setSliceType(nv.sliceTypeMultiplanar)
       nv.onLocationChange = (d) => {
         const { mm, values } = d as NiiVueLocation
-        const bgv = values.find((v) => v.name === `${bgRef.current}.nii`)
+        // Every sequence in the scene (the background plus hidden DWI/ADC companions), at the same physical point.
+        const seq = (['dwi', 'adc', 'flair'] as Modality[]).flatMap((m) => {
+          const v = values.find((x) => x.name === `${m}.nii`)
+          return v ? [[m, v.value] as [Modality, number]] : []
+        })
         const mask = values.find((v) => v.name.startsWith('mask-'))
-        setLoc({ mm: Array.from(mm).slice(0, 3), value: bgv?.value, inMask: mask ? mask.value > 0 : undefined })
+        setLoc({ mm: Array.from(mm).slice(0, 3), values: seq, inMask: mask ? mask.value > 0 : undefined })
       }
       nv.onDrawingChanged = () => updateLive()
       nv.onIntensityChange = () => showWl()
@@ -189,7 +253,13 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
       observer = new ResizeObserver(() => { if (nv.volumes.length) layout(nv, maxRef.current) })
       observer.observe(nv.canvas!)
     })
-    return () => { observer?.disconnect(); nvRef.current = null; cache.current = {}; maskRef.current = null; compareRef.current = null }
+    return () => {
+      observer?.disconnect()
+      nv.cleanup()  // listeners and observers only; the context is released below
+      nv.gl?.getExtension('WEBGL_lose_context')?.loseContext()
+      canvas.remove()
+      nvRef.current = null; cache.current = {}; maskRef.current = null; compareRef.current = null
+    }
   }, [layout, updateLive, showWl])
 
   useEffect(() => {
@@ -198,7 +268,7 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
     if (nv?.volumes.length) layout(nv, maxPanel)
   }, [maxPanel, grid, layout])
 
-  useEffect(() => { positioned.current = false }, [caseId])
+  useEffect(() => { positioned.current = false; fitted.current = false }, [caseId])
   useEffect(() => { try { localStorage.setItem('viewer-showMask', showMask ? '1' : '0') } catch { /* not persisted */ } }, [showMask])
 
   // Load the background and the mask whenever the selection changes.
@@ -209,7 +279,9 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
     ;(async () => {
       setStatus(t('loading'))
       try {
-        cache.current[bg] ??= await loadImage(`/cases/${caseId}/volumes/${bg}/file`, `${bg}.nii`, 'gray')
+        // DWI and ADC share a grid (checked at upload); the one not shown rides along invisibly for the probe values.
+        const scene = [bg, ...(['dwi', 'adc'] as Modality[]).filter((m) => m !== bg && modalities.includes(m))]
+        for (const m of scene) cache.current[m] ??= await loadImage(`/cases/${caseId}/volumes/${m}/file`, `${m}.nii`, 'gray')
         if (maskId && maskRef.current?.name !== `mask-${maskId}.nii`) {
           maskRef.current = await loadImage(`/masks/${maskId}/file`, `mask-${maskId}.nii`, 'red', opacity)
           slicesRef.current = axialSlices(maskRef.current.img as ArrayLike<number>, maskRef.current.hdr!.dims.slice(1, 4))
@@ -232,10 +304,19 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
         }
         if (cancelled) return
         if (!compareId) setAgree(null)
-        nv.volumes = [cache.current[bg]!, ...[maskRef.current, compareRef.current].filter((v) => v !== null)]
-        nv.setVolume(cache.current[bg]!, 0)
+        const images = scene.map((m) => cache.current[m]!)
+        // Another background on another grid (FLAIR): NiiVue keeps the crosshair as a fraction of the background,
+        // which would move it anatomically. Keep its world mm instead, and refit the zoom to the new display space.
+        const prev = nv.volumes[0]
+        const regrid = !!prev && prev !== images[0] && JSON.stringify([prev.extentsMinOrtho, prev.extentsMaxOrtho]) !== JSON.stringify([images[0].extentsMinOrtho, images[0].extentsMaxOrtho])
+        const keepMm = regrid ? nv.frac2mm(nv.scene.crosshairPos, 0, true) : null
+        images.forEach((v, i) => { v.opacity = i ? 0 : 1 })  // cached images switch roles between background and companion
+        nv.volumes = [...images, ...[maskRef.current, compareRef.current].filter((v) => v !== null)]
+        nv.setVolume(images[0], 0)
         layout(nv, maxRef.current)
         showWl()
+        if (!fitted.current || regrid) { fitBrain(nv); fitted.current = true }
+        if (keepMm) goTo(nv, Array.from(keepMm).slice(0, 3))
         // Position once per case, when its first mask has loaded (an empty one counts: later versions never jump);
         // no mask yet (AI not run) keeps waiting. Lesion: the largest axial slice; empty: NiiVue's middle slice.
         const first = maskId && !positioned.current ? largestSlice(slicesRef.current) : -1
@@ -302,13 +383,17 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
   function zoom(factor: number) {
     const nv = nvRef.current
     if (!nv) return
-    const [x, y, z, k] = nv.scene.pan2Dxyzmm
-    nv.setPan2Dxyzmm([x, y, z, Math.min(8, Math.max(0.5, k * factor))])
+    const v = nv.volumes[0], p = nv.scene.pan2Dxyzmm, k = p[3], k2 = Math.min(8, Math.max(0.5, k * factor))
+    if (!v?.extentsMinOrtho || !v.extentsMaxOrtho) return
+    // Keep the visible centre (c - pan) / zoom: NiiVue zooms about the origin, which would slide the brain away.
+    const c = [0, 1, 2].map((a) => (v.extentsMinOrtho![a] + v.extentsMaxOrtho![a]) / 2)
+    nv.setPan2Dxyzmm([...[0, 1, 2].map((a) => c[a] - (k2 * (c[a] - p[a])) / k), k2] as [number, number, number, number])
   }
 
-  // Reset: zoom/pan and every sequence's W/L back to default; the crosshair (anatomical position) and version stay.
+  // Reset: zoom/pan (brain fit) and every sequence's W/L back to default; the crosshair (anatomical position) and version stay.
   function resetView() {
-    nvRef.current?.setPan2Dxyzmm([0, 0, 0, 1])
+    const nv = nvRef.current
+    if (nv) fitBrain(nv)
     autoWl(Object.values(cache.current))
   }
 
@@ -395,6 +480,17 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
 
   useEffect(() => { nvRef.current?.setRadiologicalConvention(radiological) }, [radiological])
 
+  // Fullscreen moves the same element, so tools, state and unsaved drawing all stay.
+  useEffect(() => {
+    const sync = () => setFull(document.fullscreenElement === wrap.current)
+    document.addEventListener('fullscreenchange', sync)
+    return () => document.removeEventListener('fullscreenchange', sync)
+  }, [])
+  function toggleFull() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined)
+    else wrap.current?.requestFullscreen().catch(() => undefined)
+  }
+
   const jumpLesion = useCallback((step: 1 | -1) => {
     const nv = nvRef.current, mask = maskRef.current, slices = slicesRef.current
     if (!nv || !mask || !slices.length) return
@@ -426,7 +522,8 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
       '=': () => zoom(1.25),
       '-': () => zoom(0.8),
       '?': () => setHelp((v) => !v),
-      Escape: () => { setHelp(false); setMaxPanel(null) },
+      Escape: () => { if (document.fullscreenElement) return; setHelp(false); setMaxPanel(null) },  // in fullscreen Esc only exits it
+      f: () => toggleFull(),
       '0': () => setMaxPanel(null),
       '1': () => setMaxPanel('coronal'),
       '2': () => setMaxPanel('sagittal'),
@@ -442,7 +539,7 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
   const num = (x: number, digits = 2) => x.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: digits })
 
   return (
-    <div className="viewer-wrap">
+    <div className="viewer-wrap" ref={wrap}>
       <div className="viewer-head">
         <h2>{t('viewerTitle')}</h2>
         {maskId && !editing && (
@@ -489,6 +586,7 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
             <option value="quad">{t('grid_quad')}</option>
           </select>
         </label>
+        <button type="button" className="btn-small" aria-pressed={full} onClick={toggleFull} title={t(full ? 'fullExitTip' : 'fullTip')} aria-label={t(full ? 'fullExitTip' : 'fullTip')}>⛶</button>
         <button type="button" className="btn-small" aria-expanded={help} aria-controls="viewer-help" onClick={() => setHelp((v) => !v)} title={t('helpTip')} aria-label={t('helpTip')}>?</button>
       </div>
       {help && (
@@ -533,7 +631,7 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
             <div key={p} className={`vw-cell ${p}`}><span>{t(`panel_${p}` as Key)}</span></div>
           ))}
         </div>
-        <canvas ref={canvas} />
+        <div ref={host} className="vw-host" />
         <div className={`vw-cells vw-max ${maxPanel ? 'single' : grid}`} role="group" aria-label={t('maximize')}>
           {(maxPanel ? [maxPanel] : PANELS[grid]).map((p) => (
             <div key={p} className={`vw-cell-hit ${p}`}>
@@ -549,7 +647,7 @@ export default function Viewer({ caseId, modalities, maskId, lesionCount, compar
         {loc && (
           <div className="vw-loc">
             {t('locMm')} {loc.mm.map((v) => num(v, 1)).join(', ')}
-            {loc.value !== undefined && ` · ${bg.toUpperCase()} ${sig(loc.value)}`}
+            {loc.values.map(([m, v]) => ` · ${m.toUpperCase()} ${sig(v)}`).join('')}
             {loc.inMask !== undefined && ` · ${t('locMask')}: ${t(loc.inMask ? 'yes' : 'no')}`}
           </div>
         )}
