@@ -6,16 +6,20 @@ Cập nhật: 15/12/2026. Nhánh `web-workspace`, gộp vào `web-demo` sau khi 
 
 | Hạng mục | Code | Test tự động và trình duyệt | Thử tay |
 |---|---|---|---|
-| Application Shell: một màn hình, không cuộn trang | Xong | PASS | Chưa |
-| DWI \| ADC song song (mặc định), giữ MPR và các bố cục cũ | Xong | PASS | Chưa |
-| Panel phải: tóm tắt cố định + Tổn thương, Phiên bản, Atlas | Xong | PASS | Chưa |
-| Panel trái gọn: trạng thái ảnh, chạy AI, lịch sử gập lại | Xong | PASS | Chưa |
-| Dropdown: Reading, Focus, Processing, Custom | Xong | PASS | Chưa |
-| Kéo đổi độ rộng hai panel | Xong | PASS | Chưa |
+| Application Shell: một màn hình, không cuộn trang | Xong | PASS | Chưa báo riêng |
+| DWI \| ADC song song (mặc định), giữ MPR và các bố cục cũ | Xong | PASS | PASS (Long, 15/12) |
+| Panel phải: tóm tắt cố định + Tổn thương, Phiên bản, Atlas | Xong | PASS | PASS (Long, 15/12); tab Atlas chưa báo riêng |
+| Panel trái gọn: trạng thái ảnh, chạy AI, lịch sử gập lại | Xong | PASS | PASS (Long, 15/12) |
+| Dropdown: Reading, Focus, Processing, Custom | Xong | PASS | PASS (Long, 15/12) |
+| Kéo đổi độ rộng hai panel | Xong | PASS | PASS (Long, 15/12) |
+| [#8](https://github.com/UwUswain/PBL6/issues/8) Lăn chuột bị zoom | Đã sửa | PASS | Chờ thử lại |
+| [#9](https://github.com/UwUswain/PBL6/issues/9) Phím `?` | Đã sửa | PASS | Chờ thử lại |
+| [#10](https://github.com/UwUswain/PBL6/issues/10) Nút Back làm mất nét vẽ | Đã sửa | PASS, trừ Alt+Left thật | Chờ thử lại |
+| [#11](https://github.com/UwUswain/PBL6/issues/11) Zoom chung / tách riêng DWI, ADC | Xong | PASS | Chưa |
 | Cấu hình deploy (`webapp/deploy/`) | Xong | PASS trên máy, bộ container riêng | Chưa mở ra Internet |
 | Floating, Auto-hide | Không làm đợt này | – | – |
 
-"PASS" là do test chạy, không thay cho thử tay.
+"PASS" ở cột test là do test chạy, không thay cho thử tay. Lượt thử tay đầu tiên: 21/25 mục đạt. 4 mục chưa đạt quy về #8, #9, #10; Fullscreen cần thử lại.
 
 ## 2. Cách hoạt động
 
@@ -34,27 +38,34 @@ Cập nhật: 15/12/2026. Nhánh `web-workspace`, gộp vào `web-demo` sau khi 
 | Thay đổi | Lý do |
 |---|---|
 | Processing mở panel trái dạng Push | Ở 1920 px não chỉ nhỏ đi một chút; Overlay che nửa ảnh DWI |
-| Không có Link/Unlink zoom | Hai khung luôn đồng bộ; chưa ai cần tách |
+| Link/Unlink zoom làm sau, thành nút "Zoom chung" | Đồng bộ nằm gọn trong một hàm nên thêm ít code. Rời bố cục DWI \| ADC thì trở về zoom chung, vì khung ADC được tạo lại |
+| Tắt toàn bộ phím tắt riêng của NiiVue | Chúng chạy song song với phím của web: M làm lăn chuột thành zoom, V đổi mặt cắt, `?` hiện thông báo của thư viện |
+| Chuyển `BrowserRouter` sang `createBrowserRouter` | Chỉ loại router này có `useBlocker`. Không chèn mục giả vào lịch sử trình duyệt |
+| `index.html` gửi kèm `Cache-Control: no-cache` | Trước đó trình duyệt có thể giữ bản cũ sau khi cập nhật |
 | ADC không có nút phóng to riêng | Xem ADC lớn bằng bố cục MPR hoặc 1 ô |
 | Nginx kiểm tra đăng nhập trước khi nhận file upload | API chỉ kiểm tra sau khi nhận xong cả file; người lạ có thể làm đầy ổ đĩa |
 | Không dùng `Caddy` hay mở cổng trên VM | Funnel dùng được cho cả laptop và VM, nên chỉ cần một cấu hình |
 
 ## 4. Giới hạn đã biết
 
-- Nút Back của trình duyệt không bị chặn khi đang sửa mask (có từ trước).
+- **Mất phiên đăng nhập đúng lúc lưu thì mất nét vẽ** ([#14](https://github.com/UwUswain/PBL6/issues/14), chưa sửa).
+- Trình duyệt bị tắt đột ngột, máy mất điện: không có gì bảo vệ, vì nét vẽ chưa lưu chỉ nằm trong bộ nhớ.
+- Câu hỏi chỉ tính thay đổi trên vùng khoanh; ghi chú đã gõ mà chưa vẽ gì thì không được hỏi.
+- Lăn bằng touchpad gửi nhiều tín hiệu liền nhau nên có thể chuyển nhiều lát; chưa thử trên touchpad thật.
+- Cọ 1–10 thực ra chỉ có 6 cỡ khác nhau ([#13](https://github.com/UwUswain/PBL6/issues/13)).
 - Atlas: **giữ nguyên thuật toán**. Đã kiểm tra trái/phải nhất quán trên 250 ca ISLES; **độ chính xác định vị vùng não chưa được xác minh**.
 - Cấu hình workspace không đi theo tài khoản sang máy khác.
-- Fullscreen thật chỉ thử được bằng tay (trình duyệt test không cho phép).
 
 ## 5. Thử tay trước khi gộp
 
 1. Mở một ca có kết quả: thấy DWI | ADC, panel Kết quả bên phải, không phải cuộn trang.
-2. Bấm, lăn chuột, phóng to ở mỗi khung: khung kia đi theo. Chuột phải đổi W/L: khung kia đứng yên.
+2. Bấm M hai lần rồi lăn chuột ở mỗi khung: chuyển lát, không zoom, khung kia đi theo. Tắt "Zoom chung": chỉ khung có viền phóng to, tâm ngắm vẫn chung. Chuột phải đổi W/L: khung kia đứng yên.
 3. Đổi Reading → Focus → Processing: tâm ngắm và lát không đổi.
 4. Kéo mép hai panel, Lưu thành Custom, đổi sang Focus rồi về Custom, tải lại trang.
 5. Sửa vùng khoanh, vẽ vài nét, đổi Workspace và kéo panel: nét vẽ còn nguyên. Lưu thành phiên bản mới.
 6. Đang xem bản cũ thì chạy AI: bản đang xem không đổi, có thông báo kết quả mới.
 7. So sánh hai phiên bản, mở tab Atlas, duyệt, xuất PDF.
-8. Bấm ⛶ để vào toàn màn hình rồi Esc.
+8. Đang có nét chưa lưu: bấm ⛶ rồi Esc, nét còn nguyên. Sau đó bấm Back, rồi Alt+Left: mỗi lần hỏi đúng một câu; chọn ở lại thì nét còn nguyên.
 9. Tạo ca mới từ đầu: tải DWI, ADC, FLAIR, chạy AI.
 10. Thử trên màn hình 1366×768.
+11. Bấm `?` để mở, bấm lần nữa để đóng, kể cả sau khi bấm nút `?` trên thanh công cụ.
