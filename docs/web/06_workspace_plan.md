@@ -1,6 +1,6 @@
 # Workspace cho trang đọc ca chụp
 
-Cập nhật: 15/12/2026. Nhánh `web-workspace`, gộp vào `web-demo` sau khi Long thử tay và duyệt.
+Cập nhật: 16/12/2026. Nhánh `web-workspace`, gộp vào `web-demo` sau khi Long thử tay và duyệt.
 
 ## 1. Trạng thái
 
@@ -12,14 +12,18 @@ Cập nhật: 15/12/2026. Nhánh `web-workspace`, gộp vào `web-demo` sau khi 
 | Panel trái gọn: trạng thái ảnh, chạy AI, lịch sử gập lại | Xong | PASS | PASS (Long, 15/12) |
 | Dropdown: Reading, Focus, Processing, Custom | Xong | PASS | PASS (Long, 15/12) |
 | Kéo đổi độ rộng hai panel | Xong | PASS | PASS (Long, 15/12) |
-| [#8](https://github.com/UwUswain/PBL6/issues/8) Lăn chuột bị zoom | Đã sửa | PASS | Chờ thử lại |
-| [#9](https://github.com/UwUswain/PBL6/issues/9) Phím `?` | Đã sửa | PASS | Chờ thử lại |
-| [#10](https://github.com/UwUswain/PBL6/issues/10) Nút Back làm mất nét vẽ | Đã sửa | PASS, gồm Alt+Left và Fullscreen thật | Chờ thử lại |
-| [#11](https://github.com/UwUswain/PBL6/issues/11) Zoom chung / tách riêng DWI, ADC | Xong | PASS | Chưa |
+| [#8](https://github.com/UwUswain/PBL6/issues/8) Lăn chuột bị zoom | Đã sửa | PASS | PASS (Long, 16/12) |
+| [#9](https://github.com/UwUswain/PBL6/issues/9) Phím `?` | Sửa lần 2 | PASS | **FAIL ở lần sửa 1**; chờ thử lại lần 2 |
+| [#10](https://github.com/UwUswain/PBL6/issues/10) Nút Back làm mất nét vẽ | Đã sửa | PASS, gồm Alt+Left và Fullscreen thật | PASS (Long, 16/12) |
+| [#11](https://github.com/UwUswain/PBL6/issues/11) Zoom chung / tách riêng DWI, ADC | Xong | PASS | PASS (Long, 16/12) |
+| [#14](https://github.com/UwUswain/PBL6/issues/14) Lưu lỗi làm mất nét vẽ | Xong phần lỗi mạng và lỗi máy chủ; còn lại ở [#15](https://github.com/UwUswain/PBL6/issues/15) | PASS | Chờ thử |
 | Cấu hình deploy (`webapp/deploy/`) | Xong | PASS trên máy, bộ container riêng | Chưa mở ra Internet |
-| Floating, Auto-hide | Không làm đợt này | – | – |
+| Cọ vẽ (#13), Floating (#12) | PR riêng sau PR này, xem `07_brush_floating_plan.md` | – | – |
+| Auto-hide | Không làm | – | – |
 
-"PASS" ở cột test là do test chạy, không thay cho thử tay. Lượt thử tay đầu tiên: 21/25 mục đạt. 4 mục chưa đạt quy về #8, #9, #10; Fullscreen cần thử lại.
+"PASS" ở cột test là do test chạy, không thay cho thử tay. Lượt thử tay 1: 21/25. Lượt 2: 7/8, còn #9.
+
+Trên commit code cuối `9631981`: 336/336 kiểm tra trên trình duyệt (16 bộ); TypeScript, ESLint, build không lỗi. Bộ deploy chạy trên máy: 8/8 kiểm tra truy cập, đủ luồng đăng nhập → upload → AI → lưu bản sửa → gia hạn phiên.
 
 ## 2. Cách hoạt động
 
@@ -42,13 +46,17 @@ Cập nhật: 15/12/2026. Nhánh `web-workspace`, gộp vào `web-demo` sau khi 
 | Tắt toàn bộ phím tắt riêng của NiiVue | Chúng chạy song song với phím của web: M làm lăn chuột thành zoom, V đổi mặt cắt, `?` hiện thông báo của thư viện |
 | Chuyển `BrowserRouter` sang `createBrowserRouter` | Chỉ loại router này có `useBlocker`. Không chèn mục giả vào lịch sử trình duyệt |
 | `index.html` gửi kèm `Cache-Control: no-cache` | Trước đó trình duyệt có thể giữ bản cũ sau khi cập nhật |
+| Phím `?` chạy ở mọi chỗ trên trang, trừ ô nhập chữ và khi menu đang mở | Bấm vào tab hay phiên bản thì focus ở lại đó; luật cũ bỏ qua phím này và test cũ còn ghi đó là đúng |
+| Chống bản trùng bằng cách so voxel, không thêm mã cho mỗi lần lưu | Không phải đổi API. So cả file thì sai, vì worker ghi lại phần đầu file |
+| Khóa vẽ trong lúc đang lưu | Nét vẽ thêm lúc đó không có trong file gửi đi và bị bỏ mà không báo |
 | ADC không có nút phóng to riêng | Xem ADC lớn bằng bố cục MPR hoặc 1 ô |
 | Nginx kiểm tra đăng nhập trước khi nhận file upload | API chỉ kiểm tra sau khi nhận xong cả file; người lạ có thể làm đầy ổ đĩa |
 | Không dùng `Caddy` hay mở cổng trên VM | Funnel dùng được cho cả laptop và VM, nên chỉ cần một cấu hình |
 
 ## 4. Giới hạn đã biết
 
-- **Mất phiên đăng nhập đúng lúc lưu thì mất nét vẽ** ([#14](https://github.com/UwUswain/PBL6/issues/14), chưa sửa).
+- **Máy chủ thật sự từ chối phiên thì vẫn bị đăng xuất và mất nét vẽ** ([#15](https://github.com/UwUswain/PBL6/issues/15)). Xảy ra khi: quá 7 ngày, tài khoản bị khóa, hoặc câu trả lời gia hạn phiên bị mất trên đường (lần gọi sau bị coi là dùng lại token cũ). Mất mạng, máy chủ lỗi hay không trả lời thì nét vẽ còn.
+- Kiểm tra bản trùng chỉ chạy khi bấm Lưu lại. Nếu bấm Hủy sau một lần lưu không rõ kết quả, bản đã lưu (nếu có) vẫn nằm trong danh sách phiên bản.
 - Trình duyệt bị tắt đột ngột, máy mất điện: không có gì bảo vệ, vì nét vẽ chưa lưu chỉ nằm trong bộ nhớ.
 - Câu hỏi chỉ tính thay đổi trên vùng khoanh; ghi chú đã gõ mà chưa vẽ gì thì không được hỏi.
 - Lăn bằng touchpad gửi nhiều tín hiệu liền nhau nên có thể chuyển nhiều lát; chưa thử trên touchpad thật.
@@ -69,4 +77,5 @@ Cập nhật: 15/12/2026. Nhánh `web-workspace`, gộp vào `web-demo` sau khi 
 8. Đang có nét chưa lưu: bấm ⛶ rồi Esc, nét còn nguyên. Sau đó bấm Back, rồi Alt+Left: mỗi lần hỏi đúng một câu; chọn ở lại thì nét còn nguyên.
 9. Tạo ca mới từ đầu: tải DWI, ADC, FLAIR, chạy AI.
 10. Thử trên màn hình 1366×768.
-11. Bấm `?` để mở, bấm lần nữa để đóng, kể cả sau khi bấm nút `?` trên thanh công cụ.
+11. Bấm `?` để mở, bấm lần nữa để đóng. Thử ngay sau khi bấm: vùng ảnh, nút `?`, tab Phiên bản, một dòng phiên bản, nút Kết quả trên đầu trang. Gõ `?` trong ô ghi chú thì chỉ ra chữ.
+12. Vẽ một nét trên ca `ZZTEST`, mở F12 → Network → chọn Offline, bấm Lưu: có thông báo, nét còn nguyên. Chọn lại No throttling, bấm Lưu: chỉ có thêm một phiên bản.
