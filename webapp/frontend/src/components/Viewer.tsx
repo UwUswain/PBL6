@@ -1,6 +1,7 @@
 import { DRAG_MODE, Niivue, NVImage, SHOW_RENDER, type NiiVueLocation } from '@niivue/niivue'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useBlocker } from 'react-router-dom'
 
 import { api, ApiError, type MaskVersion } from '../lib/api'
 import { loadImage } from '../lib/nifti'
@@ -564,18 +565,25 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const editState: EditState = !editing ? 'idle' : saving ? 'saving' : dirty ? 'dirty' : 'editing'
   useEffect(() => { onEditStateChange?.(editState) }, [editState, onEditStateChange])
 
-  // Warn before the page goes away with unsaved changes: reload, close, typed URL, links inside the app and sign out.
+  // Unsaved changes: ask once before anything takes the page away. The router holds back every move inside the app (links,
+  // Back, Forward), beforeunload covers leaving the document, and signing out is neither until it is too late.
+  const unsaved = editState === 'dirty' || editState === 'saving', discard = t('discardEdits')
+  const blocker = useBlocker(unsaved)
   useEffect(() => {
-    if (editState !== 'dirty' && editState !== 'saving') return
+    if (blocker.state !== 'blocked') return
+    if (window.confirm(discard)) blocker.proceed()
+    else blocker.reset()
+  }, [blocker, discard])
+  useEffect(() => {
+    if (!unsaved) return
     const unload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
-    const link = (e: MouseEvent) => {
-      const a = (e.target as Element | null)?.closest?.('a[href], [data-leave]')
-      if (a && !window.confirm(t('discardEdits'))) { e.preventDefault(); e.stopPropagation() }
+    const leave = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.('[data-leave]') && !window.confirm(discard)) { e.preventDefault(); e.stopPropagation() }
     }
     window.addEventListener('beforeunload', unload)
-    document.addEventListener('click', link, true)
-    return () => { window.removeEventListener('beforeunload', unload); document.removeEventListener('click', link, true) }
-  }, [editState, t])
+    document.addEventListener('click', leave, true)
+    return () => { window.removeEventListener('beforeunload', unload); document.removeEventListener('click', leave, true) }
+  }, [unsaved, discard])
 
   function startEditing() {
     if (!maskId) return
