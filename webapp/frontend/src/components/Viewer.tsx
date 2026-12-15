@@ -681,7 +681,6 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       '+': () => zoom(1.25),
       '=': () => zoom(1.25),
       '-': () => zoom(0.8),
-      '?': () => setHelp((v) => !v),
       Escape: () => { if (document.fullscreenElement) return; setHelp(false); setMaxPanel(null) },  // in fullscreen Esc only exits it
       f: () => toggleFull(),
       '0': () => setMaxPanel(null),
@@ -693,6 +692,19 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const fn = keys[e.key] ?? keys[e.key.toLowerCase()]
     if (fn) { e.preventDefault(); fn() }
   }
+
+  // ? must also close the list after a click on its toolbar button, so it listens beyond the stage: nothing focused, or
+  // one of the viewer's own controls. Never in the note, a panel or a menu.
+  useEffect(() => {
+    const onHelp = (e: KeyboardEvent) => {
+      const el = e.target as Element
+      if (e.key !== '?' || e.repeat || (el !== document.body && !el.closest('.vw, .viewer-tools, .edit-bar')) || el.matches('.edit-note')) return
+      e.preventDefault()
+      setHelp((v) => !v)
+    }
+    document.addEventListener('keydown', onHelp)
+    return () => document.removeEventListener('keydown', onHelp)
+  }, [])
 
   // ADC can be stored in mm²/s (~0.0008), so round to significant digits, not decimals.
   const sig = (x: number) => x.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { maximumSignificantDigits: 3 })
