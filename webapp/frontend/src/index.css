@@ -246,6 +246,15 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .data-panel summary { padding: 7px 0; font-weight: 600; cursor: pointer; } .data-panel details { border-top: 1px solid var(--color-border); }
 .seqs { margin: 0; padding: 0; list-style: none; } .seqs li { display: flex; align-items: center; justify-content: space-between; min-height: 34px; }
 .seqs strong::before { content: "–"; display: inline-block; width: 18px; color: var(--color-text-secondary); } .seqs .has strong::before { content: "✓"; color: var(--color-success); }
+.panel-edge { position: absolute; top: 0; bottom: 0; z-index: 1; width: 8px; cursor: ew-resize; touch-action: none; user-select: none; } .panel.l .panel-edge { right: -4px; } .panel.r .panel-edge { left: -4px; }
+.panel-edge:hover, .panel-edge:active, .panel-edge:focus-visible { background: var(--color-primary); opacity: .6; outline: none; }
+/* Closing a menu by clicking outside must not move the crosshair or draw. */
+.study:has(:popover-open) .vw * { pointer-events: none; }
+.ws-menu { position: fixed; inset: 44px 8px auto auto; width: 300px; margin: 0; padding: 6px; background: var(--color-surface); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / .4); white-space: normal; }
+.ws-menu button { display: block; width: 100%; padding: 7px 10px 7px 28px; border: 0; border-radius: var(--radius); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; position: relative; } .ws-menu p { margin: 4px 10px; }
+.ws-menu button:hover:not(:disabled), .ws-menu button:focus-visible { background: var(--color-surface-muted); } .ws-menu button:disabled { opacity: .5; cursor: not-allowed; }
+.ws-menu button[aria-pressed="true"]::before { content: "✓"; position: absolute; left: 10px; color: var(--color-primary); }
+.ws-menu small { display: block; color: var(--color-text-secondary); } .ws-menu hr { margin: 6px 0; border: 0; border-top: 1px solid var(--color-border); }
 .main-menu { position: fixed; inset: 44px auto auto 8px; width: 250px; margin: 0; padding: 14px; background: var(--color-surface); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / .4); }
 .main-menu > * { margin: 0 0 10px; } .main-menu > :last-child { margin: 0; }
 .main-menu .who { display: block; }

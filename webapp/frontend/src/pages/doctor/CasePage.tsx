@@ -6,12 +6,13 @@ import { MainMenu } from '../../components/AppShell'
 import type { EditState, Modality } from '../../components/Viewer'
 import { useAuth } from '../../lib/auth'
 import { useI18n, type Key } from '../../lib/i18n'
-import { effective, READING, type PanelKey } from '../../lib/workspace'
+import { clampWidth, effective, parseWorkspace, type PanelKey, type PanelLayout, type Workspace } from '../../lib/workspace'
 import { StatusTag, useFormat } from './common'
 import DataPanel from './DataPanel'
 import Panel from './Panel'
 import ResultPanel from './ResultPanel'
 import StudyReport from './StudyReport'
+import WorkspaceMenu from './WorkspaceMenu'
 
 // NiiVue is ~1 MB of JS: load it only when a study page opens.
 const Viewer = lazy(() => import('../../components/Viewer'))
@@ -32,7 +33,9 @@ export default function CasePage() {
   const [report, setReport] = useState<{ image: string; radiological: boolean; patient: Patient } | null>(null)
   const { user } = useAuth()
   // Panels: what the doctor chose, plus a temporary state of the left one (never part of the choice).
-  const [layout, setLayout] = useState(READING)
+  const wsKey = `workspace:${user?.id}`
+  const [ws, setWs] = useState(() => { try { return parseWorkspace(localStorage.getItem(wsKey)) } catch { return parseWorkspace(null) } })
+  const [drag, setDrag] = useState<{ k: PanelKey; w: number } | null>(null)  // an edge being dragged; saved on release
   const [tempLeft, setTempLeft] = useState<boolean | null>(null)
   const [front, setFront] = useState<PanelKey>('r')
   const [width, setWidth] = useState(() => window.innerWidth)
@@ -89,7 +92,18 @@ export default function CasePage() {
     try { await fn(); await load() } catch (e) { setError(e instanceof ApiError ? e.message : String(e)) } finally { setBusy(null) }
   }
 
-  const eff = effective(layout, width, tempLeft, fell.current)
+  const saveWs = (next: Workspace) => {
+    setWs(next)
+    try { localStorage.setItem(wsKey, JSON.stringify(next)) } catch { /* not persisted */ }
+  }
+  const setPanel = (k: PanelKey, patch: Partial<PanelLayout>) => saveWs({ ...ws, current: { ...ws.current, [k]: { ...ws.current[k], ...patch } } })
+  function resizePanel(k: PanelKey, raw: number, done: boolean) {
+    const w = clampWidth(k, raw, width)
+    setDrag(done ? null : { k, w })
+    if (done) setPanel(k, { w })
+  }
+  const layout = ws.current
+  const eff = effective(drag ? { ...layout, [drag.k]: { ...layout[drag.k], w: drag.w } } : layout, width, tempLeft, fell.current)
   useEffect(() => { fell.current = { l: eff.l.fallback, r: eff.r.fallback } })
 
   function togglePanel(k: PanelKey) {
@@ -98,7 +112,7 @@ export default function CasePage() {
       setTempLeft(null)
       if (tempLeft !== null && tempLeft !== layout.l.open) return  // undoing a temporary state is not a choice
     }
-    setLayout({ ...layout, [k]: { ...layout[k], open: !layout[k].open } })
+    setPanel(k, { open: !layout[k].open })
   }
 
   // An open overlay on the left covers DWI, where the drawing happens: close it once when an edit starts, restore it after.
@@ -143,6 +157,7 @@ export default function CasePage() {
                 : firstResult && shown ? <span className="tag ok">{t('aiFirst', { v: shown.version_no })}</span> : null}
         </span>
         <span className="push-right" />
+        <WorkspaceMenu ws={ws} onChange={(next) => { saveWs(next); setTempLeft(null) }} />
         <div className="seg" role="group" aria-label="Panel">
           <button type="button" aria-pressed={eff.l.open} title={t('panelToggleTip')} onClick={() => togglePanel('l')}>{t('panelData')}</button>
           <button type="button" aria-pressed={eff.r.open} title={t('panelToggleTip')} onClick={() => togglePanel('r')}>{t('panelResults')}</button>
@@ -151,7 +166,7 @@ export default function CasePage() {
       {error && <p className="form-error study-error" role="alert">{error} <button type="button" className="link-btn" onClick={() => setError('')}>{t('close')}</button></p>}
 
       <Panel side="l" title={t('panelData')} state={eff.l} chosen={layout.l.mode} front={front === 'l'} onFront={() => setFront('l')}
-        onMode={(mode) => setLayout({ ...layout, l: { ...layout.l, mode } })} onClose={() => togglePanel('l')}>
+        onMode={(mode) => setPanel('l', { mode })} onResize={(w, done) => resizePanel('l', w, done)} onClose={() => togglePanel('l')}>
         <DataPanel c={c} models={models} model={model} onModel={setModel} locked={locked} busy={busy} onAct={act} />
       </Panel>
 
@@ -168,7 +183,7 @@ export default function CasePage() {
       ) : <p className="study-empty muted">{t('uploadFirst')}</p>}
 
       <Panel side="r" title={t('panelResults')} state={eff.r} chosen={layout.r.mode} front={front === 'r'} onFront={() => setFront('r')}
-        onMode={(mode) => setLayout({ ...layout, r: { ...layout.r, mode } })} onClose={() => togglePanel('r')}>
+        onMode={(mode) => setPanel('r', { mode })} onResize={(w, done) => resizePanel('r', w, done)} onClose={() => togglePanel('r')}>
         <ResultPanel c={c} shown={shown} approvedMask={approvedMask} defaultMask={defaultMask} compared={compared} locked={locked} busy={!!busy || !!activeJob}
           fresh={!!fresh} onShow={show} onCompare={setCompareMask} onAct={act} lesionSlot={setLesionSlot} pdfSlot={setPdfSlot} />
       </Panel>
