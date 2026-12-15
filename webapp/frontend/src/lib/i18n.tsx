@@ -212,7 +212,7 @@ const vi = {
   lesionSlices: 'Lát {i}/{n}',
   lesionList: 'Các ổ tổn thương',
   wlTools: 'Độ sáng và zoom',
-  autoWl: 'Auto W/L', autoWlTip: 'Độ sáng–tương phản tự động cho ảnh nền đang xem. Mỗi chuỗi ảnh giữ W/L riêng.',
+  autoWl: 'Auto W/L', autoWlTip: 'Độ sáng–tương phản tự động cho ảnh đang xem. Mỗi chuỗi ảnh giữ W/L riêng.',
   wlReadoutTip: 'Độ rộng cửa sổ (W) và mức giữa (L). Chỉnh tay: kéo chuột phải, hoặc Ctrl + kéo chuột trái.',
   resetTip: 'Đặt lại zoom, kéo ảnh và W/L của mọi chuỗi ảnh (R). Giữ nguyên vị trí tâm ngắm và phiên bản.',
   grid: 'Bố cục', gridTip: 'Cách chia ô. Đổi bố cục không làm đổi vị trí, phiên bản hay nét đang vẽ.',
@@ -309,6 +309,10 @@ const vi = {
   showingV: 'Đang xem v{v}',
   notApproved: 'Chưa duyệt',
   uploadFirst: 'Chưa có ảnh. Tải DWI và ADC ở panel Dữ liệu & AI.',
+  grid_dual: 'DWI và ADC song song',
+  flairTip: 'Xem FLAIR ở bố cục MPR. Tâm ngắm giữ nguyên.',
+  paneEditing: 'đang sửa',
+  paneReference: 'đối chiếu',
 }
 
 type Dict = typeof vi
@@ -525,7 +529,7 @@ const en: Dict = {
   lesionSlices: 'Slice {i}/{n}',
   lesionList: 'Lesions',
   wlTools: 'Brightness and zoom',
-  autoWl: 'Auto W/L', autoWlTip: 'Automatic brightness–contrast for the shown background. Each sequence keeps its own W/L.',
+  autoWl: 'Auto W/L', autoWlTip: 'Automatic brightness and contrast for the pictures on screen. Each sequence keeps its own W/L.',
   wlReadoutTip: 'Window width (W) and level (L). Adjust: right-drag, or Ctrl + left-drag.',
   resetTip: 'Reset zoom, pan and every sequence\'s W/L (R). The crosshair position and version stay.',
   grid: 'Layout', gridTip: 'Panel layout. Switching keeps the position, version and any unsaved drawing.',
@@ -621,6 +625,10 @@ const en: Dict = {
   showingV: 'Showing v{v}',
   notApproved: 'Not approved',
   uploadFirst: 'No images yet. Upload DWI and ADC in the Data & AI panel.',
+  grid_dual: 'DWI and ADC side by side',
+  flairTip: 'View FLAIR in the MPR layout. The crosshair stays.',
+  paneEditing: 'editing',
+  paneReference: 'reference',
 }
 
 export type Lang = 'vi' | 'en'

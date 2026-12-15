@@ -12,9 +12,12 @@ export type Modality = 'dwi' | 'adc' | 'flair'
 /** idle: not editing; editing: open, nothing changed; dirty: unsaved changes; saving: upload in flight. */
 export type EditState = 'idle' | 'editing' | 'dirty' | 'saving'
 type Panel = 'coronal' | 'sagittal' | 'axial' | 'render'
-/** mpr: axial large on the left, coronal and sagittal stacked on the right; quad: four equal panels with 3D. */
-type Grid = 'mpr' | 'quad'
-const PANELS: Record<Grid, Panel[]> = { mpr: ['axial', 'coronal', 'sagittal'], quad: ['coronal', 'sagittal', 'axial', 'render'] }
+/**
+ * dual: axial DWI and ADC side by side, the only layout with a second NiiVue instance; mpr: axial large on the left,
+ * coronal and sagittal stacked on the right; quad: four equal panels with 3D.
+ */
+type Grid = 'dual' | 'mpr' | 'quad'
+const PANELS: Record<Grid, Panel[]> = { dual: ['axial'], mpr: ['axial', 'coronal', 'sagittal'], quad: ['coronal', 'sagittal', 'axial', 'render'] }
 // Must match .vw-cells in index.css: gap between cells and inner padding (px); MPR columns are 2fr 1fr.
 const GAP = 6, PAD = 4
 
@@ -53,7 +56,7 @@ type Cell = [number, number, number, number, Panel]  // x, y, width, height (px)
 /** Panel boxes of a layout on a W x H canvas; must match .vw-cells in index.css (MPR columns 2fr 1fr). */
 function cells(W: number, H: number, grid: Grid, max: Panel | null): Cell[] {
   const hw = (W - GAP) / 2, hh = (H - GAP) / 2, aw = ((W - GAP) * 2) / 3
-  return max ? [[0, 0, W, H, max]]
+  return max || grid === 'dual' ? [[0, 0, W, H, max ?? 'axial']]  // dual: each instance has a canvas of its own
     : grid === 'quad' ? [[0, 0, hw, hh, 'coronal'], [hw + GAP, 0, hw, hh, 'sagittal'], [0, hh + GAP, hw, hh, 'axial'], [hw + GAP, hh + GAP, hw, hh, 'render']]
       : [[0, 0, aw, H, 'axial'], [aw + GAP, 0, W - GAP - aw, hh, 'coronal'], [aw + GAP, hh + GAP, W - GAP - aw, hh, 'sagittal']]
 }
@@ -94,11 +97,11 @@ function brainBox(brain: NVImage, view: NVImage): Box | null {
  * Zoom and pan (NiiVue pan2Dxyzmm) that fill the 2D panels of a layout with the brain box without cropping it.
  * NiiVue 0.69 zooms about the origin, so the pan re-centres the box: visible centre = (c - pan) / k.
  */
-function fitPan({ mn, mx, eMin, eMax }: Box, W: number, H: number, grid: Grid): [number, number, number, number] {
+function fitPan({ mn, mx, eMin, eMax }: Box, W: number, H: number, grid: Grid, max: Panel | null): [number, number, number, number] {
   // Each panel shows its two axes scaled by s = min(w / fov_a, h / fov_b) (NiiVue keeps the aspect); one zoom k serves
   // every panel, so it must keep the brain box inside each of them. 5% margin, k in [1, 3].
   let k = 3
-  for (const [, , cw, ch, p] of cells(W, H, grid, null)) {
+  for (const [, , cw, ch, p] of cells(W, H, grid, max)) {
     const ax = AXES[p]
     if (!ax) continue
     const [a, b] = ax, w = cw - 2 * PAD, h = ch - 2 * PAD
@@ -109,6 +112,60 @@ function fitPan({ mn, mx, eMin, eMax }: Box, W: number, H: number, grid: Grid): 
   const [x, y, z] = [0, 1, 2].map((a) => (eMin[a] + eMax[a]) / 2 - (k * (mn[a] + mx[a])) / 2)
   return [x, y, z, k]
 }
+
+/** A NiiVue instance with the app's view options and W/L gesture; both sides of DWI | ADC are made here. */
+function createNv(onWl: () => void): Niivue {
+  const nv = new Niivue({
+    backColor: [0, 0, 0, 0],  // transparent: the black cells underneath draw the panels
+    show3Dcrosshair: true,
+    crosshairColor: [1, 0.78, 0.25, 0.75],
+    crosshairWidth: 0.3,  // mm: thicker hides small lesions at this picture size
+    isColorbar: false,
+    dragAndDropEnabled: false,
+    multiplanarShowRender: SHOW_RENDER.ALWAYS,
+    isRadiologicalConvention: true,  // a view transform on the RAS-resliced scene (from the affine), not a flip of the data
+    showAllOrientationMarkers: true,  // R/L, A/P, S/I on every side of each slice
+  })
+  nv.onIntensityChange = onWl
+  nv.onMouseUp = onWl  // DRAG_MODE.windowing changes cal_min/max without firing onIntensityChange
+  // NiiVue 0.69 windowing moves cal_min/max 2 intensity units per pixel and forces width >= 1: fine for DWI/FLAIR
+  // (hundreds to thousands), but ADC in mm²/s spans ~0.005, so one pixel blew it to W = 1. Same gesture and
+  // directions, step scaled to each image's own auto range (as Cornerstone3D does). Display only: data untouched.
+  nv.windowingHandler = (x, y, volIdx = 0) => {
+    const v = nv.volumes[volIdx], ui = nv.uiData
+    if (!v) return
+    const span = v.global_max! - v.global_min!
+    const step = (v.robust_max! - v.robust_min! || span || 1) / 512  // per pixel: 256 px right doubles the width
+    const w = Math.min(Math.max(v.cal_max! - v.cal_min! + 2 * (x - ui.windowX) * step, step), 2 * span || Infinity)
+    const l = Math.min(Math.max((v.cal_max! + v.cal_min!) / 2 - (y - ui.windowY) * step, v.global_min!), v.global_max!)
+    v.cal_min = l - w / 2
+    v.cal_max = l + w / 2
+    nv.refreshLayers(v, 0)
+    ui.windowX = x
+    ui.windowY = y
+    onWl()
+  }
+  return nv
+}
+
+function releaseNv(nv: Niivue, canvas: HTMLCanvasElement) {
+  nv.cleanup()  // listeners and observers only; the context is released below
+  nv.gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  canvas.remove()
+}
+
+/** Mouse: left = crosshair (the pen while editing), right or Ctrl+left = W/L, middle or Shift+left = pan. */
+function setMouse(nv: Niivue | null, pen: boolean) {
+  // Modifiers are off while drawing so a held key never turns a pen stroke into something else.
+  nv?.setMouseEventConfig({
+    leftButton: pen ? { primary: DRAG_MODE.crosshair } : { primary: DRAG_MODE.crosshair, withCtrl: DRAG_MODE.windowing, withShift: DRAG_MODE.pan },
+    rightButton: DRAG_MODE.windowing,
+    centerButton: DRAG_MODE.pan,
+  })
+}
+
+/** The same voxels for a second instance, with display state (opacity, W/L) of its own. */
+const twin = (v: NVImage, opacity: number) => Object.assign(Object.create(Object.getPrototypeOf(v)), v, { opacity }) as NVImage
 
 interface Agreement { dice: number; both: number; onlyA: number; onlyB: number }  // volumes in mL
 
@@ -136,6 +193,11 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const box = useRef<{ view: NVImage; box: Box | null } | null>(null)
   const [full, setFull] = useState(false)
   const nvRef = useRef<Niivue | null>(null)
+  const adcHost = useRef<HTMLDivElement>(null)
+  const adcRef = useRef<Niivue | null>(null)  // the ADC side of DWI | ADC; null in the other layouts
+  const [adcReady, setAdcReady] = useState(false)
+  const [loads, setLoads] = useState(0)  // finished scene loads of the main instance, for the ADC side to follow
+  const linking = useRef(false)
   const cache = useRef<Partial<Record<Modality, NVImage>>>({})
   const maskRef = useRef<NVImage | null>(null)
   const compareRef = useRef<NVImage | null>(null)
@@ -143,12 +205,14 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const positioned = useRef(false)  // the opening slice is chosen once per case, never on version or layout changes
   const maxRef = useRef<Panel | null>(null)
   const [grid, setGrid] = useState<Grid>('mpr')  // temporary default until the DWI | ADC layout (phase C)
-  const gridRef = useRef(grid)
-  gridRef.current = grid
+  const canDual = modalities.includes('dwi') && modalities.includes('adc')
+  const view: Grid = grid === 'dual' && !canDual ? 'mpr' : grid
+  const dual = view === 'dual'
+  const gridRef = useRef(view)
+  gridRef.current = view
   const [help, setHelp] = useState(false)
-  const [bg, setBg] = useState<Modality>(modalities.includes('dwi') ? 'dwi' : modalities[0])
-  const bgRef = useRef(bg)
-  bgRef.current = bg
+  const [bgChoice, setBg] = useState<Modality>(modalities.includes('dwi') ? 'dwi' : modalities[0])
+  const bg = dual ? 'dwi' : bgChoice
   const maskKey = `viewer-showMask:${userId}`
   const [showMask, setShowMask] = useState(() => { try { return localStorage.getItem(maskKey) !== '0' } catch { return true } })
   const [opacity, setOpacity] = useState(0.5)
@@ -162,6 +226,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [activeLesion, setActiveLesion] = useState(-1)
   const [allLesions, setAllLesions] = useState(false)
   const [wl, setWl] = useState<{ w: number; l: number } | null>(null)
+  const [adcWl, setAdcWl] = useState<{ w: number; l: number } | null>(null)
   const [editing, setEditing] = useState(false)
   const [tool, setTool] = useState<'draw' | 'erase'>('draw')
   const [pen, setPen] = useState(2)
@@ -174,7 +239,18 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [dirty, setDirty] = useState(false)
   const baseBitmap = useRef<Uint8Array | null>(null)
 
+  /** Copy the drawing to the ADC side (same grid: the server checks DWI and ADC at upload). It only displays there. */
+  const mirrorDrawing = useCallback(() => {
+    const from = nvRef.current, to = adcRef.current
+    if (!to?.volumes.length) return
+    if (!from?.drawBitmap || !maskRef.current) { if (to.drawBitmap) to.closeDrawing(); return }
+    if (!to.drawBitmap && !to.loadDrawing(maskRef.current)) return
+    to.drawBitmap!.set(from.drawBitmap)
+    to.refreshDrawing(true)
+  }, [])
+
   const updateLive = useCallback(() => {
+    mirrorDrawing()
     const nv = nvRef.current, mask = maskRef.current
     if (!nv?.drawBitmap || !mask) { setLiveMl(null); return }
     let n = 0, changed = false
@@ -186,13 +262,13 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const px = mask.hdr!.pixDims
     setLiveMl((n * Math.abs(px[1] * px[2] * px[3])) / 1000)
     setDirty(changed)  // undo back to the start counts as clean
-  }, [])
+  }, [mirrorDrawing])
 
   // One NiiVue instance for every layout: switching only moves panels, so crosshair, version, mask, W/L and drawing stay.
-  const layout = useCallback((nv: Niivue, max: Panel | null) => {
+  const layout = useCallback((nv: Niivue, grid: Grid, max: Panel | null) => {
     const W = nv.canvas!.clientWidth || 1, H = nv.canvas!.clientHeight || 1
     const type = { coronal: nv.sliceTypeCoronal, sagittal: nv.sliceTypeSagittal, axial: nv.sliceTypeAxial, render: nv.sliceTypeRender }
-    nv.setCustomLayout(cells(W, H, gridRef.current, max).map(([x, y, w, h, p]) => ({
+    nv.setCustomLayout(cells(W, H, grid, max).map(([x, y, w, h, p]) => ({
       sliceType: type[p],
       position: [(x + PAD) / W, (y + PAD) / H, (w - 2 * PAD) / W, (h - 2 * PAD) / H],
     })))
@@ -202,6 +278,12 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const v = nvRef.current?.volumes[0]
     setWl(v ? toWL({ min: v.cal_min!, max: v.cal_max! }) : null)
   }, [])
+  const showAdcWl = useCallback(() => {
+    const v = adcRef.current?.volumes[0], kept = cache.current.adc
+    if (!v || !kept) return
+    kept.cal_min = v.cal_min; kept.cal_max = v.cal_max  // so ADC looks the same in every layout
+    setAdcWl(toWL({ min: v.cal_min!, max: v.cal_max! }))
+  }, [])
 
   // Brain box from DWI (FLAIR's own grid gets its own fit through its display space).
   const fitBrain = useCallback((nv: Niivue) => {
@@ -209,7 +291,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     if (!view) return
     if (box.current?.view !== view) box.current = { view, box: brainBox(cache.current.dwi ?? view, view) }
     const b = box.current.box
-    const pan = b ? fitPan(b, nv.canvas!.clientWidth || 1, nv.canvas!.clientHeight || 1, gridRef.current) : [0, 0, 0, 1] as [number, number, number, number]
+    const pan = b ? fitPan(b, nv.canvas!.clientWidth || 1, nv.canvas!.clientHeight || 1, gridRef.current, maxRef.current) : [0, 0, 0, 1] as [number, number, number, number]
     fitted.current = [...pan]  // a copy: NiiVue changes its own array while panning
     nv.setPan2Dxyzmm(pan)
   }, [])
@@ -219,9 +301,26 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const relayout = useCallback((nv: Niivue) => {
     if (!nv.volumes.length || !nv.canvas?.clientWidth) return
     const auto = fitted.current?.every((v, i) => Math.abs(v - nv.scene.pan2Dxyzmm[i]) < 1e-4)
-    layout(nv, maxRef.current)
+    layout(nv, gridRef.current, maxRef.current)
     if (auto) fitBrain(nv)
   }, [layout, fitBrain])
+
+  // NiiVue's own sync only runs from the focused canvas (not for toolbar, keyboard or lesion-list jumps) and calls back
+  // without a guard. This one is hung on sync(), which every instance calls after each draw: crosshair by world mm, zoom and
+  // pan as they are (same grid, same canvas size), W/L never.
+  const follow = useCallback((from: Niivue, to: Niivue) => {
+    if (linking.current || !from.volumes.length || !to.volumes.length) return
+    const at = to.mm2frac(from.frac2mm(from.scene.crosshairPos, 0, true) as Parameters<Niivue['mm2frac']>[0], 0, true)
+    const pan = from.scene.pan2Dxyzmm
+    const moved = [0, 1, 2].some((i) => Math.abs(at[i] - to.scene.crosshairPos[i]) > 1e-6)
+    if (!moved && ![0, 1, 2, 3].some((i) => Math.abs(pan[i] - to.scene.pan2Dxyzmm[i]) > 1e-6)) return
+    linking.current = true
+    try {
+      to.scene.crosshairPos = at
+      to.setPan2Dxyzmm([pan[0], pan[1], pan[2], pan[3]])
+      if (moved && to === nvRef.current) to.createOnLocationChange()  // the status line reads the main instance
+    } finally { linking.current = false }
+  }, [])
 
   const goTo = useCallback((nv: Niivue, mm: number[]) => {
     nv.scene.crosshairPos = nv.mm2frac(mm as unknown as Parameters<Niivue['mm2frac']>[0], 0, true)
@@ -231,17 +330,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
 
   // Create NiiVue once.
   useEffect(() => {
-    const nv = new Niivue({
-      backColor: [0, 0, 0, 0],  // transparent: the black cells underneath draw the panels
-      show3Dcrosshair: true,
-      crosshairColor: [1, 0.78, 0.25, 0.75],
-      crosshairWidth: 0.3,  // mm: thicker hides small lesions at this picture size
-      isColorbar: false,
-      dragAndDropEnabled: false,
-      multiplanarShowRender: SHOW_RENDER.ALWAYS,
-      isRadiologicalConvention: true,  // a view transform on the RAS-resliced scene (from the affine), not a flip of the data
-      showAllOrientationMarkers: true,  // R/L, A/P, S/I on every side of each slice
-    })
+    const nv = createNv(showWl)
     nvRef.current = nv
     if (import.meta.env.DEV) (window as unknown as { __nv?: Niivue }).__nv = nv  // dev-only hook for browser tests
     let observer: ResizeObserver | null = null
@@ -261,33 +350,12 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
         setLoc({ mm: Array.from(mm).slice(0, 3), values: seq, inMask: mask ? mask.value > 0 : undefined })
       }
       nv.onDrawingChanged = () => updateLive()
-      nv.onIntensityChange = () => showWl()
-      nv.onMouseUp = () => showWl()  // DRAG_MODE.windowing changes cal_min/max without firing onIntensityChange
-      // NiiVue 0.69 windowing moves cal_min/max 2 intensity units per pixel and forces width >= 1: fine for DWI/FLAIR
-      // (hundreds to thousands), but ADC in mm²/s spans ~0.005, so one pixel blew it to W = 1. Same gesture and
-      // directions, step scaled to each image's own auto range (as Cornerstone3D does). Display only: data untouched.
-      nv.windowingHandler = (x, y, volIdx = 0) => {
-        const v = nv.volumes[volIdx], ui = nv.uiData
-        if (!v) return
-        const span = v.global_max! - v.global_min!
-        const step = (v.robust_max! - v.robust_min! || span || 1) / 512  // per pixel: 256 px right doubles the width
-        const w = Math.min(Math.max(v.cal_max! - v.cal_min! + 2 * (x - ui.windowX) * step, step), 2 * span || Infinity)
-        const l = Math.min(Math.max((v.cal_max! + v.cal_min!) / 2 - (y - ui.windowY) * step, v.global_min!), v.global_max!)
-        v.cal_min = l - w / 2
-        v.cal_max = l + w / 2
-        nv.refreshLayers(v, 0)
-        ui.windowX = x
-        ui.windowY = y
-        showWl()
-      }
       observer = new ResizeObserver(() => relayout(nv))
       observer.observe(nv.canvas!)
     })
     return () => {
       observer?.disconnect()
-      nv.cleanup()  // listeners and observers only; the context is released below
-      nv.gl?.getExtension('WEBGL_lose_context')?.loseContext()
-      canvas.remove()
+      releaseNv(nv, canvas)
       nvRef.current = null; cache.current = {}; maskRef.current = null; compareRef.current = null
     }
   }, [relayout, updateLive, showWl])
@@ -295,10 +363,36 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   useEffect(() => {
     maxRef.current = maxPanel
     if (nvRef.current) relayout(nvRef.current)
-  }, [maxPanel, grid, relayout])
+  }, [maxPanel, view, relayout])
 
   useEffect(() => { positioned.current = false; fitted.current = null }, [caseId])
   useEffect(() => { try { localStorage.setItem(maskKey, showMask ? '1' : '0') } catch { /* not persisted */ } }, [showMask, maskKey])
+
+  // The ADC side exists only in the DWI | ADC layout; leaving it releases the WebGL context. DWI stays the main instance,
+  // so switching layouts never rebuilds the one that holds the drawing.
+  useEffect(() => {
+    if (!dual) return
+    const nv = createNv(showAdcWl), canvas = adcHost.current!.appendChild(document.createElement('canvas'))
+    let alive = true, observer: ResizeObserver | null = null
+    nv.attachToCanvas(canvas).then(() => {
+      if (!alive) return
+      nv.canvas!.parentElement!.style.backgroundColor = ''
+      nv.setSliceType(nv.sliceTypeMultiplanar)
+      setMouse(nv, false)
+      observer = new ResizeObserver(() => { if (nv.volumes.length && canvas.clientWidth) layout(nv, 'dual', null) })
+      observer.observe(canvas)
+      adcRef.current = nv
+      setAdcReady(true)
+    })
+    return () => {
+      alive = false
+      observer?.disconnect()
+      if (nvRef.current) nvRef.current.sync = () => undefined
+      adcRef.current = null
+      setAdcReady(false)
+      releaseNv(nv, canvas)
+    }
+  }, [dual, layout, showAdcWl])
 
   // Load the background and the mask whenever the selection changes.
   useEffect(() => {
@@ -342,7 +436,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
         images.forEach((v, i) => { v.opacity = i ? 0 : 1 })  // cached images switch roles between background and companion
         nv.volumes = [...images, ...[maskRef.current, compareRef.current].filter((v) => v !== null)]
         nv.setVolume(images[0], 0)
-        layout(nv, maxRef.current)
+        layout(nv, gridRef.current, maxRef.current)
         showWl()
         if (!fitted.current || regrid) fitBrain(nv)
         if (keepMm) goTo(nv, Array.from(keepMm).slice(0, 3))
@@ -355,6 +449,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           setLesionInfo({ index: first, count: slicesRef.current.length })
         } else nv.createOnLocationChange()  // show where the crosshair already is (middle slice on first open)
         setStatus('')
+        setLoads((n) => n + 1)
       } catch (e) {
         if (!cancelled) setStatus(String((e as Error).message ?? e))
       }
@@ -362,16 +457,37 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     return () => { cancelled = true }
   }, [caseId, bg, maskId, compareId, layout])  // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The ADC side shows what the main instance has loaded: same masks, its own W/L.
+  useEffect(() => {
+    const main = nvRef.current, nv = adcRef.current, adc = cache.current.adc
+    if (!adcReady || !main?.volumes.length || !nv || !adc) return
+    const images = [twin(adc, 1), ...[maskRef.current, compareRef.current].filter((v) => v !== null).map((v) => twin(v, v.opacity))]
+    nv.volumes = images
+    nv.setVolume(images[0], 0)
+    layout(nv, 'dual', null)
+    main.sync = () => follow(main, nv)
+    nv.sync = () => follow(nv, main)
+    follow(main, nv)
+    mirrorDrawing()
+    showAdcWl()
+  }, [adcReady, loads, layout, follow, mirrorDrawing, showAdcWl])
+
   useEffect(() => {
     const nv = nvRef.current
     if (!nv) return
-    for (const overlay of [maskRef.current, compareRef.current]) {
-      // While editing, the drawing layer shows the mask; the overlay copy would double it.
-      // While comparing, the label map shows both masks.
-      const hidden = !showMask || editing || (overlay === maskRef.current && !!agree)
-      if (overlay && nv.volumes.includes(overlay)) nv.setOpacity(nv.volumes.indexOf(overlay), hidden ? 0 : opacity)
+    for (const n of [nv, adcRef.current]) {
+      let changed = false
+      for (const v of n?.volumes ?? []) {
+        const isMask = v.name === maskRef.current?.name
+        if (!isMask && v.name !== compareRef.current?.name) continue
+        // While editing, the drawing layer shows the mask; the overlay copy would double it.
+        // While comparing, the label map shows both masks.
+        const want = !showMask || editing || (isMask && !!agree) ? 0 : opacity
+        if (v.opacity !== want) { v.opacity = want; changed = true }
+      }
+      if (changed) n!.updateGLVolume()  // once: it rebuilds every overlay, which is slow on FLAIR's large grid
     }
-  }, [showMask, opacity, lesionInfo.count, bg, editing, agree])
+  }, [showMask, opacity, loads, adcReady, editing, agree])
 
   // Editing starts once the DWI background is loaded: the drawing must share the mask's (DWI) grid.
   useEffect(() => {
@@ -390,15 +506,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     nv.opts.penSize = pen
   }, [tool, pen, editing, liveMl === null])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  // No mouse modes: left = crosshair (the pen while editing), right or Ctrl+left = W/L, middle or Shift+left = pan.
-  // Modifiers are off while editing so a held key never turns a pen stroke into something else.
-  useEffect(() => {
-    nvRef.current?.setMouseEventConfig({
-      leftButton: editing ? { primary: DRAG_MODE.crosshair } : { primary: DRAG_MODE.crosshair, withCtrl: DRAG_MODE.windowing, withShift: DRAG_MODE.pan },
-      rightButton: DRAG_MODE.windowing,
-      centerButton: DRAG_MODE.pan,
-    })
-  }, [editing])
+  useEffect(() => { setMouse(nvRef.current, editing) }, [editing])
 
   /** Auto W/L (NiiVue's robust range) for the given images; each sequence keeps its own W/L. */
   function autoWl(images: (NVImage | undefined)[]) {
@@ -407,6 +515,11 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     for (const v of images) if (v && v.robust_max! > v.robust_min!) { v.cal_min = v.robust_min!; v.cal_max = v.robust_max! }
     nv.updateGLVolume()
     showWl()
+    const adc = adcRef.current, pane = adc?.volumes[0], kept = cache.current.adc
+    if (!adc || !pane || !kept) return
+    pane.cal_min = kept.cal_min; pane.cal_max = kept.cal_max
+    adc.updateGLVolume()
+    showAdcWl()
   }
 
   function zoom(factor: number) {
@@ -428,7 +541,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
 
   const stopEditing = useCallback(() => {
     const nv = nvRef.current
-    if (nv) { nv.setDrawingEnabled(false); nv.closeDrawing() }
+    if (nv) { nv.setDrawingEnabled(false); nv.closeDrawing() }  // fires onDrawingChanged, which also clears the ADC side
     setEditing(false)
     setLiveMl(null)
     setNote('')
@@ -469,17 +582,27 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     stopEditing()
   }
 
+  /** Picture for the PDF: what is on screen, both sides of DWI | ADC, each panel labelled with its sequence. */
   function report() {
     const nv = nvRef.current
     if (!nv?.canvas) return
-    nv.drawScene()  // WebGL clears its buffer after each frame: draw and read in the same tick
+    const adc = dual && !maxPanel ? adcRef.current : null
+    const px = nv.canvas.width / (nv.canvas.clientWidth || 1), shift = nv.canvas.width + GAP * px
     const out = document.createElement('canvas')
-    out.width = nv.canvas.width
+    out.width = adc ? shift + adc.canvas!.width : nv.canvas.width
     out.height = nv.canvas.height
     const g = out.getContext('2d')!
     g.fillStyle = '#000'
     g.fillRect(0, 0, out.width, out.height)
-    g.drawImage(nv.canvas, 0, 0)
+    const boxes = cells(nv.canvas.width / px, nv.canvas.height / px, view, maxPanel)
+    for (const [n, name, x0] of [[nv, bg, 0], [adc, 'adc', shift]] as const) {
+      if (!n) continue
+      n.drawScene()  // WebGL clears its buffer after each frame: draw and read in the same tick
+      g.drawImage(n.canvas!, x0, 0)
+      g.fillStyle = '#e9c46a'
+      g.font = `600 ${13 * px}px sans-serif`
+      for (const [x, y, , , p] of boxes) g.fillText(caption(p, name), x0 + (x + 8) * px, (y + 18) * px)
+    }
     onReport?.(out.toDataURL('image/png'), radiological)
   }
 
@@ -507,7 +630,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     }
   }
 
-  useEffect(() => { nvRef.current?.setRadiologicalConvention(radiological) }, [radiological])
+  useEffect(() => { for (const nv of [nvRef.current, adcRef.current]) nv?.setRadiologicalConvention(radiological) }, [radiological, adcReady])
 
   // Fullscreen takes the whole page, so panels, tools, state and unsaved drawing all stay.
   useEffect(() => {
@@ -567,23 +690,31 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const sig = (x: number) => x.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { maximumSignificantDigits: 3 })
   const num = (x: number, digits = 2) => x.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: digits })
 
-  const bgLocked = editing  // the drawing lives on the DWI grid
-  const shownPanels = maxPanel ? [maxPanel] : PANELS[grid]
+  const caption = (p: Panel, m: Modality) => (p === 'render' ? t('panel_render') : `${m.toUpperCase()} · ${p[0].toUpperCase()}${p.slice(1)}`)
+  const pair = dual && !maxPanel  // both sides on screen
+  const boxes: { key: string; panel: Panel; m: Modality; wl: typeof wl }[] = (maxPanel ? [maxPanel] : PANELS[view]).map((p) => ({ key: p, panel: p, m: bg, wl: p === 'axial' || maxPanel ? wl : null }))
+  if (pair) boxes.push({ key: 'adc', panel: 'axial', m: 'adc', wl: adcWl })
+  const cellClass = maxPanel ? 'single' : view
 
   return (
     <>
       <div className="viewer-tools" role="toolbar" aria-label={t('viewerTools')}>
-        <select className="grid-select" value={grid} title={t('gridTip')} aria-label={t('grid')} onChange={(e) => { setGrid(e.target.value as Grid); setMaxPanel(null) }}>
+        <select className="grid-select" value={view} title={t('gridTip')} aria-label={t('grid')} onChange={(e) => { setGrid(e.target.value as Grid); setMaxPanel(null) }}>
+          <option value="dual" disabled={!canDual}>{t('grid_dual')}</option>
           <option value="mpr">{t('grid_mpr')}</option>
           <option value="quad">{t('grid_quad')}</option>
         </select>
-        <div className="seg" role="radiogroup" aria-label={t('background')}>
-          {(['dwi', 'adc', 'flair'] as Modality[]).map((m) => (
-            <button key={m} type="button" role="radio" aria-checked={bg === m} disabled={!modalities.includes(m) || bgLocked} onClick={() => setBg(m)}>
-              {m.toUpperCase()}
-            </button>
-          ))}
-        </div>
+        {dual ? modalities.includes('flair') && (
+          <button type="button" className="btn-small" disabled={editing} title={t('flairTip')} onClick={() => { setGrid('mpr'); setBg('flair'); setMaxPanel(null) }}>FLAIR</button>
+        ) : (
+          <div className="seg" role="radiogroup" aria-label={t('background')}>
+            {(['dwi', 'adc', 'flair'] as Modality[]).map((m) => (
+              <button key={m} type="button" role="radio" aria-checked={bg === m} disabled={!modalities.includes(m) || editing} onClick={() => setBg(m)}>
+                {m.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        )}
         {maskId && (
           <>
             <span className="sep" />
@@ -597,7 +728,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           </>
         )}
         <span className="sep" />
-        <button type="button" className="btn-small" onClick={() => autoWl([cache.current[bg]])} disabled={!!status} title={t('autoWlTip')}>{t('autoWl')}</button>
+        <button type="button" className="btn-small" onClick={() => autoWl(dual ? [cache.current.dwi, cache.current.adc] : [cache.current[bg]])} disabled={!!status} title={t('autoWlTip')}>{t('autoWl')}</button>
         <div className="seg" role="group" aria-label={t('zoom')}>
           <button type="button" onClick={() => zoom(0.8)} aria-label={t('zoomOut')} title={`${t('zoomOut')} (−)`}>−</button>
           <button type="button" onClick={() => zoom(1.25)} aria-label={t('zoomIn')} title={`${t('zoomIn')} (+)`}>+</button>
@@ -637,21 +768,24 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       </div>
 
       <div className="vw" tabIndex={0} onKeyDown={onKey} aria-label={t('viewerHelp')}>
-        <div className={`vw-cells ${maxPanel ? 'single' : grid}`} aria-hidden="true">
-          {shownPanels.map((p) => <div key={p} className={`vw-cell ${p}`} />)}
+        <div className={`vw-cells ${cellClass}`} aria-hidden="true">
+          {boxes.map((b) => <div key={b.key} className={`vw-cell ${b.key}${editing && pair && b.m === 'dwi' ? ' drawing' : ''}`} />)}
         </div>
-        <div ref={host} className="vw-host" />
-        <div className={`vw-cells vw-max ${maxPanel ? 'single' : grid}`} role="group" aria-label={t('maximize')}>
-          {shownPanels.map((p) => (
-            <div key={p} className={`vw-cell-hit ${p}`}>
+        <div ref={host} className={`vw-host ${pair ? 'left' : ''}`} />
+        {dual && <div ref={adcHost} className="vw-host right" hidden={!pair} />}
+        <div className={`vw-cells vw-max ${cellClass}`} role="group" aria-label={t('maximize')}>
+          {boxes.map((b) => (
+            <div key={b.key} className={`vw-cell-hit ${b.key}`}>
               <span className="vw-cap">
-                {p === 'render' ? t('panel_render') : `${bg.toUpperCase()} · ${p[0].toUpperCase()}${p.slice(1)}`}
-                {wl && (p === 'axial' || maxPanel) && p !== 'render' && <span className="wl-readout">W {sig(wl.w)} · L {sig(wl.l)}</span>}
+                {caption(b.panel, b.m)}{editing && pair && ` · ${t(b.m === 'dwi' ? 'paneEditing' : 'paneReference')}`}
+                {b.wl && b.panel !== 'render' && <span className="wl-readout">W {sig(b.wl.w)} · L {sig(b.wl.l)}</span>}
               </span>
-              <button type="button" className="btn-max" onClick={() => setMaxPanel(maxPanel ? null : p)}
-                aria-label={maxPanel ? t('restore') : `${t('maximize')}: ${t(`panel_${p}` as Key)}`}>
-                {maxPanel ? '⤡' : '⤢'}
-              </button>
+              {b.key !== 'adc' && (
+                <button type="button" className="btn-max" onClick={() => setMaxPanel(maxPanel ? null : b.panel)}
+                  aria-label={maxPanel ? t('restore') : `${t('maximize')}: ${t(`panel_${b.panel}` as Key)}`}>
+                  {maxPanel ? '⤡' : '⤢'}
+                </button>
+              )}
             </div>
           ))}
         </div>

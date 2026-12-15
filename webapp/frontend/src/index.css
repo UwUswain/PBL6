@@ -278,9 +278,13 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .vw:focus-visible { outline: 2px solid var(--color-text-secondary); }
 .vw canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .vw-host { position: absolute; inset: 0; }
+.vw-host.left { right: calc(50% + 3px); } .vw-host.right { left: calc(50% + 3px); }  /* half of the 6px gap each */
+.vw-host[hidden] { display: none; }
 .vw-cells { position: absolute; inset: 0; display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: 6px; pointer-events: none; }
 .vw-cells.single { grid-template: 1fr / 1fr; }
-.vw-cells.mpr { grid-template: 1fr 1fr / 2fr 1fr; }  /* must match layout() in Viewer.tsx */
+.vw-cells.dual { grid-template: 1fr / 1fr 1fr; }
+.vw-cell.drawing { border-color: var(--color-warning); }
+.vw-cells.mpr { grid-template: 1fr 1fr / 2fr 1fr; }  /* must match cells() in Viewer.tsx */
 .vw-cells.mpr > .axial { grid-row: span 2; }
 .vw-cell { background: #000; border: 1px solid #262c32; border-radius: var(--radius); }
 .vw-cap { position: absolute; left: 8px; top: 4px; max-width: calc(50% - 24px); font-size: 12.5px; font-weight: 600; color: #c3ced9; text-shadow: 0 0 3px #000, 0 0 3px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
