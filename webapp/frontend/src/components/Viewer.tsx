@@ -726,17 +726,18 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     if (fn) { e.preventDefault(); fn() }
   }
 
-  // ? must also close the list after a click on its toolbar button, so it listens beyond the stage: nothing focused, or
-  // one of the viewer's own controls. Never in the note, a panel or a menu.
+  // ? works wherever the last click left the focus (the layout list, a tab, a version), except while typing or with a menu
+  // open. An input method can hide the character (key 'Process'); the key's place then tells.
   useEffect(() => {
     const onHelp = (e: KeyboardEvent) => {
       const el = e.target as Element
-      if (e.key !== '?' || e.repeat || (el !== document.body && !el.closest('.vw, .viewer-tools, .edit-bar')) || el.matches('.edit-note')) return
+      if ((e.key !== '?' && !(e.key === 'Process' && e.code === 'Slash' && e.shiftKey)) || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
+      if (el.closest?.('input:not([type=range], [type=checkbox], [type=radio]), textarea, [contenteditable]') || document.querySelector(':popover-open')) return
       e.preventDefault()
       setHelp((v) => !v)
     }
-    document.addEventListener('keydown', onHelp)
-    return () => document.removeEventListener('keydown', onHelp)
+    window.addEventListener('keydown', onHelp, true)
+    return () => window.removeEventListener('keydown', onHelp, true)
   }, [])
 
   // ADC can be stored in mm²/s (~0.0008), so round to significant digits, not decimals.
