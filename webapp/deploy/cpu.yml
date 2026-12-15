@@ -1,0 +1,5 @@
+# Server without an NVIDIA GPU (Azure for Students VM): add after public.yml. The AI code falls back to the CPU by itself.
+# shortcut: keeps the 13.5 GB CUDA image; build a CPU-only one when disk or pull time hurts.
+services:
+  worker:
+    deploy: !reset null

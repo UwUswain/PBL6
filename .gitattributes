@@ -1,2 +1,4 @@
 # Vendored libraries are pinned by an SRI hash in web/static/index.html: never convert their line endings
 web/static/vendor/** -text
+# Mounted or run inside Linux containers: CRLF would break them
+webapp/deploy/** text eol=lf
