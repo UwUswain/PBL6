@@ -132,7 +132,9 @@ function createNv(onWl: () => void): Niivue {
   nv.keyDownListener = nv.keyUpListener = () => undefined
   const leave = nv.mouseLeaveListener
   nv.mouseLeaveListener = () => {
+    const cut = nv.opts.drawingEnabled && !isNaN(nv.drawPenLocation[0])
     leave.call(nv)
+    if (cut) { nv.drawAddUndoBitmap(); nv.onDrawingChanged('draw') }  // it paints the stroke but reports it only on mouse up
     nv.clearActiveDragMode()  // NiiVue forgets this: a pan released outside the picture left the wheel on zoom
   }
   nv.onIntensityChange = onWl
