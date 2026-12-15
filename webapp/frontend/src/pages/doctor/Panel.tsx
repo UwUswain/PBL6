@@ -10,7 +10,8 @@ const ICON: Record<PanelMode, ReactNode> = {
 
 /**
  * Side panel of the study page. It sits beside the viewer in the page grid and is hidden, not unmounted, when closed:
- * opening and closing never touches the viewer, and half-typed notes stay.
+ * opening and closing never touches the viewer, and half-typed notes stay. Children bring their own .panel-body (the part that
+ * scrolls) and may keep a summary or a footer fixed around it.
  */
 export default function Panel({ side, title, state, chosen, front, onFront, onMode, onClose, children }: {
   side: PanelKey
@@ -39,7 +40,7 @@ export default function Panel({ side, title, state, chosen, front, onFront, onMo
         <button type="button" className="btn-small icon-btn" onClick={onClose} title={t('panelClose')} aria-label={t('panelClose')}>✕</button>
       </div>
       {state.fallback && <p className="panel-fallback" role="status">{t('panelFallback')}</p>}
-      <div className="panel-body">{children}</div>
+      {children}
     </section>
   )
 }

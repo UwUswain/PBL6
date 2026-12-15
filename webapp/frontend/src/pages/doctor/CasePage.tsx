@@ -1,14 +1,15 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
-import { api, ApiError, downloadFile, type CaseDetail, type MaskVersion, type ModelInfo, type Patient } from '../../lib/api'
+import { api, ApiError, type CaseDetail, type MaskVersion, type ModelInfo, type Patient } from '../../lib/api'
 import { MainMenu } from '../../components/AppShell'
 import type { EditState, Modality } from '../../components/Viewer'
 import { useAuth } from '../../lib/auth'
 import { useI18n, type Key } from '../../lib/i18n'
 import { effective, READING, type PanelKey } from '../../lib/workspace'
-import { RegionTable, StatusTag, useFormat } from './common'
+import { StatusTag, useFormat } from './common'
 import Panel from './Panel'
+import ResultPanel from './ResultPanel'
 import StudyReport from './StudyReport'
 
 // NiiVue is ~1 MB of JS: load it only when a study page opens.
@@ -25,8 +26,6 @@ export default function CasePage() {
   const [model, setModel] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
-  const [approval, setApproval] = useState({ note: '', show: true, open: false })
-  const [allVersions, setAllVersions] = useState(false)
   const [viewMask, setViewMask] = useState<string | null>(null)
   const [compareMask, setCompareMask] = useState<string | null>(null)
   const [edit, setEdit] = useState<EditState>('idle')
@@ -120,7 +119,7 @@ export default function CasePage() {
   const selectedModel = models.find((m) => m.name === model)
   const have = new Set(c.volumes.map((v) => v.modality))
   const missing = selectedModel?.required.filter((r) => !have.has(r as 'dwi')) ?? []
-  const approvedMask = c.approval ? c.masks.find((m) => m.id === c.approval!.mask_version_id) : null
+  const approvedMask = c.masks.find((m) => m.id === c.approval?.mask_version_id)
   const defaultMask = approvedMask?.id ?? c.masks[0]?.id ?? null
   const shownMask = viewMask ?? defaultMask
   const shown = c.masks.find((m) => m.id === shownMask)
@@ -156,6 +155,7 @@ export default function CasePage() {
 
       <Panel side="l" title={t('panelData')} state={eff.l} chosen={layout.l.mode} front={front === 'l'} onFront={() => setFront('l')}
         onMode={(mode) => setLayout({ ...layout, l: { ...layout.l, mode } })} onClose={() => togglePanel('l')}>
+      <div className="panel-body">
       <div className="card">
         <h2>{t('stepImages')}</h2>
         {c.inputs_locked && <p className="muted small">{t('locked')}</p>}
@@ -209,6 +209,7 @@ export default function CasePage() {
           </div>
         ))}
       </div>
+      </div>
       </Panel>
 
       {c.volumes.length > 0 && user ? (
@@ -225,120 +226,12 @@ export default function CasePage() {
 
       <Panel side="r" title={t('panelResults')} state={eff.r} chosen={layout.r.mode} front={front === 'r'} onFront={() => setFront('r')}
         onMode={(mode) => setLayout({ ...layout, r: { ...layout.r, mode } })} onClose={() => togglePanel('r')}>
-      <div className="card">
-        {c.masks.length === 0 ? <p className="muted">{t('noResults')}</p> : (
-          <>
-            {c.approval ? (
-              <div className="decision approved" role="status">
-                <strong>✓ {t('approvedAt', { v: approvedMask?.version_no ?? '?', time: f.time(c.approval.approved_at) })}</strong>
-                {c.approval.patient_note && <p className="small">“{c.approval.patient_note}”</p>}
-                {shown && shown.id !== approvedMask?.id && <p className="small warn">{t('viewingOther', { v: shown.version_no })}</p>}
-                <div><button className="btn-small" disabled={!!busy || locked} onClick={() => act('unapprove', () => api(`/cases/${id}/unapprove`, { method: 'POST' }))}>{t('unapprove')}</button></div>
-              </div>
-            ) : shown && (
-              <div className="decision">
-                <span className="eyebrow">{t('viewingDraft')}</span>
-                <strong>v{shown.version_no} · {shown.source === 'ai' ? shown.model_name : t('srcDoctor')}</strong>
-                <span className="small">{shown.stats.pending ? t('pendingStats') : `${f.num(shown.stats.volume_ml)} mL · ${t('lesionsN', { n: shown.stats.lesion_count })} · ${t(`hemi_${shown.stats.hemisphere}` as Key)}`}</span>
-                {!approval.open ? (
-                  <button className="btn-primary" disabled={!!shown.stats.pending || !!activeJob || !!busy || locked} onClick={() => setApproval({ ...approval, open: true })}>
-                    ✓ {t('approveV', { v: shown.version_no })}
-                  </button>
-                ) : (
-                  <div className="decision-form" onKeyDown={(e) => { if (e.key === 'Escape') setApproval({ ...approval, open: false }) }}>
-                    <label>{t('patientNote')}
-                      <textarea autoFocus rows={3} maxLength={2000} value={approval.note} onChange={(e) => setApproval({ ...approval, note: e.target.value })} />
-                    </label>
-                    <label className="check">
-                      <input type="checkbox" checked={approval.show} onChange={(e) => setApproval({ ...approval, show: e.target.checked })} /> {t('showFunctions')}
-                    </label>
-                    <div className="row-actions">
-                      <button className="btn-primary" disabled={!!shown.stats.pending || !!activeJob || !!busy || locked}
-                        onClick={() => act('approve', async () => {
-                          await api(`/cases/${id}/approve`, { method: 'POST', body: JSON.stringify({ mask_version_id: shown.id, patient_note: approval.note || null, show_functions: approval.show }) })
-                          setApproval({ note: '', show: true, open: false })
-                        })}>
-                        {t('confirmApprove', { v: shown.version_no })}
-                      </button>
-                      <button className="btn-small" onClick={() => setApproval({ ...approval, open: false })}>{t('cancel')}</button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-            {shown && !shown.stats.pending && shown.stats.lesion_count === 0 && <p className="notice small" role="status">{t('noLesion')}</p>}
-            <div className="versions-head">
-              <span>{t('versions', { n: c.masks.length })}</span>
-              {shownMask !== defaultMask && (
-                <button className="link-btn" disabled={locked} onClick={() => setViewMask(defaultMask)}>↺ {t('backToDefault', { v: c.masks.find((m) => m.id === defaultMask)?.version_no ?? '?' })}</button>
-              )}
-            </div>
-            {locked && <p className="small warn" role="status">{t('lockedWhileEditing')}</p>}
-            <ul className="results">
-              {c.masks.filter((m, i) => allVersions || i < 4 || m.id === shownMask).map((m) => (
-                <ResultItem key={m.id} m={m} shown={m.id === shownMask} approved={m.id === approvedMask?.id}
-                  others={c.masks.filter((o) => o.id !== m.id)} compared={compared} locked={locked}
-                  onView={() => show(m)} onCompare={setCompareMask} />
-              ))}
-            </ul>
-            {c.masks.length > 4 && (
-              <button className="link-btn" onClick={() => setAllVersions((v) => !v)}>{allVersions ? t('showLess') : t('olderVersions', { n: c.masks.length - 4 })}</button>
-            )}
-          </>
-        )}
-        {shown?.stats.regions && (
-          <details className="regions">
-            <summary>{t('regionsAll', { v: shown.version_no })}</summary>
-            <RegionTable stats={shown.stats} />
-          </details>
-        )}
-      </div>
-      <div ref={setLesionSlot} />
-      <div ref={setPdfSlot} />
+        <ResultPanel c={c} shown={shown} approvedMask={approvedMask} defaultMask={defaultMask} compared={compared} locked={locked} busy={!!busy || !!activeJob}
+          fresh={!!fresh} onShow={show} onCompare={setCompareMask} onAct={act} lesionSlot={setLesionSlot} pdfSlot={setPdfSlot} />
       </Panel>
       {report && shown && (
         <StudyReport study={c} mask={shown} patient={report.patient} image={report.image} radiological={report.radiological} onDone={() => setReport(null)} />
       )}
     </section>
-  )
-}
-
-function ResultItem({ m, shown, approved, others, compared, locked, onView, onCompare }: {
-  m: MaskVersion; shown: boolean; approved: boolean; others: MaskVersion[]; compared: string | null; locked: boolean; onView: () => void; onCompare: (id: string | null) => void
-}) {
-  const { t } = useI18n()
-  const f = useFormat()
-  const top = (m.stats.regions ?? []).filter((r) => r.region && r.share >= 0.15).slice(0, 3)
-  const src = (x: MaskVersion) => (x.source === 'ai' ? t('srcAi') : t('srcDoctorShort'))
-  return (
-    <li className={`result ${shown ? 'shown' : ''}`}>
-      <button type="button" className="result-row" onClick={onView} aria-pressed={shown} disabled={locked}>
-        <span className="dot" aria-hidden="true" />
-        <strong>v{m.version_no}</strong>
-        <span className={`tag src-${m.source}`}>{src(m)}</span>
-        <span className="result-sum">
-          {m.stats.pending ? t('pendingStats') : <><b>{f.num(m.stats.volume_ml)}</b> mL · {t('lesionsN', { n: m.stats.lesion_count })} · {t(`hemi_${m.stats.hemisphere}` as Key)}</>}
-        </span>
-        {approved && <span className="ok" title={t('st_approved')}>✓<span className="sr-only">{t('st_approved')}</span></span>}
-      </button>
-      {shown && (
-        <div className="result-detail small">
-          <span>{m.source === 'ai' ? `${t('srcAi')} · ${m.model_name}` : t('srcDoctor')} · {f.time(m.created_at)}</span>
-          {m.note && <span>“{m.note}”</span>}
-          {top.length > 0 && <span>{top.map((r) => `${f.region(r)} ${Math.round(r.share * 100)}%`).join(', ')}</span>}
-          <div className="row-actions">
-            {others.length > 0 && (
-              <label className="inline">{t('compareWith')}
-                <select value={compared ?? ''} onChange={(e) => onCompare(e.target.value || null)} disabled={locked}>
-                  <option value="">—</option>
-                  {others.map((o) => <option key={o.id} value={o.id}>v{o.version_no} · {src(o)}</option>)}
-                </select>
-              </label>
-            )}
-            <button className="btn-small" onClick={() => downloadFile(`/masks/${m.id}/file`, `mask_v${m.version_no}.nii.gz`)}>{t('download')}</button>
-          </div>
-        </div>
-      )}
-    </li>
   )
 }

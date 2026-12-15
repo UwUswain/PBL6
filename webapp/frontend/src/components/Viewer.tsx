@@ -823,18 +823,17 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
         <button type="button" className="btn-small" onClick={report} disabled={!!status} title={t('exportPdfTip')}>{t('exportPdf')}</button>, pdfSlot)}
       {lesionSlot && maskId && !editing && lesions.length > 0 && createPortal(
         <section className="lesion-list" aria-label={t('lesionList')}>
-          <h3>{t('lesionList')} ({lesions.length})</h3>
           {lesionCount !== undefined && lesionCount !== lesions.length && (
             <p className="form-error small" role="status">{t('lesionMismatch', { a: lesions.length, b: lesionCount })}</p>
           )}
           <div className="table-wrap">
             <table>
-              <thead><tr><th>#</th><th>{t('volume')}</th><th>{t('hemisphere')}</th><th /></tr></thead>
+              <thead><tr><th>#</th><th>mL</th><th>{t('hemisphere')}</th><th /></tr></thead>
               <tbody>
                 {(allLesions ? lesions : lesions.slice(0, 10)).map((l, i) => (
                   <tr key={i} className={i === activeLesion ? 'active' : ''}>
                     <td>{i + 1}</td>
-                    <td>{num(l.ml, 3)} mL</td>
+                    <td>{num(l.ml, 3)}</td>
                     <td>{l.side ? t(`hemi_${l.side}` as Key) : '–'}</td>
                     <td className="row-actions">
                       <button type="button" className="btn-small" aria-pressed={i === activeLesion}
