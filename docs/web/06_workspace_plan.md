@@ -14,7 +14,7 @@ Cập nhật: 15/12/2026. Nhánh `web-workspace`, gộp vào `web-demo` sau khi 
 | Kéo đổi độ rộng hai panel | Xong | PASS | PASS (Long, 15/12) |
 | [#8](https://github.com/UwUswain/PBL6/issues/8) Lăn chuột bị zoom | Đã sửa | PASS | Chờ thử lại |
 | [#9](https://github.com/UwUswain/PBL6/issues/9) Phím `?` | Đã sửa | PASS | Chờ thử lại |
-| [#10](https://github.com/UwUswain/PBL6/issues/10) Nút Back làm mất nét vẽ | Đã sửa | PASS, trừ Alt+Left thật | Chờ thử lại |
+| [#10](https://github.com/UwUswain/PBL6/issues/10) Nút Back làm mất nét vẽ | Đã sửa | PASS, gồm Alt+Left và Fullscreen thật | Chờ thử lại |
 | [#11](https://github.com/UwUswain/PBL6/issues/11) Zoom chung / tách riêng DWI, ADC | Xong | PASS | Chưa |
 | Cấu hình deploy (`webapp/deploy/`) | Xong | PASS trên máy, bộ container riêng | Chưa mở ra Internet |
 | Floating, Auto-hide | Không làm đợt này | – | – |
@@ -52,6 +52,7 @@ Cập nhật: 15/12/2026. Nhánh `web-workspace`, gộp vào `web-demo` sau khi 
 - Trình duyệt bị tắt đột ngột, máy mất điện: không có gì bảo vệ, vì nét vẽ chưa lưu chỉ nằm trong bộ nhớ.
 - Câu hỏi chỉ tính thay đổi trên vùng khoanh; ghi chú đã gõ mà chưa vẽ gì thì không được hỏi.
 - Lăn bằng touchpad gửi nhiều tín hiệu liền nhau nên có thể chuyển nhiều lát; chưa thử trên touchpad thật.
+- Đang toàn màn hình mà hiện câu hỏi thì Edge tự thoát toàn màn hình; nét vẽ vẫn còn.
 - Cọ 1–10 thực ra chỉ có 6 cỡ khác nhau ([#13](https://github.com/UwUswain/PBL6/issues/13)).
 - Atlas: **giữ nguyên thuật toán**. Đã kiểm tra trái/phải nhất quán trên 250 ca ISLES; **độ chính xác định vị vùng não chưa được xác minh**.
 - Cấu hình workspace không đi theo tài khoản sang máy khác.
