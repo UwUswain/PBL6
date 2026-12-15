@@ -200,7 +200,7 @@ function agreement(a: NVImage, b: NVImage): Agreement | null {
 export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel }: Props) {
   const { t, lang } = useI18n()
   const host = useRef<HTMLDivElement>(null)
-  const fitted = useRef<number[] | null>(null)  // the last brain-fit pan and zoom of this case; null = not fitted yet
+  const fits = useRef(new WeakMap<Niivue, number[]>())  // the last brain-fit pan and zoom of each instance, for this case
   const box = useRef<{ view: NVImage; box: Box | null } | null>(null)
   const [full, setFull] = useState(false)
   const nvRef = useRef<Niivue | null>(null)
@@ -209,6 +209,10 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [adcReady, setAdcReady] = useState(false)
   const [loads, setLoads] = useState(0)  // finished scene loads of the main instance, for the ADC side to follow
   const linking = useRef(false)
+  const [linked, setLinked] = useState(true)  // zoom and pan shared by DWI | ADC; crosshair and slice always are
+  const linkedRef = useRef(linked)
+  linkedRef.current = linked
+  const [side, setSide] = useState<'dwi' | 'adc'>('dwi')  // last one pressed: the zoom buttons and keys act on it when unlinked
   const cache = useRef<Partial<Record<Modality, NVImage>>>({})
   const maskRef = useRef<NVImage | null>(null)
   const compareRef = useRef<NVImage | null>(null)
@@ -303,7 +307,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     if (box.current?.view !== view) box.current = { view, box: brainBox(cache.current.dwi ?? view, view) }
     const b = box.current.box
     const pan = b ? fitPan(b, nv.canvas!.clientWidth || 1, nv.canvas!.clientHeight || 1, gridRef.current, maxRef.current) : [0, 0, 0, 1] as [number, number, number, number]
-    fitted.current = [...pan]  // a copy: NiiVue changes its own array while panning
+    fits.current.set(nv, [...pan])  // a copy: NiiVue changes its own array while panning
     nv.setPan2Dxyzmm(pan)
   }, [])
 
@@ -311,24 +315,26 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   // zoom and pan alone; they are relative to the panel, so the same region stays in view, only larger or smaller.
   const relayout = useCallback((nv: Niivue) => {
     if (!nv.volumes.length || !nv.canvas?.clientWidth) return
-    const auto = fitted.current?.every((v, i) => Math.abs(v - nv.scene.pan2Dxyzmm[i]) < 1e-4)
+    const auto = fits.current.get(nv)?.every((v, i) => Math.abs(v - nv.scene.pan2Dxyzmm[i]) < 1e-4)
     layout(nv, gridRef.current, maxRef.current)
     if (auto) fitBrain(nv)
   }, [layout, fitBrain])
 
   // NiiVue's own sync only runs from the focused canvas (not for toolbar, keyboard or lesion-list jumps) and calls back
   // without a guard. This one is hung on sync(), which every instance calls after each draw: crosshair by world mm, zoom and
-  // pan as they are (same grid, same canvas size), W/L never.
+  // pan as they are (same grid, same canvas size) while linked, W/L never.
   const follow = useCallback((from: Niivue, to: Niivue) => {
     if (linking.current || !from.volumes.length || !to.volumes.length) return
     const at = to.mm2frac(from.frac2mm(from.scene.crosshairPos, 0, true) as Parameters<Niivue['mm2frac']>[0], 0, true)
     const pan = from.scene.pan2Dxyzmm
     const moved = [0, 1, 2].some((i) => Math.abs(at[i] - to.scene.crosshairPos[i]) > 1e-6)
-    if (!moved && ![0, 1, 2, 3].some((i) => Math.abs(pan[i] - to.scene.pan2Dxyzmm[i]) > 1e-6)) return
+    const panned = linkedRef.current && [0, 1, 2, 3].some((i) => Math.abs(pan[i] - to.scene.pan2Dxyzmm[i]) > 1e-6)
+    if (!moved && !panned) return
     linking.current = true
     try {
       to.scene.crosshairPos = at
-      to.setPan2Dxyzmm([pan[0], pan[1], pan[2], pan[3]])
+      if (panned) to.setPan2Dxyzmm([pan[0], pan[1], pan[2], pan[3]])
+      else to.drawScene()
       if (moved && to === nvRef.current) to.createOnLocationChange()  // the status line reads the main instance
     } finally { linking.current = false }
   }, [])
@@ -376,7 +382,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     if (nvRef.current) relayout(nvRef.current)
   }, [maxPanel, view, relayout])
 
-  useEffect(() => { positioned.current = false; fitted.current = null }, [caseId])
+  useEffect(() => { positioned.current = false; fits.current = new WeakMap() }, [caseId])
   useEffect(() => { try { localStorage.setItem(maskKey, showMask ? '1' : '0') } catch { /* not persisted */ } }, [showMask, maskKey])
 
   // The ADC side exists only in the DWI | ADC layout; leaving it releases the WebGL context. DWI stays the main instance,
@@ -390,7 +396,10 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       nv.canvas!.parentElement!.style.backgroundColor = ''
       nv.setSliceType(nv.sliceTypeMultiplanar)
       setMouse(nv, false)
-      observer = new ResizeObserver(() => { if (nv.volumes.length && canvas.clientWidth) layout(nv, 'dual', null) })
+      observer = new ResizeObserver(() => {
+        if (!linkedRef.current) relayout(nv)
+        else if (nv.volumes.length && canvas.clientWidth) layout(nv, 'dual', null)  // zoom and pan come from the main one
+      })
       observer.observe(canvas)
       adcRef.current = nv
       setAdcReady(true)
@@ -401,9 +410,11 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       if (nvRef.current) nvRef.current.sync = () => undefined
       adcRef.current = null
       setAdcReady(false)
+      setLinked(true)  // a new ADC side starts on DWI's view
+      setSide('dwi')
       releaseNv(nv, canvas)
     }
-  }, [dual, layout, showAdcWl])
+  }, [dual, layout, relayout, showAdcWl])
 
   // Load the background and the mask whenever the selection changes.
   useEffect(() => {
@@ -449,7 +460,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
         nv.setVolume(images[0], 0)
         layout(nv, gridRef.current, maxRef.current)
         showWl()
-        if (!fitted.current || regrid) fitBrain(nv)
+        if (!fits.current.has(nv) || regrid) fitBrain(nv)
         if (keepMm) goTo(nv, Array.from(keepMm).slice(0, 3))
         // Position once per case, when its first mask has loaded (an empty one counts: later versions never jump);
         // no mask yet (AI not run) keeps waiting. Lesion: the largest axial slice; empty: NiiVue's middle slice.
@@ -533,8 +544,9 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     showAdcWl()
   }
 
+  const adcTurn = !linked && side === 'adc' && !maxPanel
   function zoom(factor: number) {
-    const nv = nvRef.current
+    const nv = adcTurn ? adcRef.current : nvRef.current
     if (!nv) return
     const v = nv.volumes[0], p = nv.scene.pan2Dxyzmm, k = p[3], k2 = Math.min(8, Math.max(0.5, k * factor))
     if (!v?.extentsMinOrtho || !v.extentsMaxOrtho) return
@@ -543,10 +555,21 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     nv.setPan2Dxyzmm([...[0, 1, 2].map((a) => c[a] - (k2 * (c[a] - p[a])) / k), k2] as [number, number, number, number])
   }
 
+  function toggleLink() {
+    const main = nvRef.current, adc = adcRef.current
+    if (!main || !adc) return
+    if (linked) fits.current.set(adc, fits.current.get(main)!)  // from here on it fits itself
+    linkedRef.current = !linked
+    setLinked(!linked)
+    if (adcTurn) follow(adc, main); else follow(main, adc)  // linking again: both take the view of the side in use
+  }
+
   // Reset: zoom/pan (brain fit) and every sequence's W/L back to default; the crosshair (anatomical position) and version stay.
   function resetView() {
     const nv = nvRef.current
+    const adc = adcRef.current
     if (nv) fitBrain(nv)
+    if (!linked && adc?.canvas?.clientWidth) fitBrain(adc)
     autoWl(Object.values(cache.current))
   }
 
@@ -763,6 +786,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           <button type="button" onClick={() => zoom(0.8)} aria-label={t('zoomOut')} title={`${t('zoomOut')} (−)`}>−</button>
           <button type="button" onClick={() => zoom(1.25)} aria-label={t('zoomIn')} title={`${t('zoomIn')} (+)`}>+</button>
         </div>
+        {pair && <button type="button" className="btn-small" aria-pressed={linked} onClick={toggleLink} title={t('linkTip')}>{t('link')}</button>}
         <button type="button" className="btn-small" onClick={resetView} title={t('resetTip')}>{t('resetView')}</button>
         <button type="button" className="btn-small" aria-pressed={radiological} title={t('radiological')} aria-label={t('radiological')}
           onClick={() => setRadiological((v) => !v)}>L⇄R</button>
@@ -799,10 +823,10 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
 
       <div className="vw" tabIndex={0} onKeyDown={onKey} aria-label={t('viewerHelp')}>
         <div className={`vw-cells ${cellClass}`} aria-hidden="true">
-          {boxes.map((b) => <div key={b.key} className={`vw-cell ${b.key}${editing && pair && b.m === 'dwi' ? ' drawing' : ''}`} />)}
+          {boxes.map((b) => <div key={b.key} className={`vw-cell ${b.key}${editing && pair && b.m === 'dwi' ? ' drawing' : ''}${pair && !linked && b.m === side ? ' turn' : ''}`} />)}
         </div>
-        <div ref={host} className={`vw-host ${pair ? 'left' : ''}`} />
-        {dual && <div ref={adcHost} className="vw-host right" hidden={!pair} />}
+        <div ref={host} className={`vw-host ${pair ? 'left' : ''}`} onMouseDownCapture={() => setSide('dwi')} />
+        {dual && <div ref={adcHost} className="vw-host right" hidden={!pair} onMouseDownCapture={() => setSide('adc')} />}
         <div className={`vw-cells vw-max ${cellClass}`} role="group" aria-label={t('maximize')}>
           {boxes.map((b) => (
             <div key={b.key} className={`vw-cell-hit ${b.key}`}>

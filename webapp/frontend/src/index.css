@@ -291,6 +291,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .vw-cells.mpr { grid-template: 1fr 1fr / 2fr 1fr; }  /* must match cells() in Viewer.tsx */
 .vw-cells.mpr > .axial { grid-row: span 2; }
 .vw-cell { background: #000; border: 1px solid #262c32; border-radius: var(--radius); }
+.vw-cell.turn { outline: 2px solid var(--color-primary); outline-offset: -3px; }  /* unlinked zoom acts here; inside the edit border */
 .vw-cap { position: absolute; left: 8px; top: 4px; max-width: calc(50% - 24px); font-size: 12.5px; font-weight: 600; color: #c3ced9; text-shadow: 0 0 3px #000, 0 0 3px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wl-readout { display: block; font-weight: 400; font-variant-numeric: tabular-nums; }
 .viewer-help { position: absolute; right: 8px; top: 8px; z-index: 6; max-width: min(560px, calc(100% - 16px)); display: flex; gap: 16px; align-items: flex-start; padding: 10px 14px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / .5); font-size: 13px; }
