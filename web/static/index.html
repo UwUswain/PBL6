@@ -1035,7 +1035,7 @@ function renderAbout() {
   if (m.metrics && m.metrics.values) {
     const tbl = el("table");
     for (const [k, v] of Object.entries(m.metrics.values)) tbl.append(row(I18N[lang]["m_" + k] ?? k, fmt(v, 4)));
-    parts.push(tbl);
+    if (tbl.rows.length) parts.push(tbl);
     if (m.metrics.source) parts.push(el("p", t("aboutSource", { src: m.metrics.source }), "hint"));
   } else {
     parts.push(el("p", t("aboutNoMetrics"), "hint"));
