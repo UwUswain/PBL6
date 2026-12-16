@@ -20,7 +20,7 @@ import numpy as np  # noqa: E402
 from sqlalchemy import func, select  # noqa: E402
 
 from app.db import SessionLocal  # noqa: E402
-from app.models import Case, Job, MaskVersion, ModelEntry, Volume  # noqa: E402
+from app.models import Approval, Case, Job, MaskVersion, ModelEntry, Volume  # noqa: E402
 from web.inference import checkpoint_paths, lesion_stats, load_config, midline_x, predict, required_inputs  # noqa: E402
 from web.regions import region_stats, safe_region_map  # noqa: E402
 import evaluate  # noqa: E402
@@ -62,11 +62,24 @@ def fail_stale_jobs() -> None:
         db.commit()
 
 
+def settle_case(db, case_id: uuid.UUID) -> None:
+    """After any job ends: the case status follows from what is stored now. Same transaction as the job's own state."""
+    db.flush()  # the session does not autoflush
+    active = set(db.scalars(select(Job.state).where(Job.case_id == case_id, Job.state.in_(("queued", "running")))))
+    if db.scalar(select(Approval.id).where(Approval.case_id == case_id, Approval.revoked_at.is_(None)).limit(1)):
+        status = "approved"
+    elif active:
+        status = "running" if "running" in active else "queued"
+    elif db.scalar(select(MaskVersion.id).where(MaskVersion.case_id == case_id).limit(1)):
+        status = "awaiting_review"
+    else:
+        status = "failed"
+    db.get(Case, case_id).status = status
+
+
 def finish_failed(db, job: Job, message: str) -> None:
     job.state, job.error, job.finished_at = "failed", message[:1000], now()
-    case = db.get(Case, job.case_id)
-    has_masks = db.scalar(select(func.count()).select_from(MaskVersion).where(MaskVersion.case_id == case.id))
-    case.status = "awaiting_review" if has_masks else "failed"
+    settle_case(db, job.case_id)
 
 
 def claim() -> uuid.UUID | None:
@@ -120,6 +133,7 @@ def recompute(job_id: uuid.UUID) -> None:
         db.get(MaskVersion, version_id).stats = stats
         job = db.get(Job, job_id)
         job.state, job.stage, job.finished_at = "succeeded", None, now()
+        settle_case(db, case_id)
         db.commit()
 
 
@@ -157,7 +171,7 @@ def run(job_id: uuid.UUID, config: dict) -> None:
                            model_name=model_name, created_by=created_by, path=str(path), stats=stats))
         job = db.get(Job, job_id)
         job.state, job.stage, job.finished_at = "succeeded", None, now()
-        db.get(Case, case_id).status = "awaiting_review"
+        settle_case(db, case_id)
         db.commit()
 
 
