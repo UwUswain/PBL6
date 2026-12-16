@@ -1,8 +1,8 @@
 # Kế hoạch: cọ vẽ (#13) và panel Floating (#12)
 
-Cập nhật: 16/12/2026. Long đã duyệt thiết kế; chưa viết code chính thức. Mỗi việc một nhánh và một Draft PR riêng, đều gộp vào `web-demo`:
+Cập nhật: 16/12/2026. Long đã duyệt thiết kế. Cọ vẽ đã được **Long nghiệm thu 12/12** ngày 16/12 (mục 1). Floating làm ngay sau khi cọ vẽ được gộp. Mỗi việc một nhánh và một Draft PR riêng, đều gộp vào `web-demo`:
 
-1. `feat/brush-size` tách từ `web-demo` sau khi PR #7 được gộp.
+1. `feat/brush-size` tách từ `web-demo` sau PR #7 và bản sửa #16 (`7a43ef5`).
 2. `feat/floating-panels` tách từ `web-demo` sau khi cọ vẽ được nghiệm thu và gộp.
 3. Kiểm tra chung trên `web-demo`.
 
@@ -30,8 +30,41 @@ Hai hàm này được thư viện đánh dấu nội bộ, nên phiên bản Ni
 - **Hình:** hai nút Vuông / Tròn. Cọ tròn cỡ 3 là dấu cộng 5 voxel, để khác cọ vuông cỡ 3. Cỡ 1 thì hai hình như nhau.
 - **Số đo:** `3 × 3 voxel — 6 × 6 mm`, lấy khoảng cách voxel theo mặt cắt dưới con trỏ. Trên coronal/sagittal hai cạnh có thể khác nhau (ví dụ 6 × 15 mm). Cọ tròn ghi là đường kính danh nghĩa.
 - **Viền cọ:** một hình SVG nằm trên canvas, vẽ theo cạnh của đúng các voxel sẽ bị chạm, từ cùng danh sách voxel mà cọ dùng. Không ghi gì vào mask. Luôn hiện khi con trỏ ở trong khung đang sửa, không hiện trên ADC và ô 3D. Cọ và tẩy khác kiểu nét.
-- **Phím `[` `]`, E, Ctrl+Z:** hiện chỉ chạy khi focus ở vùng ảnh, nên sau khi bấm nút Tẩy hoặc kéo thanh cỡ cọ thì mất tác dụng, cùng kiểu lỗi với #9. Sửa trong PR này.
+- **Phím `[` `]`, E, Ctrl+Z:** chạy ở mọi chỗ khi đang sửa, trừ ô nhập chữ và khi menu mở. Trước đây bấm nút Tẩy hay kéo thanh cỡ cọ xong là mất tác dụng, cùng kiểu lỗi với #9. Bộ gõ Telex đổi `[` `]` thành `ơ` `ư`, nên hai chữ này cũng được nhận.
 - **Ghi nhớ:** cỡ và hình theo tài khoản trong trình duyệt, cùng cách với các lựa chọn hiện có.
+
+### Đã làm thế nào
+
+- `webapp/frontend/src/lib/brush.ts` giữ toàn bộ phần cọ. **Một danh sách voxel dùng cho cả việc tô và viền**, và viền dùng đúng hàm đổi chuột ra voxel của NiiVue, nên hai thứ không thể lệch nhau.
+- Viền vẽ lại sau mỗi lần NiiVue vẽ, nên tự đi theo zoom, kéo, L⇄R, đổi bố cục và đổi cỡ cửa sổ mà không cần nhích chuột.
+- **Sửa thêm một lỗi của thư viện:** nét kéo bỏ sót điểm cuối, nên chỗ con trỏ dừng lại không được tô. Nay được tô.
+- Kết quả: 78/78 kiểm tra trên hai ảnh (một ảnh đều, một ảnh nghiêng, đổi trục, voxel 1,5 × 2 × 4 mm). Cố tình làm viền lệch một voxel thì 24 kiểm tra trượt, tức test bắt được lỗi này.
+
+### Nghiệm thu tay của Long (16/12): 12/12 PASS
+
+A1 viền cọ, A2 cỡ và hình, A3 độ chính xác khi chấm, A4 kéo nhanh + tẩy + hoàn tác, B1 zoom/kéo/đổi cỡ cửa sổ, B2 L⇄R, B3 ba mặt cắt, B4 mép ảnh và ADC (thử lại bốn ý: ADC chỉ để đối chiếu, mép khối ảnh, chuột rời ảnh, ô 3D), C1 phím tắt và UniKey, C2 Workspace và B-safety, C3 lưu lỗi rồi lưu lại, C4 ghi nhớ.
+
+Hành vi đã chốt: chỉ sửa trên DWI; ADC hiện cùng mask để đối chiếu, không có viền cọ và không sửa được.
+
+### Ràng buộc với NiiVue 0.69.0
+
+- `drawPt` và `drawPenLine` là hàm nội bộ. Trong 0.69.0 chỉ phần xử lý chuột gọi chúng (mỗi hàm một chỗ), nên thay trên một đối tượng không ảnh hưởng chức năng khác đang dùng.
+- Khi nâng cấp NiiVue phải chạy lại bộ test `brush` (đếm voxel). Nếu hàm bị đổi tên, cọ âm thầm về hình vuông của thư viện; test sẽ trượt.
+- Nét kéo tô cả điểm cuối. Vì vậy một nét 3 voxel rộng trong test `link` thêm 5 × 3 = 15 voxel thay vì 4 × 3 = 12.
+
+### Lỗi JavaScript chỉ có ở dev server
+
+`Cannot read properties of null (reading 'style')`: React StrictMode mount trang hai lần ở dev. Lần đầu bị hủy khi NiiVue còn khởi tạo, canvas đã rời trang nên không còn thẻ cha để đặt màu nền. Bản build thật chỉ mount một lần; bài `smoke` chạy trên bản build, không lọc lỗi nào và không thấy lỗi. Về lý thuyết bản thật gặp được nếu rời trang đúng lúc NiiVue đang khởi tạo; khi đó viewer đã bị bỏ nên không ảnh hưởng gì.
+
+### Thử tay (ca `ZZTEST`)
+
+1. Bấm Sửa vùng khoanh, đưa chuột vào DWI: thấy viền cọ. Sang ADC: viền biến mất.
+2. Kéo thanh Cỡ cọ từ đầu đến cuối, đổi Vuông / Tròn: viền và số voxel, mm đổi theo, vùng khoanh không đổi.
+3. Cỡ 1: bấm một cái, chỉ một voxel được tô. Cỡ 9 tròn: vùng được tô trùng viền.
+4. Kéo nhanh một nét: liền mạch, tô tới đúng chỗ dừng. Chọn Tẩy: viền thành nét đứt, tẩy đúng trong viền.
+5. Bấm nút Tẩy hoặc kéo thanh cỡ cọ, rồi dùng ngay `[` `]`, E, Ctrl+Z. Thử cả khi bật UniKey. Gõ `[` `]` trong ô ghi chú thì chỉ ra chữ.
+6. Zoom, kéo ảnh, L⇄R, đổi Workspace, phóng to coronal và sagittal: viền vẫn trùng chỗ được tô.
+7. Lưu, tải lại trang, sửa tiếp: cỡ và hình cọ như lần trước.
 
 ### Nghiệm thu
 
@@ -53,6 +86,16 @@ Hai hàm này được thư viện đánh dấu nội bộ, nên phiên bản Ni
 - **Khi bắt đầu sửa:** panel trái Overlay tự đóng như cũ; panel Floating giữ nguyên vì bác sĩ đã tự đặt chỗ.
 - **Khôi phục:** chọn Reading, Focus hoặc Processing luôn đưa panel về chỗ chuẩn.
 - **Không làm:** hút cạnh, hiệu ứng, cửa sổ riêng, Auto-hide.
+
+### Đã chốt thêm sau khi đọc lại code (16/12)
+
+- **Giữ panel trong vùng ảnh chỉ bằng CSS.** Panel nổi đặt `position: absolute` trong ô `stage` của grid, `left: clamp(0px, x, 100% - rộng)`, tương tự cho `top` và chiều cao. Đã thử riêng: vị trí quá xa, số âm, cửa sổ thu nhỏ hơn cả panel đều nằm trọn bên trong; phóng to lại thì panel về đúng chỗ cũ vì số đã lưu không đổi; viewer không đổi cỡ. Không cần tính lại bằng JS khi đổi cỡ cửa sổ.
+- **Dấu "đã đổi" của Workspace.** Bố cục được so bằng cả chuỗi JSON. Nếu `x`, `y`, `h` nằm trong đó thì panel từng nổi rồi đưa về Push vẫn bị báo là đã đổi mãi. Chỉ so ba số này khi chế độ là `float`.
+- **Dữ liệu cũ:** `parseWorkspace` hiện coi thiếu trường là hỏng và xóa luôn Custom. Phải điền giá trị mặc định cho `x`, `y`, `h`, nếu không người dùng mất Custom sau khi cập nhật.
+- **Quay về bản cũ:** bản web cũ gặp `float` sẽ về Reading và bỏ Custom. Chấp nhận được; chỉ mất bố cục, không mất dữ liệu bệnh nhân.
+- **Với cọ vẽ:** viền tắt khi chuột ra khỏi ảnh sang panel, vì cả hai cùng dựa vào sự kiện rời chuột. Nét đang kéo mà đi vào panel thì kết thúc ở mép, giống khi ra khỏi ảnh hiện nay. Cần test riêng hai điều này.
+- **Thứ tự xếp chồng** dùng lại `front` đang có; kéo panel dùng `setPointerCapture` như mép panel hiện nay nên sự kiện không lọt xuống ảnh.
+- **Phụ thuộc:** chỉ cần `web-demo` sau khi cọ vẽ được gộp; không cần thư viện mới. Phần chung với cọ vẽ: `i18n.tsx`, `index.css`.
 
 ### Rủi ro
 
