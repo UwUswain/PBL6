@@ -198,7 +198,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 
 /* Study page: one screen, no page scroll. The viewer renders the tools, bars, stage and status areas; panels sit beside the
    stage (push: own column, width in --l/--r) or on top of it (overlay). */
-.study { display: grid; height: 100dvh; overflow: hidden; background: var(--color-background);
+.study { display: grid; position: relative; height: 100dvh; overflow: hidden; background: var(--color-background);
   grid-template: "head head head" auto "tools tools tools" auto "error error error" auto "bars bars bars" auto "l stage r" minmax(0, 1fr) "status status status" auto / var(--l, 0) minmax(0, 1fr) var(--r, 0); }
 .study-head, .viewer-tools { display: flex; align-items: center; gap: 6px 8px; min-height: 42px; padding: 5px 10px; background: var(--color-surface); border-bottom: 1px solid var(--color-border); white-space: nowrap; }
 .study-head { grid-area: head; }
@@ -224,6 +224,14 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .panel.front { z-index: 5; }
 .panel.l { grid-area: l; border-right-width: 1px; } .panel.r { grid-area: r; border-left-width: 1px; }
 .panel.overlay { grid-area: stage; box-shadow: 0 0 26px rgb(0 0 0 / .7); } .panel.overlay.r { justify-self: end; }
+/* Placed inside the stage cell: left, top and size come from the panel, limited there with clamp() and here by the cell. */
+.panel.float { grid-area: stage; position: absolute; max-width: 100%; max-height: 100%; border-width: 1px; box-shadow: 0 0 26px rgb(0 0 0 / .7); }
+.panel.float .panel-head { cursor: move; touch-action: none; user-select: none; }
+.panel.float .panel-foot { overflow: auto; } .panel.float .foot-note { max-height: none; }
+.panel-grip { position: absolute; z-index: 1; touch-action: none; user-select: none; }
+.panel-grip.w, .panel-grip.e { top: 34px; bottom: 8px; width: 8px; cursor: ew-resize; } .panel-grip.w, .panel-grip.bl { left: -4px; } .panel-grip.e, .panel-grip.br { right: -4px; }
+.panel-grip.s { left: 8px; right: 8px; bottom: -4px; height: 8px; cursor: ns-resize; } .panel-grip.bl, .panel-grip.br { bottom: -4px; width: 14px; height: 14px; }
+.panel-grip.bl { cursor: nesw-resize; } .panel-grip.br { cursor: nwse-resize; } .panel-grip:hover, .panel-grip:active { background: var(--color-primary); opacity: .6; }
 .panel-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--color-border); }
 .panel-head h2 { flex: 1; margin: 0; font-size: 14px; }
 .panel-head .seg button, .panel-head .icon-btn { display: inline-grid; place-items: center; width: 28px; min-height: 26px; padding: 0; }
@@ -303,8 +311,8 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .vw-cell-hit { position: relative; }
 .btn-max { pointer-events: auto; position: absolute; top: 4px; right: 6px; width: 26px; height: 22px; padding: 0; border: 1px solid #3a3f47; border-radius: 6px; background: #111; color: #d9d9d9; cursor: pointer; font-size: 14px; line-height: 1; }
 .btn-max:hover { border-color: var(--color-primary); color: #fff; }
-.vw-status { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #d9d9d9; background: rgba(0, 0, 0, .7); padding: 8px 14px; border-radius: 6px; z-index: 3; }
-.vw-hidden { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); padding: 3px 10px; font-size: 12.5px; font-weight: 600; color: #1d1405; background: var(--color-warning); border-radius: var(--radius); z-index: 3; pointer-events: none; }
+.vw-status { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #d9d9d9; background: rgba(0, 0, 0, .7); padding: 8px 14px; border-radius: 6px; z-index: 6; }
+.vw-hidden { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); padding: 3px 10px; font-size: 12.5px; font-weight: 600; color: #1d1405; background: var(--color-warning); border-radius: var(--radius); z-index: 6; pointer-events: none; }  /* 6: a safety note stays above any panel */
 .edit-bar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 5px 10px; border-bottom: 1px solid var(--color-primary); background: color-mix(in srgb, var(--color-primary) 8%, var(--color-surface)); }
 .edit-bar label { display: flex; align-items: center; gap: 8px; margin: 0; white-space: nowrap; }
 .edit-bar input[type="range"] { width: 100px; min-height: 0; margin: 0; padding: 0; accent-color: var(--color-primary); }

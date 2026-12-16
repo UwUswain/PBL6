@@ -35,7 +35,7 @@ export default function CasePage() {
   // Panels: what the doctor chose, plus a temporary state of the left one (never part of the choice).
   const wsKey = `workspace:${user?.id}`
   const [ws, setWs] = useState(() => { try { return parseWorkspace(localStorage.getItem(wsKey)) } catch { return parseWorkspace(null) } })
-  const [drag, setDrag] = useState<{ k: PanelKey; w: number } | null>(null)  // an edge being dragged; saved on release
+  const [drag, setDrag] = useState<{ k: PanelKey; patch: Partial<PanelLayout> } | null>(null)  // a panel being dragged; saved on release
   const [tempLeft, setTempLeft] = useState<boolean | null>(null)
   const [front, setFront] = useState<PanelKey>('r')
   const [width, setWidth] = useState(() => window.innerWidth)
@@ -97,13 +97,13 @@ export default function CasePage() {
     try { localStorage.setItem(wsKey, JSON.stringify(next)) } catch { /* not persisted */ }
   }
   const setPanel = (k: PanelKey, patch: Partial<PanelLayout>) => saveWs({ ...ws, current: { ...ws.current, [k]: { ...ws.current[k], ...patch } } })
-  function resizePanel(k: PanelKey, raw: number, done: boolean) {
-    const w = clampWidth(k, raw, width)
-    setDrag(done ? null : { k, w })
-    if (done) setPanel(k, { w })
+  function dragPanel(k: PanelKey, raw: Partial<PanelLayout>, done: boolean) {
+    const patch = raw.w === undefined ? raw : { ...raw, w: clampWidth(k, raw.w, width) }
+    setDrag(done ? null : { k, patch })
+    if (done) setPanel(k, patch)
   }
   const layout = ws.current
-  const eff = effective(drag ? { ...layout, [drag.k]: { ...layout[drag.k], w: drag.w } } : layout, width, tempLeft, fell.current)
+  const eff = effective(drag ? { ...layout, [drag.k]: { ...layout[drag.k], ...drag.patch } } : layout, width, tempLeft, fell.current)
   useEffect(() => { fell.current = { l: eff.l.fallback, r: eff.r.fallback } })
 
   function togglePanel(k: PanelKey) {
@@ -166,7 +166,7 @@ export default function CasePage() {
       {error && <p className="form-error study-error" role="alert">{error} <button type="button" className="link-btn" onClick={() => setError('')}>{t('close')}</button></p>}
 
       <Panel side="l" title={t('panelData')} state={eff.l} chosen={layout.l.mode} front={front === 'l'} onFront={() => setFront('l')}
-        onMode={(mode) => setPanel('l', { mode })} onResize={(w, done) => resizePanel('l', w, done)} onClose={() => togglePanel('l')}>
+        onMode={(mode) => setPanel('l', { mode })} onDrag={(patch, done) => dragPanel('l', patch, done)} onClose={() => togglePanel('l')}>
         <DataPanel c={c} models={models} model={model} onModel={setModel} locked={locked} busy={busy} onAct={act} />
       </Panel>
 
@@ -183,7 +183,7 @@ export default function CasePage() {
       ) : <p className="study-empty muted">{t('uploadFirst')}</p>}
 
       <Panel side="r" title={t('panelResults')} state={eff.r} chosen={layout.r.mode} front={front === 'r'} onFront={() => setFront('r')}
-        onMode={(mode) => setPanel('r', { mode })} onResize={(w, done) => resizePanel('r', w, done)} onClose={() => togglePanel('r')}>
+        onMode={(mode) => setPanel('r', { mode })} onDrag={(patch, done) => dragPanel('r', patch, done)} onClose={() => togglePanel('r')}>
         <ResultPanel c={c} shown={shown} approvedMask={approvedMask} defaultMask={defaultMask} compared={compared} locked={locked} busy={!!busy || !!activeJob}
           fresh={!!fresh} onShow={show} onCompare={setCompareMask} onAct={act} lesionSlot={setLesionSlot} pdfSlot={setPdfSlot} />
       </Panel>
