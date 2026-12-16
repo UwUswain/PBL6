@@ -1,0 +1,54 @@
+# Types, lint, build and the tests that need no research data, model weights or secrets. Nothing is deployed.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [web-demo, main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: webapp/frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22  # as in webapp/frontend/Dockerfile
+          cache: npm
+          cache-dependency-path: webapp/frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run build
+      - run: for f in src/lib/*.check.ts; do node "$f"; done
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: sqlite://
+      APP_ROOT: ${{ github.workspace }}
+      PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/webapp/backend:${{ github.workspace }}/webapp/worker
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"  # as in webapp/backend/Dockerfile
+          cache: pip
+          cache-dependency-path: |
+            webapp/*/requirements.txt
+            .github/workflows/ci.yml
+      # Same steps as webapp/worker/Dockerfile, with the CPU build of torch.
+      - run: pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r webapp/backend/requirements.txt -r webapp/worker/requirements.txt httpx==0.28.1 -c webapp/worker/constraints.txt
+      - run: pip install --no-deps monai==1.6.0
+      - run: python -m unittest tests.test_webapp_api tests.test_webapp_auth tests.test_webapp_clinical tests.test_webapp_portal tests.test_webapp_evaluation
+      - run: python webapp/backend/check_mask_download.py
+      - run: python webapp/worker/check_case_status.py
