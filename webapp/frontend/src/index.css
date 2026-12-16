@@ -284,6 +284,9 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .vw-host { position: absolute; inset: 0; }
 .vw-host.left { right: calc(50% + 3px); } .vw-host.right { left: calc(50% + 3px); }  /* half of the 6px gap each */
 .vw-host[hidden] { display: none; }
+.brush { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; fill: none; stroke: #ffe08a; stroke-width: 1.5; stroke-linecap: square; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+.brush.erase { stroke: #fff; stroke-dasharray: 2 3; stroke-linecap: butt; }
+.vw[inert] .brush { display: none; }
 .vw-cells { position: absolute; inset: 0; display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: 6px; pointer-events: none; }
 .vw-cells.single { grid-template: 1fr / 1fr; }
 .vw-cells.dual { grid-template: 1fr / 1fr 1fr; }
@@ -305,6 +308,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .edit-bar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 5px 10px; border-bottom: 1px solid var(--color-primary); background: color-mix(in srgb, var(--color-primary) 8%, var(--color-surface)); }
 .edit-bar label { display: flex; align-items: center; gap: 8px; margin: 0; white-space: nowrap; }
 .edit-bar input[type="range"] { width: 100px; min-height: 0; margin: 0; padding: 0; accent-color: var(--color-primary); }
+.edit-bar .brush-info { min-width: 190px; font-variant-numeric: tabular-nums; }  /* steady while the size changes */
 .edit-bar .live { color: var(--color-primary); }
 .edit-bar .edit-note { flex: 1 1 160px; width: auto; max-width: 320px; margin: 0; min-height: 30px; padding: 3px 8px; }
 .edit-bar .btn-primary { min-height: 30px; padding: 6px 14px; margin: 0; }

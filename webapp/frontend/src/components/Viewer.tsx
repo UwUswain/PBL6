@@ -1,8 +1,9 @@
 import { DRAG_MODE, Niivue, NVImage, SHOW_RENDER, type NiiVueLocation } from '@niivue/niivue'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useBlocker } from 'react-router-dom'
 
+import { footprint, installBrush, MAX_BRUSH, outline, parseBrush, PLANE } from '../lib/brush'
 import { api, ApiError, fetchAuthed, type CaseDetail, type MaskVersion } from '../lib/api'
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
@@ -178,6 +179,9 @@ function setMouse(nv: Niivue | null, pen: boolean) {
   })
 }
 
+/** A key that belongs to what the user is doing elsewhere: typing, or an open menu. */
+const keyTaken = (e: KeyboardEvent) => !!((e.target as Element).closest?.('input:not([type=range], [type=checkbox], [type=radio]), textarea, [contenteditable]') || document.querySelector(':popover-open'))
+
 /** The same voxels for a second instance, with display state (opacity, W/L) of its own. */
 const twin = (v: NVImage, opacity: number) => Object.assign(Object.create(Object.getPrototypeOf(v)), v, { opacity }) as NVImage
 
@@ -247,7 +251,14 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [adcWl, setAdcWl] = useState<{ w: number; l: number } | null>(null)
   const [editing, setEditing] = useState(false)
   const [tool, setTool] = useState<'draw' | 'erase'>('draw')
-  const [pen, setPen] = useState(2)
+  const brushKey = `viewer-brush:${userId}`
+  const [brush, setBrush] = useState(() => { try { return parseBrush(localStorage.getItem(brushKey)) } catch { return parseBrush(null) } })
+  const foot = useMemo(() => footprint(brush), [brush])
+  const footRef = useRef(foot)
+  footRef.current = foot
+  const outlineRef = useRef<SVGPathElement>(null)
+  const pointer = useRef<{ x: number; y: number } | null>(null)  // over the editable picture, in window pixels: the picture can move under it
+  const [plane, setPlane] = useState(0)  // slice direction last under the brush, for its size in mm
   const [liveMl, setLiveMl] = useState<number | null>(null)
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
@@ -257,6 +268,14 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [dirty, setDirty] = useState(false)
   const baseBitmap = useRef<Uint8Array | null>(null)
   const unsure = useRef(false)  // the last save got no clear answer: it may be on the server already
+
+  /** The brush outline under the pointer. Runs after every draw, so it follows zoom, pan, flips, layouts and resizing. */
+  const drawOutline = useCallback(() => {
+    const nv = nvRef.current, at = pointer.current, r = nv?.canvas?.getBoundingClientRect()
+    const o = nv?.opts.drawingEnabled && at && r ? outline(nv, footRef.current, at.x - r.x, at.y - r.y) : null
+    outlineRef.current?.setAttribute('d', o?.path ?? '')
+    if (o) setPlane(o.plane)
+  }, [])
 
   /** Copy the drawing to the ADC side (same grid: the server checks DWI and ADC at upload). It only displays there. */
   const mirrorDrawing = useCallback(() => {
@@ -353,6 +372,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   useEffect(() => {
     const nv = createNv(showWl)
     nvRef.current = nv
+    installBrush(nv, () => footRef.current)
+    nv.sync = drawOutline
     if (import.meta.env.DEV) (window as unknown as { __nv?: Niivue }).__nv = nv  // dev-only hook for browser tests
     let observer: ResizeObserver | null = null
     // A fresh canvas per mount: a canvas whose WebGL context was released cannot be used again (StrictMode remounts).
@@ -379,7 +400,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       releaseNv(nv, canvas)
       nvRef.current = null; cache.current = {}; maskRef.current = null; compareRef.current = null
     }
-  }, [relayout, updateLive, showWl])
+  }, [relayout, updateLive, showWl, drawOutline])
 
   useEffect(() => {
     maxRef.current = maxPanel
@@ -411,14 +432,14 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     return () => {
       alive = false
       observer?.disconnect()
-      if (nvRef.current) nvRef.current.sync = () => undefined
+      if (nvRef.current) nvRef.current.sync = drawOutline
       adcRef.current = null
       setAdcReady(false)
       setLinked(true)  // a new ADC side starts on DWI's view
       setSide('dwi')
       releaseNv(nv, canvas)
     }
-  }, [dual, layout, relayout, showAdcWl])
+  }, [dual, layout, relayout, showAdcWl, drawOutline])
 
   // Load the background and the mask whenever the selection changes.
   useEffect(() => {
@@ -491,12 +512,12 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     nv.volumes = images
     nv.setVolume(images[0], 0)
     layout(nv, 'dual', null)
-    main.sync = () => follow(main, nv)
+    main.sync = () => { follow(main, nv); drawOutline() }
     nv.sync = () => follow(nv, main)
     follow(main, nv)
     mirrorDrawing()
     showAdcWl()
-  }, [adcReady, loads, layout, follow, mirrorDrawing, showAdcWl])
+  }, [adcReady, loads, layout, follow, mirrorDrawing, showAdcWl, drawOutline])
 
   useEffect(() => {
     const nv = nvRef.current
@@ -529,8 +550,12 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const nv = nvRef.current
     if (!nv || !editing) return
     nv.setPenValue(tool === 'erase' ? 0 : 1, false)
-    nv.opts.penSize = pen
-  }, [tool, pen, editing, liveMl === null])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tool, editing, liveMl === null])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    drawOutline()
+    try { localStorage.setItem(brushKey, JSON.stringify(brush)) } catch { /* not persisted */ }
+  }, [brush, brushKey, drawOutline])
 
   useEffect(() => { setMouse(nvRef.current, editing) }, [editing])
 
@@ -719,14 +744,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   function onKey(e: React.KeyboardEvent) {
     const nv = nvRef.current
     if (!nv) return
-    if (editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); nv.drawUndo(); updateLive(); return }
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const keys: Record<string, () => void> = {
-      ...(editing ? {
-        e: () => setTool((x) => (x === 'draw' ? 'erase' : 'draw')),
-        '[': () => setPen((x) => Math.max(1, x - 1)),
-        ']': () => setPen((x) => Math.min(10, x + 1)),
-      } : {}),
       ArrowUp: () => nv.moveCrosshairInVox(0, 0, 1),
       ArrowDown: () => nv.moveCrosshairInVox(0, 0, -1),
       n: () => jumpLesion(1),
@@ -748,13 +767,31 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     if (fn) { e.preventDefault(); fn() }
   }
 
+  // Editing keys work wherever the last click left the focus: after the eraser button, the size slider, a tab.
+  useEffect(() => {
+    if (!editing || saving) return
+    const resize = (by: number) => setBrush((b) => ({ ...b, size: Math.min(MAX_BRUSH, Math.max(1, b.size + by)) }))
+    const onEditKey = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey
+      if (e.altKey || keyTaken(e)) return
+      if (ctrl && key === 'z') { nvRef.current?.drawUndo(); updateLive() }
+      else if (ctrl) return
+      else if (key === 'e') { if (!e.repeat) setTool((x) => (x === 'draw' ? 'erase' : 'draw')) }
+      else if (key === '[' || key === 'ơ') resize(-2)  // Vietnamese Telex keyboards turn [ ] into ơ ư
+      else if (key === ']' || key === 'ư') resize(2)
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onEditKey, true)
+    return () => window.removeEventListener('keydown', onEditKey, true)
+  }, [editing, saving, updateLive])
+
   // ? works wherever the last click left the focus (the layout list, a tab, a version), except while typing or with a menu
   // open. An input method can hide the character (key 'Process'); the key's place then tells.
   useEffect(() => {
     const onHelp = (e: KeyboardEvent) => {
-      const el = e.target as Element
       if ((e.key !== '?' && !(e.key === 'Process' && e.code === 'Slash' && e.shiftKey)) || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
-      if (el.closest?.('input:not([type=range], [type=checkbox], [type=radio]), textarea, [contenteditable]') || document.querySelector(':popover-open')) return
+      if (keyTaken(e)) return
       e.preventDefault()
       setHelp((v) => !v)
     }
@@ -765,6 +802,9 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   // ADC can be stored in mm²/s (~0.0008), so round to significant digits, not decimals.
   const sig = (x: number) => x.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { maximumSignificantDigits: 3 })
   const num = (x: number, digits = 2) => x.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: digits })
+
+  const spacing = nvRef.current?.volumes[0]?.pixDimsRAS, [across, up] = PLANE[plane]
+  const brushInfo = `${brush.round ? t('brushDiameter', { s: brush.size, n: foot.length }) : `${brush.size} × ${brush.size} voxel`}${spacing ? ` · ${num(brush.size * spacing[across + 1], 1)} × ${num(brush.size * spacing[up + 1], 1)} mm` : ''}`
 
   const caption = (p: Panel, m: Modality) => (p === 'render' ? t('panel_render') : `${m.toUpperCase()} · ${p[0].toUpperCase()}${p.slice(1)}`)
   const pair = dual && !maxPanel  // both sides on screen
@@ -828,9 +868,14 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
               <button type="button" role="radio" aria-checked={tool === 'draw'} onClick={() => setTool('draw')}>{t('toolDraw')}</button>
               <button type="button" role="radio" aria-checked={tool === 'erase'} onClick={() => setTool('erase')}>{t('toolErase')}</button>
             </div>
-            <label className="inline">{t('penSize')} {pen}
-              <input type="range" min={1} max={10} value={pen} onChange={(e) => setPen(Number(e.target.value))} />
+            <div className="seg" role="radiogroup" aria-label={t('brushShape')}>
+              <button type="button" role="radio" aria-checked={!brush.round} onClick={() => setBrush({ ...brush, round: false })}>{t('brushSquare')}</button>
+              <button type="button" role="radio" aria-checked={brush.round} onClick={() => setBrush({ ...brush, round: true })}>{t('brushRound')}</button>
+            </div>
+            <label className="inline" title={t('penSizeTip')}>{t('penSize')}
+              <input type="range" min={1} max={MAX_BRUSH} step={2} value={brush.size} aria-valuetext={brushInfo} onChange={(e) => setBrush({ ...brush, size: Number(e.target.value) })} />
             </label>
+            <span className="brush-info small">{brushInfo}</span>
             <button type="button" className="btn-small" disabled={saving} onClick={() => { nvRef.current?.drawUndo(); updateLive() }}>{t('undo')}</button>
             <strong className="live">{liveMl === null ? t('loading') : t('editLive', { v: num(liveMl) })}</strong>
             {base?.label && <span className="small">{t('editFrom', { v: base.label })}</span>}
@@ -848,7 +893,11 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
         <div className={`vw-cells ${cellClass}`} aria-hidden="true">
           {boxes.map((b) => <div key={b.key} className={`vw-cell ${b.key}${editing && pair && b.m === 'dwi' ? ' drawing' : ''}${pair && !linked && b.m === side ? ' turn' : ''}`} />)}
         </div>
-        <div ref={host} className={`vw-host ${pair ? 'left' : ''}`} onMouseDownCapture={() => setSide('dwi')} />
+        <div ref={host} className={`vw-host ${pair ? 'left' : ''}`} onMouseDownCapture={() => setSide('dwi')}
+          onMouseMoveCapture={(e) => { pointer.current = { x: e.clientX, y: e.clientY }; if (editing) drawOutline() }}
+          onMouseLeave={() => { pointer.current = null; drawOutline() }}>
+          <svg className={`brush ${tool}`} aria-hidden="true"><path ref={outlineRef} /></svg>
+        </div>
         {dual && <div ref={adcHost} className="vw-host right" hidden={!pair} onMouseDownCapture={() => setSide('adc')} />}
         <div className={`vw-cells vw-max ${cellClass}`} role="group" aria-label={t('maximize')}>
           {boxes.map((b) => (
