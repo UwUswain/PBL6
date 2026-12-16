@@ -1,5 +1,6 @@
 """Suy luận một ca cho web demo: file NIfTI -> mask trong không gian DWI gốc + chỉ số."""
 
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
@@ -71,6 +72,9 @@ def _load_models(model_cfg: dict) -> List[torch.nn.Module]:
         for path in paths:
             if not path.is_file():
                 raise FileNotFoundError(f"Checkpoint not found: {path}")
+            # A model ID stands for one set of weights: masks already stored under it must keep their meaning.
+            if model_cfg.get("sha256") and hashlib.sha256(path.read_bytes()).hexdigest() != model_cfg["sha256"]:
+                raise RuntimeError(f"{path.name} in {path.parent.name} is not the file this model was registered with")
             if model_cfg["arch"] == "torchscript":  # model ngoài đóng gói sẵn kiến trúc (vd. NVAUTO)
                 nets.append(torch.jit.load(str(path), map_location=DEVICE).eval())
                 continue
@@ -209,14 +213,21 @@ def _predict_external(paths: Dict[str, Path], model_cfg: dict) -> Tuple[nib.Nift
     return _finish(mask, paths["dwi"], model_cfg)
 
 
+def min_lesion_voxels(model_cfg: dict, zooms: Tuple[float, ...]) -> int:
+    """Smallest lesion that is kept, in voxels of the DWI grid; 0 or 1 = nothing is removed. Both limits come from the config."""
+    by_volume = int(np.round(float(model_cfg.get("min_lesion_ml", 0)) / (float(np.prod(zooms)) / 1000.0)))
+    return max(by_volume, int(model_cfg.get("min_lesion_voxels", 0)))
+
+
 def _finish(mask: np.ndarray, dwi_path: Path, model_cfg: dict) -> Tuple[nib.Nifti1Image, dict]:
     """Mask nhị phân trên lưới DWI gốc -> NIfTI + chỉ số; dùng chung cho mọi loại model."""
     ref = nib.load(str(dwi_path))
     if mask.shape != ref.shape[:3]:
         raise RuntimeError(f"Mask shape {mask.shape} != DWI shape {ref.shape[:3]}")
     zooms = tuple(float(z) for z in ref.header.get_zooms()[:3])
-    if float(model_cfg.get("min_lesion_ml", 0)) > 0:
-        mask = remove_small_lesion_islands(mask, min_size_ml=float(model_cfg["min_lesion_ml"]), voxel_spacing=zooms)
+    min_voxels = min_lesion_voxels(model_cfg, zooms)
+    if min_voxels > 1:
+        mask = remove_small_lesion_islands(mask, min_size_voxels=min_voxels)
 
     mid_x = midline_x(np.asarray(ref.dataobj) > 0, ref.affine)
     stats = {

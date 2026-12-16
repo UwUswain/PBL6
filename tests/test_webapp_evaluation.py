@@ -113,6 +113,28 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual(self.c.post(f"{url}/cancel", headers=self.admin).json(), {"cancelled": 2})
         self.assertFalse(evaluate.step(config))
 
+    def test_small_lesion_filter_follows_the_config(self):
+        from src.utils.postprocess import remove_small_lesion_islands
+        from web.inference import load_config, min_lesion_voxels
+
+        models = load_config()["models"]
+        for name in ("dual_segresnet_v3_paired_f0", "dual_segresnet_v4fixed_paired_f0"):
+            self.assertEqual(min_lesion_voxels(models[name], (2.0, 2.0, 2.0)), 0)  # nothing is removed, not even one voxel
+        mask = np.zeros((30, 30, 30), np.uint8)
+        for i, n in enumerate((1, 2, 3, 7, 8, 9)):
+            mask[4 * i, 2, 1 : 1 + n] = 1
+        for zooms in ((2.0, 2.0, 2.0), (1.8, 1.8, 4.8), (1.15, 1.15, 4.8), (1.0, 1.0, 1.0)):  # the old model keeps its rule
+            kept = remove_small_lesion_islands(mask, min_size_voxels=min_lesion_voxels(models["dual_segresnet_v4"], zooms))
+            np.testing.assert_array_equal(kept, remove_small_lesion_islands(mask, min_size_ml=0.008, voxel_spacing=zooms))
+
+    def test_wrong_weights_are_refused(self):
+        from web import inference
+
+        path = Path(tempfile.mkdtemp(prefix="pbl6_weights_")) / "weights.pth"
+        path.write_bytes(b"other weights")
+        with self.assertRaisesRegex(RuntimeError, "registered"):
+            inference._load_models({"arch": "dual_segresnet", "modalities": ["dwi", "adc"], "checkpoints": [str(path)], "sha256": "0" * 64})
+
 
 if __name__ == "__main__":
     unittest.main()
