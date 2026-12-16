@@ -63,6 +63,8 @@
 | 10/12 | **Bảng màu y tế làm mặc định**: xanh `#2563EB` cho nút và liên kết, teal `#0D9488` cho mục đang chọn, cyan `#38BDF8` cho tiến trình AI, nền `#F8FAFC`, chữ `#0F172A`; màu riêng cho thành công, cảnh báo, lỗi, thông tin. Nút "Màu sắc" vẫn cho đổi sang Ngọc, Đỏ, Xám than và nền Tự động, Sáng, Tối (lưu trên trình duyệt; trang ca chụp mặc định nền tối). Thay quy tắc đen–đỏ, không xanh–trắng ngày 25/11 | Gợi cảm giác tin cậy, sạch, quen với web y tế; mỗi người vẫn đổi được |
 | 10/12 | Bố cục và chữ theo hướng IBM: font **IBM Plex Sans** (OFL 1.1, để sẵn trong `webapp/frontend/src/fonts`), menu bên trái, góc vuông; trang ca chụp 3 cột (ảnh và chạy AI, viewer, kết quả và duyệt) | Tham khảo `awesome-design-md`; font có đủ dấu tiếng Việt, không cần mạng |
 | 10/12 | Tên trên giao diện: **"Stroke MRI"** ở cả hai ngôn ngữ (web mới và web cũ), bỏ "PBL6 …" | Ngắn, dễ nhớ |
+| 16/12 | Thêm cặp đối chứng **V3 Pos/Neg** (ứng viên cho bản release) và **V4-Fixed** với ID riêng; giữ nguyên ID `dual_segresnet_v4`; chưa đổi model mặc định | Cặp này có lưu danh sách ca train. Đổi weights dưới ID cũ sẽ làm 274 mask đã lưu mang sai nguồn gốc |
+| 16/12 | Hai model mới **không lọc ổ nhỏ** | Bộ lọc ghi 0,008 mL nhưng thực tế bỏ ổ dưới 3 voxel, tức 0,024 mL ở đa số ca ISLES. Đổi lại sẽ có nhiều ổ báo nhầm hơn |
 
 ## 2. Việc đang dở
 
@@ -83,7 +85,7 @@ Atlas FSL (MNI Structural, Harvard-Oxford) được đăng ký affine vào ảnh
 Affine đủ cho mức thùy, chạy dưới 1 giây và ổn định. Phi tuyến (như ANTs SyN) dễ bị ổ tổn thương lớn kéo lệch hình, và chậm hơn nhiều. Hướng cải tiến: thêm phi tuyến có che vùng tổn thương.
 
 **Dice của NVAUTO, SEALS trên web cao hơn model nhóm, vậy model nhóm kém?**
-Không so như vậy được: ba model đó đã train trên cả 250 ca ISLES, gồm cả ca mẫu. Muốn so công bằng phải dùng số kiểm định chéo trong bài báo: NVAUTO 0,8086, Factorizer khoảng 0,76; model nhóm tốt nhất (Dual-Encoder SegResNet v4) 0,7477. Web hiện chưa chạy v4 vì thiếu checkpoint. Phân tích nguyên nhân chênh lệch (viết khi nhóm ở v3, 0,7235): `docs/paper22_reproduction.md`.
+Không so như vậy được: ba model đó đã train trên cả 250 ca ISLES, gồm cả ca mẫu. Muốn so công bằng phải dùng số kiểm định chéo trong bài báo: NVAUTO 0,8086, Factorizer khoảng 0,76; model nhóm dùng số của cặp đối chứng 12/11 (Fold 0, 50 ca validation, raw): V3 0,6779, V4-Fixed 0,6837. Đây là một fold, đã dùng để chọn checkpoint, không phải test độc lập. Không dùng số 0,7477 cũ: không chứng minh được model chưa thấy các ca đó ([#34](https://github.com/UwUswain/PBL6/issues/34)). Phân tích nguyên nhân chênh lệch (viết khi nhóm ở v3, 0,7235): `docs/paper22_reproduction.md`.
 
 **Đăng nhập hoạt động thế nào, sao không chỉ dùng JWT đơn giản?**
 - Access token là JWT ký RS256, sống ngắn (vài phút), chỉ giữ trong bộ nhớ trình duyệt, không để trong localStorage (tránh bị đánh cắp qua XSS).
