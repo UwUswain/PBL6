@@ -117,7 +117,7 @@ Long nghiệm thu bản `fb2c849` ngày 16/12: **12/12 PASS**, và đề nghị 
 - Shift + mũi tên vẫn đổi cỡ từ mép phải và mép dưới như trước.
 - Kiểm tra tự động: 89/89 riêng (thêm 20), 52/52 Workspace, 4/4 toàn màn hình thật, 10/10 trạng thái, 8/8 smoke.
 
-Thử tay phần mới, với từng panel:
+Long thử phần mới trên `15bb3f7` ngày 16/12: **6/6 PASS** (mép trên, hai góc trên, kéo và các nút, nét chưa lưu, Custom). Các bước:
 
 1. Kéo panel ra giữa ảnh, kéo mép trên lên và xuống: mép dưới đứng yên, dừng ở đỉnh vùng ảnh và ở cỡ thấp nhất.
 2. Kéo góc trên trái, trên phải: con trỏ chéo đúng hướng, góc đối diện đứng yên.
