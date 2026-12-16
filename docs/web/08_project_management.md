@@ -1,0 +1,122 @@
+# Quản lý công việc trên GitHub
+
+Cập nhật: 16/12/2026. Viết cho nhóm và cho phiên làm việc sau. Mục 1–4 là quy trình; mục 5–6 là đề xuất chờ Long duyệt.
+
+## 1. Một việc đi như thế nào
+
+| Trạng thái | Nghĩa là | Ai chuyển |
+|---|---|---|
+| Backlog | Ý tưởng, chưa duyệt làm | – |
+| Todo | Đã duyệt, có milestone và priority | Long |
+| In Progress | Đang viết code hoặc chạy test tự động | Người làm |
+| Review / QA | Test tự động đã PASS, PR sẵn sàng, **chờ Long thử tay** | Người làm |
+| Done | Long báo PASS, PR đã merge, Issue đã đóng | Long, hoặc người được Long giao |
+
+- Test tự động không có cột riêng: nó luôn chạy trước khi sang Review / QA.
+- Issue chỉ đóng sau khi Long báo PASS. PR gộp vào `web-demo` không tự đóng Issue, vì GitHub chỉ làm vậy với nhánh mặc định `main`.
+- Chỉ đưa Issue lên board. PR được nối với Issue nên không cần thẻ riêng.
+- Dấu vết cần có trong mỗi Issue: link PR, merge commit, kết quả test, kết quả thử tay.
+
+## 2. Milestones
+
+| Milestone | Hạn | Xong khi |
+|---|---|---|
+| M1 - Workspace Completion | 17/12 | #12 được nghiệm thu, PR #24 đã merge |
+| M2 - Product Stabilization | 23/12 | Test chạy được trên máy khác, có CI, hết lỗi phiên đăng nhập, đã cài thử trên máy bảo vệ. Sau đó là Feature Freeze: chỉ sửa lỗi |
+| M3 - Release Candidate | 25/12 | Dữ liệu demo sạch, kiểm tra đủ trên máy bảo vệ, tài liệu, kịch bản |
+
+Từ 26 đến 31/12 là dự phòng và tập dượt, không xếp việc mới. Issue không có milestone là việc sau ngày bảo vệ.
+
+## 3. Labels
+
+**Priority là thứ tự làm, không phải độ nặng của lỗi.** Độ nặng ghi trong nội dung Issue. Một lỗi nặng nhưng rất hiếm vẫn có thể là P2.
+
+| Label | Nghĩa |
+|---|---|
+| P0 | Làm ngay: mất dữ liệu, lỗ hổng bảo mật, app không dùng được |
+| P1 | Phải xong trước ngày bảo vệ |
+| P2 | Làm nếu còn thời gian trước Feature Freeze |
+| P3 | Sau ngày bảo vệ |
+| `deploy-blocker` | Phải đóng trước khi cho người ngoài truy cập; không chặn demo trên một máy |
+
+- Loại: `bug`, `enhancement`, `documentation` (có sẵn), `testing`.
+- Phần: `viewer`, `safety` (có sẵn), `security`, `data`, `deployment`.
+- Không tạo `workspace`, `frontend`, `backend`, `ai`, `technical-debt`: với khoảng 12 Issue mở, chúng không giúp lọc thêm gì.
+
+## 4. Đánh giá #14, #15, #23
+
+| Issue | Còn mất gì | Priority | Chặn deploy? |
+|---|---|---|---|
+| #14 | Phần lỗi mạng và lỗi máy chủ đã xong. Còn lại là các trường hợp server từ chối phiên | P1 | Không |
+| **Hai tab gia hạn phiên cùng lúc** (tách từ #14) | Cả hai tab bị đăng xuất, nét chưa lưu mất. **Đã tái hiện 3/3 lần** bằng API: 200 và 401, sau đó phiên bị hủy | P1 | Có, vì mạng chậm cũng có thể gây ra |
+| #15 | Nét chưa lưu, khi phiên hết 7 ngày hoặc tài khoản bị khóa | P2 | Không |
+| #23 | Không mất dữ liệu. Phiên bản sau có thể thiếu phần sửa của tab kia | P3 | Không, vì mỗi ca chỉ có một bác sĩ |
+
+Sửa lỗi hai tab ở server là việc nhỏ và bỏ được nguyên nhân dễ gặp nhất. Sau đó #15 chỉ còn các trường hợp hiếm, có thể để sau ngày bảo vệ.
+
+## 5. Đề xuất CI (chưa triển khai)
+
+Một file `.github/workflows/ci.yml`, hai job chạy song song, trên `ubuntu-latest`:
+
+```yaml
+name: CI
+on:
+  pull_request:
+  push: { branches: [web-demo, main] }
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: webapp/frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: webapp/frontend/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build   # gồm tsc
+      - run: for f in src/lib/*.check.ts; do node "$f" || exit 1; done
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: "webapp/*/requirements.txt" }
+      - run: pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r webapp/backend/requirements.txt -r webapp/worker/requirements.txt httpx monai==1.6.0 connected-components-3d
+      - run: python -m unittest tests.test_webapp_api tests.test_webapp_auth tests.test_webapp_clinical tests.test_webapp_portal tests.test_webapp_evaluation
+      - run: python check_mask_download.py
+        working-directory: webapp/backend
+      - run: python webapp/worker/check_case_status.py
+        env: { DATABASE_URL: "sqlite://", APP_ROOT: ".", PYTHONPATH: "webapp/backend:webapp/worker:." }
+```
+
+- **Chi phí:** 0 đồng với repository public và runner thường.
+- **Bảo mật:** chỉ có quyền đọc, không dùng secret, không dùng `pull_request_target`. Không có ảnh MRI, weights hay backup.
+- **Phải làm trước:** 9 test của bác sĩ và bệnh nhân đang **bị bỏ qua mà vẫn báo OK**, vì chúng tìm ảnh ở `ISLES-2022/` còn dữ liệu nằm ở `data/raw/ISLES-2022/`. Thay bằng ảnh giả tạo ngay trong test.
+- **Chưa đưa vào:** test trình duyệt (cần cả hệ thống, model và tài khoản) và test huấn luyện trong `tests/` (cần bộ thư viện ML đầy đủ).
+- **Chỉ bật required checks** sau khoảng 5 PR chạy ổn định.
+
+**Đã thử phần backend trên bản checkout sạch, trong container Linux ở máy Long:** 20/20 test PASS, gồm 9 test trên khi thay ảnh ISLES bằng ảnh giả. Cài thư viện 229 giây, chạy test khoảng 1 phút. File workflow ở trên chưa chạy trên GitHub, nên thời gian thật ở đó chưa biết.
+
+## 6. Dữ liệu: đề xuất, chưa chạy
+
+**Hiện có trong DB phát triển** (đọc bằng transaction chỉ đọc, 16/12, 17 giờ): 243 bệnh nhân `ZZTEST`, 2 ca ISLES, không có ca demo.
+
+**Tách TEST, RESEARCH, DEMO:** dùng mã bệnh nhân `ZZTEST-`, `ISLES`, `DEMO-`, và đặt dữ liệu demo ở **một bộ container riêng** (cách làm có sẵn trong `webapp/deploy/`). Không cần thêm cột và không cần dọn DB phát triển.
+
+**Ca kẹt `running` sau #18:** còn 190 ca, **đều là ZZTEST**; ca ISLES0002 đã tự đúng lại. Đề nghị không sửa DB. Nếu vẫn muốn sửa:
+
+1. Sao lưu, rồi kiểm tra file đọc được (chạy trong `webapp/`):
+   ```bash
+   docker compose exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > <thư mục backup>/truoc_sua_status.dump
+   docker compose exec -T db pg_restore --list < <thư mục backup>/truoc_sua_status.dump
+   ```
+2. Dừng worker. Chạy câu lệnh trong Issue #18, kết thúc bằng `ROLLBACK`. Số dòng phải bằng số đếm được ngay trước đó.
+3. Chạy lại, so số dòng, rồi `COMMIT`. Số dòng khác thì `ROLLBACK`.
+4. Đếm lại: không còn ca `running` nào thiếu job; số mask, phê duyệt và ca đã duyệt không đổi. Bật lại worker.
+
+**Các bản sửa thử trên ISLES0002** (v8–v11, ngày 16/12): không xóa. Ca demo nên tạo mới từ ảnh gốc ở bộ container riêng, nên lịch sử này không ảnh hưởng. Nếu cần ẩn, bảng `mask_versions` có cột `deleted_at` và API đã bỏ qua các dòng có giá trị này; đặt lại `NULL` là hiện lại. Cần sao lưu trước, và giao diện chưa có nút cho việc đó.

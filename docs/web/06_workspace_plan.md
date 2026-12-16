@@ -21,7 +21,7 @@ Cập nhật: 16/12/2026. Đã gộp vào `web-demo` ngày 16/12 (PR #7, `a5041d
 | [#16](https://github.com/UwUswain/PBL6/issues/16) Mask tải về không mở được ở phần mềm khác | Đã sửa và gộp (PR #17, `7a43ef5`) | PASS, gồm 3D Slicer 5.10.0 | – |
 | [#13](https://github.com/UwUswain/PBL6/issues/13) Cọ vẽ | Đã gộp (PR #19, `612dcc6`), xem `07_brush_floating_plan.md` | PASS | PASS 12/12 (Long, 16/12) |
 | [#18](https://github.com/UwUswain/PBL6/issues/18) Ca đã sửa vẫn báo "Đang chạy AI" và biến mất khỏi danh sách chờ duyệt | Đã sửa và gộp (PR #20, `a0da36a`) | PASS | – |
-| [#12](https://github.com/UwUswain/PBL6/issues/12) Floating | Nhánh `feat/floating-panels`, xem `07_brush_floating_plan.md` | PASS | Chờ thử |
+| [#12](https://github.com/UwUswain/PBL6/issues/12) Floating | Nhánh `feat/floating-panels` (PR #24), xem `07_brush_floating_plan.md` | PASS | PASS 12/12 trên `fb2c849` (Long, 16/12); mép trên và hai góc trên chờ thử |
 | Auto-hide | Không làm | – | – |
 
 "PASS" ở cột test là do test chạy, không thay cho thử tay. Lượt thử tay 1: 21/25. Lượt 2: 7/8, còn #9. Lượt 3: 8/8, trên `0108e4d`; sau đó chỉ có `1c273bc`.
