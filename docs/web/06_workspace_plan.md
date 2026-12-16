@@ -1,6 +1,6 @@
 # Workspace cho trang đọc ca chụp
 
-Cập nhật: 16/12/2026. Nhánh `web-workspace`, gộp vào `web-demo` sau khi Long thử tay và duyệt.
+Cập nhật: 16/12/2026. Đã gộp vào `web-demo` ngày 16/12 (PR #7, `a5041d2`).
 
 ## 1. Trạng thái
 
@@ -18,6 +18,7 @@ Cập nhật: 16/12/2026. Nhánh `web-workspace`, gộp vào `web-demo` sau khi 
 | [#11](https://github.com/UwUswain/PBL6/issues/11) Zoom chung / tách riêng DWI, ADC | Xong | PASS | PASS (Long, 16/12) |
 | [#14](https://github.com/UwUswain/PBL6/issues/14) Lưu lỗi làm mất nét vẽ | Xong phần lỗi mạng và lỗi máy chủ; còn lại ở [#15](https://github.com/UwUswain/PBL6/issues/15) | PASS | PASS phần mất mạng và lưu lại (Long, 16/12) |
 | Cấu hình deploy (`webapp/deploy/`) | Xong | PASS trên máy, bộ container riêng | Chưa mở ra Internet |
+| [#16](https://github.com/UwUswain/PBL6/issues/16) Mask tải về không mở được ở phần mềm khác | Đã sửa, PR riêng | PASS, gồm 3D Slicer 5.10.0 | – |
 | Cọ vẽ (#13), Floating (#12) | PR riêng sau PR này, xem `07_brush_floating_plan.md` | – | – |
 | Auto-hide | Không làm | – | – |
 
@@ -64,7 +65,6 @@ Trên commit code cuối `1c273bc`: 345/345 kiểm tra trên trình duyệt (17 
 - Lăn bằng touchpad gửi nhiều tín hiệu liền nhau nên có thể chuyển nhiều lát; chưa thử trên touchpad thật.
 - Đang toàn màn hình mà hiện câu hỏi thì Edge tự thoát toàn màn hình; nét vẽ vẫn còn.
 - Cọ 1–10 thực ra chỉ có 6 cỡ khác nhau ([#13](https://github.com/UwUswain/PBL6/issues/13)).
-- Bản sửa của bác sĩ tải về có đuôi `.nii.gz` nhưng thật ra không nén ([#16](https://github.com/UwUswain/PBL6/issues/16)). Lỗi có từ trước Workspace.
 - Atlas: **giữ nguyên thuật toán**. Đã kiểm tra trái/phải nhất quán trên 250 ca ISLES; **độ chính xác định vị vùng não chưa được xác minh**.
 - Cấu hình workspace không đi theo tài khoản sang máy khác.
 
@@ -82,3 +82,18 @@ Trên commit code cuối `1c273bc`: 345/345 kiểm tra trên trình duyệt (17 
 10. Thử trên màn hình 1366×768.
 11. Bấm `Shift + /` (ra `?`) để mở; bấm lần nữa để đóng. `/` một mình không làm gì. Thử ngay sau khi bấm: vùng ảnh, nút `?`, tab Phiên bản, một dòng phiên bản, nút Kết quả trên đầu trang. Gõ `?` trong ô ghi chú thì chỉ ra chữ.
 12. Vẽ một nét trên ca `ZZTEST`, mở F12 → Network → chọn Offline, bấm Lưu: có thông báo, nét còn nguyên. Chọn lại No throttling, bấm Lưu: chỉ có thêm một phiên bản.
+
+## 6. Mốc ổn định và cách quay lại
+
+| Tag | Commit | Là gì |
+|---|---|---|
+| `web-stable-2026-12-15` | `8bace63` | Bản web trước Workspace |
+| `web-workspace-2026-12-16` | `a5041d2` | Workspace đã gộp, smoke test đạt |
+
+Quay lại mà không sửa lịch sử Git, trên một nhánh mới tách từ `web-demo` rồi mở PR:
+
+```bash
+git revert -m 1 <merge commit của PR cần bỏ>   # bỏ cả PR #7: a5041d2
+```
+
+Sau khi gộp PR đó, build lại: `docker compose up -d --build api web` trong `webapp/`. Không cần đụng DB hay volume: các PR này không đổi schema. Nếu bỏ PR #7 thì bỏ các PR gộp sau nó trước.

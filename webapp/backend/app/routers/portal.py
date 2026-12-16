@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.deps import Principal, audit, get_db, require_roles
 from app.models import Approval, Case, MaskVersion, Patient, User, Volume
 from app.routers.clinical import PatientContact, PatientOut, apply_update
+from app.storage import send_mask
 
 router = APIRouter(prefix="/api/v1/me", tags=["patient portal"])
 patient_only = require_roles("patient")
@@ -104,4 +105,4 @@ def my_dwi(case_id: uuid.UUID, p: Principal = Depends(patient_only), db: Session
 @router.get("/results/{case_id}/mask")
 def my_mask(case_id: uuid.UUID, p: Principal = Depends(patient_only), db: Session = Depends(get_db)):
     _, _, mask = _one(db, p, case_id)
-    return FileResponse(mask.path, media_type="application/gzip")
+    return send_mask(mask.path, "mask.nii.gz")

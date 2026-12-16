@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.deps import Principal, audit, get_db, require_roles
 from app.models import Approval, AuthSession, Case, Job, MaskVersion, ModelEntry, Patient, User, Volume
 from app.security import hash_password, temporary_password
-from app.storage import case_dir, save_nifti_upload
+from app.storage import case_dir, save_nifti_upload, send_mask
 
 router = APIRouter(prefix="/api/v1", tags=["clinical"])
 doctor = require_roles("doctor")
@@ -494,7 +494,7 @@ def mask_file(mask_id: uuid.UUID, p: Principal = Depends(doctor), db: Session = 
     if m is None or m.deleted_at is not None:
         raise HTTPException(404, "Mask not found")
     _case(db, p, m.case_id)
-    return FileResponse(m.path, media_type="application/gzip", filename=f"mask_v{m.version_no}.nii.gz")
+    return send_mask(m.path, f"mask_v{m.version_no}.nii.gz")
 
 
 @router.post("/cases/{case_id}/masks", response_model=MaskOut, status_code=201)
