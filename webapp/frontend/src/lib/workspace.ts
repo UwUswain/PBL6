@@ -56,8 +56,8 @@ const MIN_FLOAT = 1100  // narrower, a floating panel hides most of one picture 
 const between = (v: number, lo: number, hi: number) => Math.round(Math.max(Math.min(lo, hi), Math.min(v, hi)))
 export const clampWidth = (k: PanelKey, w: number, W: number) => between(w, LIMITS[k][0], Math.min(LIMITS[k][1], W))
 
-/** Which sides of a floating panel are being pulled: [-1 left | 1 right, 1 bottom]. [0, 0] moves the whole panel. */
-export type Grip = readonly [-1 | 0 | 1, 0 | 1]
+/** Which sides of a floating panel are being pulled: [-1 left | 1 right, -1 top | 1 bottom]. [0, 0] moves the whole panel. */
+export type Grip = readonly [-1 | 0 | 1, -1 | 0 | 1]
 /**
  * A floating panel `b`, as it is on screen in a picture area of W x H, after dragging it by (dx, dy). It stays inside, and the
  * side that is not pulled stays where it is. Returns only what the drag changes, so moving a panel that a small window has
@@ -67,7 +67,8 @@ export function dragFloat(k: PanelKey, b: FloatBox & { w: number; W: number; H: 
   if (!dx && !dy) return {}
   if (!sx && !sy) return { x: between(b.x + dx, 0, b.W - b.w), y: between(b.y + dy, 0, b.H - b.h) }
   const w = between(b.w + sx * dx, LIMITS[k][0], Math.min(LIMITS[k][1], sx > 0 ? b.W - b.x : b.x + b.w))
-  return { ...(sx && { w }), ...(sx < 0 && { x: Math.round(b.x + b.w - w) }), ...(sy && { h: between(b.h + dy, MIN_H, b.H - b.y) }) }
+  const h = between(b.h + sy * dy, MIN_H, sy > 0 ? b.H - b.y : b.y + b.h)
+  return { ...(sx && { w }), ...(sx < 0 && { x: Math.round(b.x + b.w - w) }), ...(sy && { h }), ...(sy < 0 && { y: Math.round(b.y + b.h - h) }) }
 }
 
 /**

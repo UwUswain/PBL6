@@ -99,7 +99,7 @@ Hành vi đã chốt: chỉ sửa trên DWI; ADC hiện cùng mask để đối 
 
 ### Đã làm thế nào
 
-- `workspace.ts`: chế độ `float`, ba số `x`, `y`, `h`, và `dragFloat()` là hàm thuần tính mọi kiểu kéo. `Panel.tsx`: một đoạn xử lý chuột dùng chung cho thanh tiêu đề và năm mép, cho cả hai panel.
+- `workspace.ts`: chế độ `float`, ba số `x`, `y`, `h`, và `dragFloat()` là hàm thuần tính mọi kiểu kéo. `Panel.tsx`: một đoạn xử lý chuột dùng chung cho thanh tiêu đề, bốn cạnh và bốn góc, cho cả hai panel.
 - **Kéo panel không làm viewer vẽ lại lần nào** (đếm lệnh WebGL = 0), canvas không đổi cỡ và không bị tạo lại.
 - Kéo mép nào thì mép đối diện đứng yên. Rộng như giới hạn cũ (trái 250–460, phải 300–560), cao từ 300 px tới hết vùng ảnh.
 - Bàn phím: chọn tiêu đề panel rồi dùng phím mũi tên để di chuyển, Shift + mũi tên để đổi cỡ.
@@ -107,6 +107,22 @@ Hành vi đã chốt: chỉ sửa trên DWI; ADC hiện cùng mask để đối 
 - **Thêm so với thiết kế:** dòng cảnh báo "đang ẩn vùng khoanh" nằm trong vùng ảnh nên panel nổi có thể che; nay luôn nằm trên panel. Trong panel thấp, phần chân (form duyệt) tự cuộn để nút không bị cắt.
 
 - Kết quả trên `fb2c849`: 69/69 kiểm tra riêng, 4/4 toàn màn hình thật, 78/78 cọ vẽ, 345/345 regression.
+
+### Nghiệm thu tay và đổi cỡ 8 hướng
+
+Long nghiệm thu bản `fb2c849` ngày 16/12: **12/12 PASS**, và đề nghị thêm mép trên cùng hai góc trên.
+
+- Đã thêm ba hướng đó. Kéo mép trên thì mép dưới đứng yên; kéo góc thì hai cạnh đối diện đứng yên.
+- Vùng nắm phía trên chỉ lấn 4 px vào lề thanh tiêu đề (góc phải 6 px), nên không đè lên nút nào. Phần còn lại của thanh vẫn dùng để kéo panel.
+- Shift + mũi tên vẫn đổi cỡ từ mép phải và mép dưới như trước.
+- Kiểm tra tự động: 89/89 riêng (thêm 20), 52/52 Workspace, 4/4 toàn màn hình thật, 10/10 trạng thái, 8/8 smoke.
+
+Thử tay phần mới, với từng panel:
+
+1. Kéo panel ra giữa ảnh, kéo mép trên lên và xuống: mép dưới đứng yên, dừng ở đỉnh vùng ảnh và ở cỡ thấp nhất.
+2. Kéo góc trên trái, trên phải: con trỏ chéo đúng hướng, góc đối diện đứng yên.
+3. Kéo thanh tiêu đề và bấm bốn nút Push, Overlay, Floating, ✕: như trước, không bị đổi cỡ nhầm.
+4. Có nét chưa lưu, đổi cỡ từ mép trên: nét còn, Ctrl+Z chạy. Lưu Custom, tải lại trang: cỡ và chỗ như cũ.
 
 ### Giới hạn
 

@@ -229,9 +229,12 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .panel.float .panel-head { cursor: move; touch-action: none; user-select: none; }
 .panel.float .panel-foot { overflow: auto; } .panel.float .foot-note { max-height: none; }
 .panel-grip { position: absolute; z-index: 1; touch-action: none; user-select: none; }
-.panel-grip.w, .panel-grip.e { top: 34px; bottom: 8px; width: 8px; cursor: ew-resize; } .panel-grip.w, .panel-grip.bl { left: -4px; } .panel-grip.e, .panel-grip.br { right: -4px; }
-.panel-grip.s { left: 8px; right: 8px; bottom: -4px; height: 8px; cursor: ns-resize; } .panel-grip.bl, .panel-grip.br { bottom: -4px; width: 14px; height: 14px; }
-.panel-grip.bl { cursor: nesw-resize; } .panel-grip.br { cursor: nwse-resize; } .panel-grip:hover, .panel-grip:active { background: var(--color-primary); opacity: .6; }
+/* The top grips stay within the padding of the title bar, clear of its buttons. */
+.panel-grip.w, .panel-grip.e { top: 10px; bottom: 8px; width: 8px; cursor: ew-resize; } .panel-grip.n, .panel-grip.s { left: 8px; right: 8px; height: 8px; cursor: ns-resize; }
+.panel-grip.tl, .panel-grip.tr { width: 10px; height: 14px; } .panel-grip.bl, .panel-grip.br { width: 14px; height: 14px; }
+.panel-grip.w, .panel-grip.tl, .panel-grip.bl { left: -4px; } .panel-grip.e, .panel-grip.tr, .panel-grip.br { right: -4px; }
+.panel-grip.n, .panel-grip.tl, .panel-grip.tr { top: -4px; } .panel-grip.s, .panel-grip.bl, .panel-grip.br { bottom: -4px; }
+.panel-grip.tr, .panel-grip.bl { cursor: nesw-resize; } .panel-grip.tl, .panel-grip.br { cursor: nwse-resize; } .panel-grip:hover, .panel-grip:active { background: var(--color-primary); opacity: .6; }
 .panel-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--color-border); }
 .panel-head h2 { flex: 1; margin: 0; font-size: 14px; }
 .panel-head .seg button, .panel-head .icon-btn { display: inline-grid; place-items: center; width: 28px; min-height: 26px; padding: 0; }

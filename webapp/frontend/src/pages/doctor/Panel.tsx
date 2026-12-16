@@ -9,7 +9,7 @@ const ICON: Record<PanelMode, ReactNode> = {
   float: <><path d="M1.5 2.5h13v11h-13z" /><path d="M6 5.5h6v5H6z" fill="currentColor" fillOpacity=".45" /></>,
 }
 const LABEL = { push: 'panelPush', overlay: 'panelOverlay', float: 'panelFloat' } as const
-const GRIPS: [string, Grip][] = [['w', [-1, 0]], ['e', [1, 0]], ['s', [0, 1]], ['bl', [-1, 1]], ['br', [1, 1]]]
+const GRIPS: [string, Grip][] = [['w', [-1, 0]], ['e', [1, 0]], ['n', [0, -1]], ['s', [0, 1]], ['tl', [-1, -1]], ['tr', [1, -1]], ['bl', [-1, 1]], ['br', [1, 1]]]
 
 /**
  * Side panel of the study page. It sits beside the viewer in the page grid and is hidden, not unmounted, when closed:

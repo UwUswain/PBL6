@@ -64,5 +64,7 @@ eq([dragFloat('l', at, [0, 0], 20, -10), dragFloat('l', at, [0, 0], -999, 999), 
 eq([dragFloat('l', at, [1, 0], 50, 9), dragFloat('l', at, [1, 0], 999, 0), dragFloat('l', at, [1, 0], -999, 0)], [{ w: 350 }, { w: 460 }, { w: 250 }], 'right edge')
 eq([dragFloat('l', at, [-1, 0], -50, 0), dragFloat('l', at, [-1, 0], -999, 0), dragFloat('l', at, [-1, 0], 999, 0)], [{ w: 350, x: 50 }, { w: 400, x: 0 }, { w: 250, x: 150 }], 'left edge')
 eq([dragFloat('l', at, [0, 1], 0, 999), dragFloat('l', at, [1, 1], 10, -999)], [{ h: 650 }, { w: 310, h: 300 }], 'bottom')
+eq([dragFloat('l', at, [0, -1], 9, -30), dragFloat('l', at, [0, -1], 0, -999), dragFloat('l', at, [0, -1], 0, 999)], [{ h: 430, y: 20 }, { h: 450, y: 0 }, { h: 300, y: 150 }], 'top edge')
+eq([dragFloat('l', at, [-1, -1], -50, 40), dragFloat('l', at, [1, -1], 999, -999)], [{ w: 350, x: 50, h: 360, y: 90 }, { w: 460, h: 450, y: 0 }], 'top corners')
 eq(dragFloat('r', { x: 0, y: 0, w: 340, h: 250, W: 1000, H: 250 }, [0, 1], 0, 40), { h: 250 }, 'area lower than the minimum height')
 console.log('workspace.check: all passed')
