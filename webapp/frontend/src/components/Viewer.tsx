@@ -659,7 +659,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const signal = AbortSignal.timeout(SAVE_TIMEOUT)
     for (const m of (await api<CaseDetail>(`/cases/${caseId}`, { signal })).masks) {
       if (m.version_no <= after || m.source !== 'doctor' || (m.note ?? '') !== text) continue
-      const there = new Uint8Array(await (await fetchAuthed(`/masks/${m.id}/file`, signal)).arrayBuffer()).subarray(-voxels)
+      const file = (await fetchAuthed(`/masks/${m.id}/file`, signal)).body!.pipeThrough(new DecompressionStream('gzip'))
+      const there = new Uint8Array(await new Response(file).arrayBuffer()).subarray(-voxels)
       if (there.length === voxels && there.every((x, i) => x === mine[i])) return m
     }
     return null
