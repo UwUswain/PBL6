@@ -1,26 +1,12 @@
 """Phase-7 M2 doctor workflow: patients, cases, uploads (validation, grid check, lock), jobs, approval, isolation."""
 
-import glob
 import os
 from pathlib import Path
 import unittest
 
-from tests.webapp_env import ADMIN_PASS, ADMIN_USER
-
-ROOT = Path(__file__).resolve().parent.parent
+from tests.webapp_env import ADC, ADMIN_PASS, ADMIN_USER, DWI, FLAIR
 
 
-def _real(kind: str) -> str | None:
-    # ISLES files may sit inside a folder named "<case>_dwi.nii/", so match real files at any depth.
-    pattern = str(ROOT / "ISLES-2022" / "**" / "sub-strokecase0121" / "**" / f"*{kind}*")
-    hits = sorted(p for p in glob.glob(pattern, recursive=True) if os.path.isfile(p) and ".nii" in p.lower())
-    return hits[0] if hits else None
-
-
-DWI, ADC, FLAIR = _real("dwi"), _real("adc"), _real("flair")
-
-
-@unittest.skipUnless(DWI and ADC and FLAIR, "ISLES sample case 0121 not available")
 class ClinicalFlowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

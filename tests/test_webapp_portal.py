@@ -4,11 +4,9 @@ from pathlib import Path
 import unittest
 import uuid
 
-from tests.test_webapp_clinical import ADC, DWI, FLAIR
-from tests.webapp_env import ADMIN_PASS, ADMIN_USER
+from tests.webapp_env import ADC, ADMIN_PASS, ADMIN_USER, DWI
 
 
-@unittest.skipUnless(DWI and ADC and FLAIR, "ISLES sample case 0121 not available")
 class PatientPortalTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
