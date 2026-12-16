@@ -52,11 +52,31 @@ export function ThemeSwitch() {
   )
 }
 
+/** Everything the top bar and the side menu hold, behind one button: the study page gives their room to the pictures. */
+export function MainMenu() {
+  const { user, logout } = useAuth()
+  const { t } = useI18n()
+  if (!user) return null
+  return (
+    <>
+      <button type="button" className="btn-small icon-btn" popoverTarget="main-menu" title={t('mainMenu')} aria-label={t('mainMenu')}>☰</button>
+      <div id="main-menu" className="main-menu" popover="auto">
+        <Brand />
+        <span className="who">{user.display_name} · {t(ROLE_LABEL[user.role])}</span>
+        <nav aria-label={t('mainMenu')}>{NAV[user.role].map((n) => <Link key={n.to} to={n.to}>{t(n.label)}</Link>)}</nav>
+        <div className="row-actions"><ThemeSwitch /><LangSwitch /></div>
+        <button type="button" className="btn-ghost" data-leave onClick={logout}>{t('signOut')}</button>
+      </div>
+    </>
+  )
+}
+
 export default function AppShell() {
   const { user, logout } = useAuth()
   const { t } = useI18n()
   const { pathname } = useLocation()
   if (!user) return null
+  if (pathname.startsWith('/doctor/cases/')) return <main id="main" key={pathname}><Outlet /></main>  // brings its own header and MainMenu
   // The longest matching entry, so a patient's page still lights up "Patients" and /doctor/review does not.
   const current = NAV[user.role].filter((n) => `${pathname}/`.startsWith(`${n.to}/`)).sort((a, b) => b.to.length - a.to.length)[0]
   return (
@@ -68,7 +88,7 @@ export default function AppShell() {
           <span className="who">{user.display_name} · {t(ROLE_LABEL[user.role])}</span>
           <ThemeSwitch />
           <LangSwitch />
-          <button type="button" className="btn-ghost" onClick={logout}>{t('signOut')}</button>
+          <button type="button" className="btn-ghost" data-leave onClick={logout}>{t('signOut')}</button>
         </div>
       </header>
       <div className="shell">

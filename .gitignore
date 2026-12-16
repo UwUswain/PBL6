@@ -58,6 +58,7 @@ external/
 .env
 .env.*
 !.env.example
+!.env.public.example
 node_modules/
 dist/
 build/
