@@ -1,6 +1,6 @@
 # Kế hoạch: cọ vẽ (#13) và panel Floating (#12)
 
-Cập nhật: 16/12/2026. Long đã duyệt thiết kế. Cọ vẽ đã có code, **chờ Long thử tay** (mục 1). Floating chưa viết. Mỗi việc một nhánh và một Draft PR riêng, đều gộp vào `web-demo`:
+Cập nhật: 16/12/2026. Long đã duyệt thiết kế. Cọ vẽ đã được **Long nghiệm thu 12/12** ngày 16/12 (mục 1). Floating làm ngay sau khi cọ vẽ được gộp. Mỗi việc một nhánh và một Draft PR riêng, đều gộp vào `web-demo`:
 
 1. `feat/brush-size` tách từ `web-demo` sau PR #7 và bản sửa #16 (`7a43ef5`).
 2. `feat/floating-panels` tách từ `web-demo` sau khi cọ vẽ được nghiệm thu và gộp.
@@ -39,6 +39,22 @@ Hai hàm này được thư viện đánh dấu nội bộ, nên phiên bản Ni
 - Viền vẽ lại sau mỗi lần NiiVue vẽ, nên tự đi theo zoom, kéo, L⇄R, đổi bố cục và đổi cỡ cửa sổ mà không cần nhích chuột.
 - **Sửa thêm một lỗi của thư viện:** nét kéo bỏ sót điểm cuối, nên chỗ con trỏ dừng lại không được tô. Nay được tô.
 - Kết quả: 78/78 kiểm tra trên hai ảnh (một ảnh đều, một ảnh nghiêng, đổi trục, voxel 1,5 × 2 × 4 mm). Cố tình làm viền lệch một voxel thì 24 kiểm tra trượt, tức test bắt được lỗi này.
+
+### Nghiệm thu tay của Long (16/12): 12/12 PASS
+
+A1 viền cọ, A2 cỡ và hình, A3 độ chính xác khi chấm, A4 kéo nhanh + tẩy + hoàn tác, B1 zoom/kéo/đổi cỡ cửa sổ, B2 L⇄R, B3 ba mặt cắt, B4 mép ảnh và ADC (thử lại bốn ý: ADC chỉ để đối chiếu, mép khối ảnh, chuột rời ảnh, ô 3D), C1 phím tắt và UniKey, C2 Workspace và B-safety, C3 lưu lỗi rồi lưu lại, C4 ghi nhớ.
+
+Hành vi đã chốt: chỉ sửa trên DWI; ADC hiện cùng mask để đối chiếu, không có viền cọ và không sửa được.
+
+### Ràng buộc với NiiVue 0.69.0
+
+- `drawPt` và `drawPenLine` là hàm nội bộ. Trong 0.69.0 chỉ phần xử lý chuột gọi chúng (mỗi hàm một chỗ), nên thay trên một đối tượng không ảnh hưởng chức năng khác đang dùng.
+- Khi nâng cấp NiiVue phải chạy lại bộ test `brush` (đếm voxel). Nếu hàm bị đổi tên, cọ âm thầm về hình vuông của thư viện; test sẽ trượt.
+- Nét kéo tô cả điểm cuối. Vì vậy một nét 3 voxel rộng trong test `link` thêm 5 × 3 = 15 voxel thay vì 4 × 3 = 12.
+
+### Lỗi JavaScript chỉ có ở dev server
+
+`Cannot read properties of null (reading 'style')`: React StrictMode mount trang hai lần ở dev. Lần đầu bị hủy khi NiiVue còn khởi tạo, canvas đã rời trang nên không còn thẻ cha để đặt màu nền. Bản build thật chỉ mount một lần; bài `smoke` chạy trên bản build, không lọc lỗi nào và không thấy lỗi. Về lý thuyết bản thật gặp được nếu rời trang đúng lúc NiiVue đang khởi tạo; khi đó viewer đã bị bỏ nên không ảnh hưởng gì.
 
 ### Thử tay (ca `ZZTEST`)
 
