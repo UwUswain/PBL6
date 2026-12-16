@@ -19,8 +19,9 @@ Cập nhật: 16/12/2026. Đã gộp vào `web-demo` ngày 16/12 (PR #7, `a5041d
 | [#14](https://github.com/UwUswain/PBL6/issues/14) Lưu lỗi làm mất nét vẽ | Xong phần lỗi mạng và lỗi máy chủ; còn lại ở [#15](https://github.com/UwUswain/PBL6/issues/15) | PASS | PASS phần mất mạng và lưu lại (Long, 16/12) |
 | Cấu hình deploy (`webapp/deploy/`) | Xong | PASS trên máy, bộ container riêng | Chưa mở ra Internet |
 | [#16](https://github.com/UwUswain/PBL6/issues/16) Mask tải về không mở được ở phần mềm khác | Đã sửa và gộp (PR #17, `7a43ef5`) | PASS, gồm 3D Slicer 5.10.0 | – |
-| Cọ vẽ (#13) | Nhánh `feat/brush-size`, xem `07_brush_floating_plan.md` | PASS | Chờ thử |
-| Floating (#12) | Chưa viết, sau khi cọ vẽ được gộp | – | – |
+| [#13](https://github.com/UwUswain/PBL6/issues/13) Cọ vẽ | Đã gộp (PR #19, `612dcc6`), xem `07_brush_floating_plan.md` | PASS | PASS 12/12 (Long, 16/12) |
+| [#18](https://github.com/UwUswain/PBL6/issues/18) Ca đã sửa vẫn báo "Đang chạy AI" và biến mất khỏi danh sách chờ duyệt | Đã sửa và gộp (PR #20, `a0da36a`) | PASS | – |
+| [#12](https://github.com/UwUswain/PBL6/issues/12) Floating | Nhánh `feat/floating-panels`, xem `07_brush_floating_plan.md` | PASS | Chờ thử |
 | Auto-hide | Không làm | – | – |
 
 "PASS" ở cột test là do test chạy, không thay cho thử tay. Lượt thử tay 1: 21/25. Lượt 2: 7/8, còn #9. Lượt 3: 8/8, trên `0108e4d`; sau đó chỉ có `1c273bc`.
@@ -90,7 +91,7 @@ Trên commit code cuối `1c273bc`: 345/345 kiểm tra trên trình duyệt (17 
 | `web-stable-2026-12-15` | `8bace63` | Bản web trước Workspace |
 | `web-workspace-2026-12-16` | `a5041d2` | Workspace đã gộp, smoke test đạt |
 
-Sau đó `web-demo` có thêm bản sửa #16: `7a43ef5` (chưa gắn tag).
+Sau đó `web-demo` có thêm #16 (`7a43ef5`), cọ vẽ (`612dcc6`) và #18 (`a0da36a`, **mốc ổn định hiện tại**); chưa gắn tag.
 
 Quay lại mà không sửa lịch sử Git, trên một nhánh mới tách từ `web-demo` rồi mở PR:
 
@@ -98,4 +99,4 @@ Quay lại mà không sửa lịch sử Git, trên một nhánh mới tách từ
 git revert -m 1 <merge commit của PR cần bỏ>   # bỏ cả PR #7: a5041d2
 ```
 
-Sau khi gộp PR đó, build lại trong `webapp/`: `docker compose up -d --build api web`, rồi `docker compose restart web`. Thiếu lệnh sau có thể gặp lỗi 502, vì nginx còn nhớ địa chỉ cũ của container API. Không cần đụng DB hay volume: các PR này không đổi schema. Nếu bỏ PR #7 thì bỏ các PR gộp sau nó trước.
+Sau khi gộp PR đó, build lại trong `webapp/`: `docker compose up -d --build api web worker`, rồi `docker compose restart web`. Thiếu lệnh sau có thể gặp lỗi 502, vì nginx còn nhớ địa chỉ cũ của container API. Không cần đụng DB hay volume: các PR này không đổi schema. Nếu bỏ PR #7 thì bỏ các PR gộp sau nó trước.

@@ -1,9 +1,9 @@
 # Kế hoạch: cọ vẽ (#13) và panel Floating (#12)
 
-Cập nhật: 16/12/2026. Long đã duyệt thiết kế. Cọ vẽ đã được **Long nghiệm thu 12/12** ngày 16/12 (mục 1). Floating làm ngay sau khi cọ vẽ được gộp. Mỗi việc một nhánh và một Draft PR riêng, đều gộp vào `web-demo`:
+Cập nhật: 16/12/2026. Long đã duyệt thiết kế. Cọ vẽ đã được **Long nghiệm thu 12/12** ngày 16/12 (mục 1). và đã gộp (PR #19, `612dcc6`). Floating đã có code, **chờ Long thử tay** (mục 2). Mỗi việc một nhánh và một Draft PR riêng, đều gộp vào `web-demo`:
 
 1. `feat/brush-size` tách từ `web-demo` sau PR #7 và bản sửa #16 (`7a43ef5`).
-2. `feat/floating-panels` tách từ `web-demo` sau khi cọ vẽ được nghiệm thu và gộp.
+2. `feat/floating-panels` tách từ `web-demo` sau cọ vẽ và bản sửa #18 (`a0da36a`).
 3. Kiểm tra chung trên `web-demo`.
 
 Hai việc gần như độc lập: cọ vẽ nằm ở `Viewer.tsx`, Floating nằm ở `Panel.tsx`, `workspace.ts`, `CasePage.tsx`. Chỉ chung file chữ (`i18n.tsx`) và CSS. **Làm cọ vẽ trước**: nhỏ hơn và dùng hằng ngày khi sửa mask.
@@ -81,7 +81,7 @@ Hành vi đã chốt: chỉ sửa trên DWI; ADC hiện cùng mask để đối 
 - **Viewer không biết gì.** Panel nằm cạnh viewer trong trang, đổi chế độ chỉ đổi CSS. NiiVue không bị tạo lại, canvas không đổi cỡ khi kéo panel.
 - **Kéo** bằng thanh tiêu đề, trừ các nút trên đó. **Đổi cỡ** ở mép và góc dưới. Nội dung cuộn riêng như hiện nay.
 - **Panel luôn nằm trọn trong vùng ảnh.** Chặt hơn yêu cầu "không kéo hẳn ra ngoài", nhưng đơn giản hơn và nhờ vậy không che được mã ca, phiên bản, thanh sửa, cảnh báo và thanh trạng thái.
-- **Cửa sổ nhỏ:** tính lại vị trí mỗi lần vẽ, không lưu. Dưới 1100 px tạm thành Overlay. Cùng nguyên tắc với Push hiện nay: lựa chọn đã lưu không bị ghi đè.
+- **Cửa sổ nhỏ:** CSS tự kéo panel vào trong, không lưu. Dưới 1100 px tạm thành Overlay. Cùng nguyên tắc với Push hiện nay: lựa chọn đã lưu không bị ghi đè.
 - **Custom** lưu chế độ, đóng/mở, rộng, cao, vị trí. Dữ liệu cũ không có ba số mới thì lấy giá trị mặc định.
 - **Khi bắt đầu sửa:** panel trái Overlay tự đóng như cũ; panel Floating giữ nguyên vì bác sĩ đã tự đặt chỗ.
 - **Khôi phục:** chọn Reading, Focus hoặc Processing luôn đưa panel về chỗ chuẩn.
@@ -96,6 +96,39 @@ Hành vi đã chốt: chỉ sửa trên DWI; ADC hiện cùng mask để đối 
 - **Với cọ vẽ:** viền tắt khi chuột ra khỏi ảnh sang panel, vì cả hai cùng dựa vào sự kiện rời chuột. Nét đang kéo mà đi vào panel thì kết thúc ở mép, giống khi ra khỏi ảnh hiện nay. Cần test riêng hai điều này.
 - **Thứ tự xếp chồng** dùng lại `front` đang có; kéo panel dùng `setPointerCapture` như mép panel hiện nay nên sự kiện không lọt xuống ảnh.
 - **Phụ thuộc:** chỉ cần `web-demo` sau khi cọ vẽ được gộp; không cần thư viện mới. Phần chung với cọ vẽ: `i18n.tsx`, `index.css`.
+
+### Đã làm thế nào
+
+- `workspace.ts`: chế độ `float`, ba số `x`, `y`, `h`, và `dragFloat()` là hàm thuần tính mọi kiểu kéo. `Panel.tsx`: một đoạn xử lý chuột dùng chung cho thanh tiêu đề và năm mép, cho cả hai panel.
+- **Kéo panel không làm viewer vẽ lại lần nào** (đếm lệnh WebGL = 0), canvas không đổi cỡ và không bị tạo lại.
+- Kéo mép nào thì mép đối diện đứng yên. Rộng như giới hạn cũ (trái 250–460, phải 300–560), cao từ 300 px tới hết vùng ảnh.
+- Bàn phím: chọn tiêu đề panel rồi dùng phím mũi tên để di chuyển, Shift + mũi tên để đổi cỡ.
+- Di chuyển chỉ lưu vị trí, đổi cỡ chỉ lưu cỡ. Nhờ vậy dời một panel đang bị cửa sổ nhỏ ép lại không làm mất cỡ đã chọn.
+- **Thêm so với thiết kế:** dòng cảnh báo "đang ẩn vùng khoanh" nằm trong vùng ảnh nên panel nổi có thể che; nay luôn nằm trên panel. Trong panel thấp, phần chân (form duyệt) tự cuộn để nút không bị cắt.
+
+- Kết quả trên `fb2c849`: 69/69 kiểm tra riêng, 4/4 toàn màn hình thật, 78/78 cọ vẽ, 345/345 regression.
+
+### Giới hạn
+
+- Panel nhỏ nằm trọn dưới panel lớn thì không bấm vào được. Bấm nút của nó trên đầu trang hai lần (đóng, mở) để đưa lên trên, hoặc kéo panel lớn ra.
+- Vị trí tính từ góc trên trái vùng ảnh. Panel kia chuyển sang Push thì vùng ảnh hẹp lại và panel nổi dời theo.
+- Chú thích ảnh ("DWI · Axial", W/L) nằm trong vùng ảnh nên vẫn có thể bị che, giống Overlay.
+- Chưa thử màn hình cảm ứng và bút.
+
+### Thử tay (ca `ZZTEST`)
+
+1. Mở panel Dữ liệu & AI, bấm nút thứ ba trên thanh tiêu đề: panel nổi lên. Kéo thanh tiêu đề đi khắp vùng ảnh, ném mạnh ra ngoài: panel dừng ở mép, không mất. Làm lại với panel Kết quả.
+2. Kéo mép trái, phải, dưới và hai góc dưới: cỡ đổi theo chuột, ảnh phía sau không giật, không đổi cỡ.
+3. Cho cả hai panel nổi và chồng lên nhau: bấm panel nào thì panel đó lên trên.
+4. Lăn chuột, bấm, kéo chuột phải trên panel: lát, tâm ngắm, W/L không đổi. Nội dung dài thì panel tự cuộn.
+5. Lưu thành Custom. Dời panel: tên có dấu •. Về Reading rồi chọn lại Custom, tải lại trang: vị trí và cỡ như lúc lưu.
+6. Đổi Push → Overlay → Floating: panel về lại chỗ cũ. Custom bạn đã lưu từ trước hôm nay vẫn còn.
+7. Thu nhỏ cửa sổ: panel luôn nằm trong vùng ảnh; rất hẹp (dưới 1100 px) thì tạm thành Overlay và có ghi rõ. Phóng to lại: về chỗ cũ.
+8. Bấm ⛶ và Esc khi panel đang nổi. Thử cả bố cục MPR và 4 ô có 3D.
+9. Sửa vùng khoanh, rê cọ từ ảnh vào panel: viền cọ biến mất. Vẽ một nét rồi dời, đổi cỡ, đóng mở panel: nét còn nguyên, Ctrl+Z vẫn chạy. Kéo một nét chạy vào panel: nét dừng ở mép.
+10. Gõ `[ ] e` trong ô ghi chú ở panel Kết quả (form duyệt): chỉ ra chữ.
+11. Đang có nét chưa lưu: bấm ← thì có hỏi. F12 → Network → Offline, bấm Lưu: báo lỗi, nét còn. Bật lại, Lưu: thêm đúng một phiên bản.
+12. Thử trên màn hình 1366 × 768 và cho biết cảm giác chung: cỡ mặc định, độ dễ nắm mép, nút trên thanh tiêu đề.
 
 ### Rủi ro
 
