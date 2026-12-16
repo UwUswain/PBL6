@@ -22,8 +22,10 @@ Cập nhật: 16/12/2026. Viết cho nhóm và cho phiên làm việc sau. Mục
 | Milestone | Hạn | Xong khi |
 |---|---|---|
 | M1 - Workspace Completion | 17/12 | #12 được nghiệm thu, PR #24 đã merge |
-| M2 - Product Stabilization | 23/12 | Test chạy được trên máy khác, có CI, hết lỗi phiên đăng nhập, đã cài thử trên máy bảo vệ. Sau đó là Feature Freeze: chỉ sửa lỗi |
-| M3 - Release Candidate | 25/12 | Dữ liệu demo sạch, kiểm tra đủ trên máy bảo vệ, tài liệu, kịch bản |
+| M2 - Product Stabilization | 23/12 | Test chạy được trên máy khác, có CI, chốt cách xử lý phiên đăng nhập, đã cài thử trên một máy khác, đã chọn và chuẩn bị nơi deploy. Sau đó là Feature Freeze: chỉ sửa lỗi |
+| M3 - Release Candidate | 25/12 | Dữ liệu demo sạch, bản deploy đã được xác minh, kiểm tra đủ trên máy bảo vệ, tài liệu, kịch bản |
+
+Deployment là yêu cầu của đồ án, không chỉ là cài trên máy bảo vệ. Hai việc có Issue riêng; bản trên máy bảo vệ còn là phương án dự phòng khi mất mạng. Có gộp `web-demo` vào `main` hay không là quyết định chưa chốt.
 
 Từ 26 đến 31/12 là dự phòng và tập dượt, không xếp việc mới. Issue không có milestone là việc sau ngày bảo vệ.
 
@@ -45,14 +47,13 @@ Từ 26 đến 31/12 là dự phòng và tập dượt, không xếp việc mớ
 
 ## 4. Đánh giá #14, #15, #23
 
-| Issue | Còn mất gì | Priority | Chặn deploy? |
+| Issue | Còn rủi ro gì | Priority | Trước khi public |
 |---|---|---|---|
-| #14 | Phần lỗi mạng và lỗi máy chủ đã xong. Còn lại là các trường hợp server từ chối phiên | P1 | Không |
-| **Hai tab gia hạn phiên cùng lúc** (tách từ #14) | Cả hai tab bị đăng xuất, nét chưa lưu mất. **Đã tái hiện 3/3 lần** bằng API: 200 và 401, sau đó phiên bị hủy | P1 | Có, vì mạng chậm cũng có thể gây ra |
-| #15 | Nét chưa lưu, khi phiên hết 7 ngày hoặc tài khoản bị khóa | P2 | Không |
-| #23 | Không mất dữ liệu. Phiên bản sau có thể thiếu phần sửa của tab kia | P3 | Không, vì mỗi ca chỉ có một bác sĩ |
+| #14 | Lỗi mạng và lỗi máy chủ đã xử lý. Còn các trường hợp phiên kết thúc khi có nét chưa lưu | P1 | Phải xong phần phiên kết thúc ngoài ý muốn |
+| #15 | Mất nét chưa lưu khi phiên thật sự hết hạn | P2 | Nên có, không bắt buộc |
+| #23 | Không ghi đè phiên bản nào, nhưng phiên bản sau có thể thiếu phần sửa trước đó mà bác sĩ không được báo, rồi bị duyệt nhầm | P2 | Phải đánh giá và quyết định |
 
-Sửa lỗi hai tab ở server là việc nhỏ và bỏ được nguyên nhân dễ gặp nhất. Sau đó #15 chỉ còn các trường hợp hiếm, có thể để sau ngày bảo vệ.
+Cách xử lý phiên đăng nhập chưa chốt. Chi tiết và các phương án nằm ở tài liệu nội bộ, không ghi ở đây vì repository là public.
 
 ## 5. Đề xuất CI (chưa triển khai)
 
