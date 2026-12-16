@@ -1,6 +1,6 @@
 # Quản lý công việc trên GitHub
 
-Cập nhật: 16/12/2026. Viết cho nhóm và cho phiên làm việc sau. Mục 1–4 là quy trình; mục 5–6 là đề xuất chờ Long duyệt.
+Cập nhật: 16/12/2026. Viết cho nhóm và cho phiên làm việc sau. Mục 6 là đề xuất chờ Long duyệt.
 
 ## 1. Một việc đi như thế nào
 
@@ -21,7 +21,7 @@ Cập nhật: 16/12/2026. Viết cho nhóm và cho phiên làm việc sau. Mục
 
 | Milestone | Hạn | Xong khi | Issue |
 |---|---|---|---|
-| M1 - Workspace Completion | 17/12 | #12 được nghiệm thu, PR #24 đã merge | #12 |
+| M1 - Workspace Completion | 17/12 | **Xong 16/12**, tag `web-workspace-complete-2026-12-16` | #12 |
 | M2 - Product Stabilization | 23/12 | Test chạy được trên máy khác, có CI, chốt cách xử lý phiên đăng nhập, đã cài thử trên một máy khác, đã chọn và chuẩn bị nơi deploy. Sau đó là Feature Freeze: chỉ sửa lỗi | #14, #23, #25, #26, #27, #28, #30 |
 | M3 - Release Candidate | 25/12 | Dữ liệu demo sạch, bản deploy đã được xác minh, kiểm tra đủ trên máy bảo vệ, tài liệu, kịch bản | #29, #31, #32 |
 
@@ -58,53 +58,20 @@ GitHub Project chưa tạo: token trên máy không có quyền `project`.
 
 Cách xử lý phiên đăng nhập chưa chốt. Chi tiết và các phương án nằm ở tài liệu nội bộ, không ghi ở đây vì repository là public.
 
-## 5. Đề xuất CI (chưa triển khai)
+## 5. CI
 
-Một file `.github/workflows/ci.yml`, hai job chạy song song, trên `ubuntu-latest`:
+File `.github/workflows/ci.yml`, chạy với mỗi PR và mỗi lần push vào `web-demo`, `main`. Hai job song song trên `ubuntu-latest`:
 
-```yaml
-name: CI
-on:
-  pull_request:
-  push: { branches: [web-demo, main] }
-permissions: { contents: read }
-concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
-jobs:
-  frontend:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults: { run: { working-directory: webapp/frontend } }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: webapp/frontend/package-lock.json }
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run build   # gồm tsc
-      - run: for f in src/lib/*.check.ts; do node "$f" || exit 1; done
-  backend:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip, cache-dependency-path: "webapp/*/requirements.txt" }
-      - run: pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -r webapp/backend/requirements.txt -r webapp/worker/requirements.txt httpx monai==1.6.0 connected-components-3d
-      - run: python -m unittest tests.test_webapp_api tests.test_webapp_auth tests.test_webapp_clinical tests.test_webapp_portal tests.test_webapp_evaluation
-      - run: python check_mask_download.py
-        working-directory: webapp/backend
-      - run: python webapp/worker/check_case_status.py
-        env: { DATABASE_URL: "sqlite://", APP_ROOT: ".", PYTHONPATH: "webapp/backend:webapp/worker:." }
-```
+| Job | Kiểm tra | Thời gian lần đầu (16/12) |
+|---|---|---|
+| `frontend` | ESLint, TypeScript, build, các file `*.check.ts` | 20 giây |
+| `backend` | 20 test `tests/test_webapp_*.py`, `check_mask_download.py`, `check_case_status.py` | 49 giây |
 
-- **Chi phí:** 0 đồng với repository public và runner thường.
-- **Bảo mật:** chỉ có quyền đọc, không dùng secret, không dùng `pull_request_target`. Không có ảnh MRI, weights hay backup.
-- **Phải làm trước:** 9 test của bác sĩ và bệnh nhân đang **bị bỏ qua mà vẫn báo OK**, vì chúng tìm ảnh ở `ISLES-2022/` còn dữ liệu nằm ở `data/raw/ISLES-2022/`. Thay bằng ảnh giả tạo ngay trong test.
-- **Chưa đưa vào:** test trình duyệt (cần cả hệ thống, model và tài khoản) và test huấn luyện trong `tests/` (cần bộ thư viện ML đầy đủ).
-- **Chỉ bật required checks** sau khoảng 5 PR chạy ổn định.
-
-**Đã thử phần backend trên bản checkout sạch, trong container Linux ở máy Long:** 20/20 test PASS, gồm 9 test trên khi thay ảnh ISLES bằng ảnh giả. Cài thư viện 229 giây, chạy test khoảng 1 phút. File workflow ở trên chưa chạy trên GitHub, nên thời gian thật ở đó chưa biết.
+- Miễn phí với repository public. Chỉ có quyền đọc, không dùng secret, không có ảnh MRI hay weights.
+- 9 test của bác sĩ và bệnh nhân (#26) trước đây bị bỏ qua; nay dùng ảnh giả và luôn chạy.
+- **Chưa đưa vào:** test trình duyệt (cần cả hệ thống, model và tài khoản) và test huấn luyện trong `tests/` (cần dữ liệu ISLES).
+- **Chưa bật required checks.** Nên bật sau khoảng 5 PR chạy ổn định.
+- PR đỏ: bấm **Details** cạnh job đỏ, mở bước có dấu ✕ để xem lỗi.
 
 ## 6. Dữ liệu: đề xuất, chưa chạy
 
