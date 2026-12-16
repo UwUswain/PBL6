@@ -131,6 +131,6 @@ Current plan: [docs/web/04_product_scope_v2.md](docs/web/04_product_scope_v2.md)
 ## Documentation & Decisions
 
 - **[ISLES-2022 Knowledge Vault](notes/00_ISLES2022_Knowledge_Vault.md):** Medical domain context, ischemic cascade, multi-modal MRI signals, and challenge guidelines.
-- **[Model Benchmark Report](docs/Benchmark.md):** Early literature benchmark, which picked MedNeXt. The group's best model since then is **Dual-Encoder SegResNet v4** (5-fold Dice 0.7477, [results](experiments/results/dual_segresnet_v4_5fold_summary.md)); MedNeXt reached 0.512.
+- **[Model Benchmark Report](docs/Benchmark.md):** Early literature benchmark, which picked MedNeXt. The group's best model since then is **Dual-Encoder SegResNet v4** ([history](experiments/results/dual_segresnet_v4_5fold_summary.md); its 5-fold Dice of 0.7477 is not valid, see [#34](https://github.com/UwUswain/PBL6/issues/34)); MedNeXt reached 0.512.
 - **[Cloud GPU Pricing & Training Guide](docs/infra_budget.md):** GPU server rental analysis (RunPod / Vast.ai), budget estimation (~$10 USD), and remote training workflow.
 

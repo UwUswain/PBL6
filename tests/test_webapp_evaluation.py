@@ -50,7 +50,7 @@ class EvaluationTest(unittest.TestCase):
         import evaluate
 
         from app.db import SessionLocal
-        from app.models import ModelEntry
+        from app.models import EvaluationSet, ModelEntry
 
         root = Path(tempfile.mkdtemp(prefix="pbl6_eval_"))
         affine = np.diag([10, 10, 10, 1.0])  # 1 voxel = 1 mL
@@ -67,7 +67,9 @@ class EvaluationTest(unittest.TestCase):
         (root / "d_no_mask").mkdir()
         config = {"evaluation_sets": {"ext": {"label": "Ext", "root": str(root)}},
                   "models": {"ev1": {"modalities": ["dwi", "adc"], "checkpoints": ["x_fold1_/b.pth"], "arch": "segresnet"},
-                             "ev2": {"modalities": ["dwi", "flair"], "checkpoints": ["x_fold1_/b.pth"], "arch": "segresnet"}}}
+                             "ev2": {"modalities": ["dwi", "flair"], "checkpoints": ["x_fold1_/b.pth"], "arch": "segresnet"},
+                             "ev3": {"modalities": ["dwi"], "checkpoints": ["x_fold0_/b.pth"], "arch": "segresnet", "train_cases_known": False}}}
+        config["evaluation_sets"]["isles"] = {"label": "ISLES", "root": str(root), "fold": 0}
         evaluate.register_sets(config)
         with SessionLocal() as db:
             for name in config["models"]:
@@ -96,6 +98,17 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual([(b["total"], b["missed"]) for b in s["missed"]], [(0, 0), (2, 1), (0, 0)])
         self.assertEqual(s["worst"][0]["case_id"], "b_empty")
         self.assertEqual(run("ev2")["state"], "failed")  # needs FLAIR, the set has none
+        shown = {m["name"]: m["evaluation"] for m in self.c.get("/api/v1/admin/monitor", headers=self.admin).json()["models"]}
+        self.assertEqual(shown["ev1"], {"set": "Ext", "n": 2, "dice_mean": s["dice_mean"]})
+        self.assertIsNone(shown["ev2"])  # shown as "not evaluated"
+
+        with SessionLocal() as db:
+            db.get(EvaluationSet, "isles").case_count = 50
+            db.commit()
+        self.assertEqual(self.c.post(url, headers=self.admin, json={"set_name": "isles", "model_names": ["ev3"]}).status_code, 201)
+        self.assertTrue(evaluate.step(config))
+        self.assertEqual(run("ev3")["state"], "failed")  # its folder says fold 0, but nobody recorded its training cases
+        self.assertIn("not recorded", run("ev3")["error"])
         self.assertEqual(self.c.post(url, headers=self.admin, json=body).status_code, 201)
         self.assertEqual(self.c.post(f"{url}/cancel", headers=self.admin).json(), {"cancelled": 2})
         self.assertFalse(evaluate.step(config))

@@ -46,7 +46,7 @@ def register_models(config: dict) -> None:
             db.merge(ModelEntry(name=name, label=cfg.get("label", name), modalities=cfg["modalities"],
                                 required=required_inputs(cfg), available=available,
                                 is_default=name == config.get("default_model"),
-                                info={"metrics": cfg.get("metrics"), "note": cfg.get("note")}))
+                                info={k: cfg.get(k) for k in ("metrics", "note", "provenance")}))
             known.add(name)
             log.info("model %s available=%s", name, available)
         for entry in db.scalars(select(ModelEntry).where(ModelEntry.name.not_in(known))):

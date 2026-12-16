@@ -15,7 +15,7 @@
 | Hạng mục | Trạng thái | Số liệu |
 |---|---|---|
 | SegResNet baseline 5-fold | Xong | Dice TB 0,5503 ([kết quả](../experiments/results/segresnet_5fold_summary.md)) |
-| **DualEncoderSegResNet v4** 5-fold (model chính) | Xong | OOF 250 ca: **Dice 0,7477 ± 0,1734** (median 0,7974), HD95 16,0 mm, F1 ổ 0,649 ([kết quả](../experiments/results/dual_segresnet_v4_5fold_summary.md)) |
+| **DualEncoderSegResNet v4** 5-fold (model chính) | Xong | **Không dùng số này, xem [#34](https://github.com/UwUswain/PBL6/issues/34).** OOF 250 ca: **Dice 0,7477 ± 0,1734** (median 0,7974), HD95 16,0 mm, F1 ổ 0,649 ([kết quả](../experiments/results/dual_segresnet_v4_5fold_summary.md)) |
 | Ensemble v4 trên 106 ca chưa thấy | Xong | Dice 0,7537 (median 0,8078) |
 | Tái lập NVAUTO (paper 22) | Đang dở / để tham khảo | [paper22_reproduction.md](paper22_reproduction.md), script `kaggle/nvauto_repro/` |
 

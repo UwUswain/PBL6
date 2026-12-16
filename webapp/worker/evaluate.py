@@ -128,6 +128,8 @@ def step(config: dict) -> bool:
         if not set_cfg or not model_cfg:
             raise ValueError("The model or the test set is no longer configured on the worker")
         fold = set_cfg.get("fold")
+        if fold is not None and not model_cfg.get("train_cases_known", True):
+            raise ValueError("It is not recorded which of these cases the model was trained on, so a score would not be valid")
         usable = unseen_checkpoints(model_cfg, fold)
         used, of = len(usable), len(checkpoint_paths(model_cfg))
         if not usable:
