@@ -1,8 +1,12 @@
 # Kế hoạch: cọ vẽ (#13) và panel Floating (#12)
 
-Cập nhật: 15/12/2026. Chưa viết code chính thức. Mỗi việc một nhánh và một Draft PR riêng, tách từ `web-demo` sau khi PR #7 được duyệt và gộp.
+Cập nhật: 16/12/2026. Long đã duyệt thiết kế; chưa viết code chính thức. Mỗi việc một nhánh và một Draft PR riêng, đều gộp vào `web-demo`:
 
-Hai việc gần như độc lập: cọ vẽ nằm ở `Viewer.tsx`, Floating nằm ở `Panel.tsx`, `workspace.ts`, `CasePage.tsx`. Chỉ chung file chữ (`i18n.tsx`) và CSS. **Đề xuất làm cọ vẽ trước**: nhỏ hơn và dùng hằng ngày khi sửa mask.
+1. `feat/brush-size` tách từ `web-demo` sau khi PR #7 được gộp.
+2. `feat/floating-panels` tách từ `web-demo` sau khi cọ vẽ được nghiệm thu và gộp.
+3. Kiểm tra chung trên `web-demo`.
+
+Hai việc gần như độc lập: cọ vẽ nằm ở `Viewer.tsx`, Floating nằm ở `Panel.tsx`, `workspace.ts`, `CasePage.tsx`. Chỉ chung file chữ (`i18n.tsx`) và CSS. **Làm cọ vẽ trước**: nhỏ hơn và dùng hằng ngày khi sửa mask.
 
 ## 1. Cọ vẽ (#13)
 
@@ -22,17 +26,17 @@ Hai hàm này được thư viện đánh dấu nội bộ, nên phiên bản Ni
 ### Thiết kế
 
 - **Cỡ:** số lẻ 1–21, thanh trượt bước 2. Mặc định 3, đúng bằng cọ mặc định hiện nay. Cỡ 21 là 42 mm với voxel 2 mm, đủ phủ tổn thương lớn.
-- **Không thêm ô nhập số.** Thanh trượt có 11 nấc và phím `[` `]` đã tới được mọi cỡ; thêm ô nhập phải xử lý giá trị sai mà không có thêm cỡ nào.
+- **Không có ô nhập số** (Long đồng ý, 16/12). Thanh trượt có 11 nấc và phím `[` `]` đã tới được mọi cỡ; thêm ô nhập phải xử lý giá trị sai mà không có thêm cỡ nào.
 - **Hình:** hai nút Vuông / Tròn. Cọ tròn cỡ 3 là dấu cộng 5 voxel, để khác cọ vuông cỡ 3. Cỡ 1 thì hai hình như nhau.
 - **Số đo:** `3 × 3 voxel — 6 × 6 mm`, lấy khoảng cách voxel theo mặt cắt dưới con trỏ. Trên coronal/sagittal hai cạnh có thể khác nhau (ví dụ 6 × 15 mm). Cọ tròn ghi là đường kính danh nghĩa.
-- **Viền cọ:** một hình SVG nằm trên canvas, vẽ theo cạnh của đúng các voxel sẽ bị chạm, từ cùng danh sách voxel mà cọ dùng. Không ghi gì vào mask. Chỉ hiện trên khung đang sửa, không hiện trên ADC và ô 3D. Cọ và tẩy khác kiểu nét.
+- **Viền cọ:** một hình SVG nằm trên canvas, vẽ theo cạnh của đúng các voxel sẽ bị chạm, từ cùng danh sách voxel mà cọ dùng. Không ghi gì vào mask. Luôn hiện khi con trỏ ở trong khung đang sửa, không hiện trên ADC và ô 3D. Cọ và tẩy khác kiểu nét.
 - **Phím `[` `]`, E, Ctrl+Z:** hiện chỉ chạy khi focus ở vùng ảnh, nên sau khi bấm nút Tẩy hoặc kéo thanh cỡ cọ thì mất tác dụng, cùng kiểu lỗi với #9. Sửa trong PR này.
 - **Ghi nhớ:** cỡ và hình theo tài khoản trong trình duyệt, cùng cách với các lựa chọn hiện có.
 
 ### Nghiệm thu
 
-- Đếm từng voxel thêm và xóa cho mọi cỡ, cả hai hình, cả ba mặt cắt, ở mép ảnh.
-- Viền cọ trùng vùng thật sự bị tô sau zoom, kéo, đổi cỡ cửa sổ, đổi workspace, L⇄R.
+- Đếm từng voxel thêm và xóa cho mọi cỡ, cả hai hình, cả ba mặt cắt, ở mép ảnh; chấm một điểm và kéo liên tục.
+- Viền cọ trùng từng voxel thật sự bị tô hoặc tẩy sau zoom, kéo, đổi cỡ cửa sổ, đổi workspace, L⇄R.
 - Đổi cỡ hoặc hình không đổi mask. Hoàn tác, cảnh báo chưa lưu, phiên bản nguồn như cũ.
 - ADC hiện đúng nét vẽ và không có viền cọ.
 
