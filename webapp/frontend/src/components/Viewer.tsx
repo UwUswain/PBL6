@@ -47,6 +47,8 @@ interface Props {
   onEditStateChange?: (state: EditState) => void
   /** Label of the shown version (e.g. "v2"), written into the new version's note as its source. */
   maskLabel?: string
+  /** Newest version number of the case, to tell a version saved during an edit from older ones. */
+  lastVersion?: number
 }
 
 /** Raw voxel -> world mm with the file's affine; NiiVue reorients images, so raw voxels cannot go to frac directly. */
@@ -198,7 +200,7 @@ function agreement(a: NVImage, b: NVImage): Agreement | null {
   return { dice: sum ? (2 * both) / sum : 1, both: both * ml, onlyA: onlyA * ml, onlyB: onlyB * ml }
 }
 
-export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel }: Props) {
+export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel, lastVersion = 0 }: Props) {
   const { t, lang } = useI18n()
   const host = useRef<HTMLDivElement>(null)
   const fits = useRef(new WeakMap<Niivue, number[]>())  // the last brain-fit pan and zoom of each instance, for this case
@@ -251,7 +253,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [saving, setSaving] = useState(false)
   const [editError, setEditError] = useState('')
   // The edit session is tied to the version it started from, not to whatever the page shows later.
-  const [base, setBase] = useState<{ id: string; label: string } | null>(null)
+  const [base, setBase] = useState<{ id: string; label: string; last: number } | null>(null)
   const [dirty, setDirty] = useState(false)
   const baseBitmap = useRef<Uint8Array | null>(null)
   const unsure = useRef(false)  // the last save got no clear answer: it may be on the server already
@@ -616,7 +618,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   function startEditing() {
     if (!maskId) return
     setEditError('')
-    setBase({ id: maskId, label: maskLabel ?? '' })
+    setBase({ id: maskId, label: maskLabel ?? '', last: lastVersion })
     setBg('dwi')
     setEditing(true)
   }
@@ -650,14 +652,14 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     onReport?.(out.toDataURL('image/png'), radiological)
   }
 
-  /** The version an unanswered save may have left behind: same note, same voxels (one byte each, at the end of the file;
-   *  the worker rewrites the header). */
-  async function findSaved(bytes: Uint8Array, voxels: number, text: string) {
+  /** The version an unanswered save may have left behind: newer than this edit's start, same note,
+   *  same voxels (one byte each, at the end of the file; the worker rewrites the header). */
+  async function findSaved(bytes: Uint8Array, voxels: number, text: string, after: number) {
     const mine = bytes.subarray(-voxels)
     const signal = AbortSignal.timeout(SAVE_TIMEOUT)
     for (const m of (await api<CaseDetail>(`/cases/${caseId}`, { signal })).masks) {
-      if (m.source !== 'doctor' || (m.note ?? '') !== text) continue
-      const there = new Uint8Array(await (await fetchAuthed(`/masks/${m.id}/file`)).arrayBuffer()).subarray(-voxels)
+      if (m.version_no <= after || m.source !== 'doctor' || (m.note ?? '') !== text) continue
+      const there = new Uint8Array(await (await fetchAuthed(`/masks/${m.id}/file`, signal)).arrayBuffer()).subarray(-voxels)
       if (there.length === voxels && there.every((x, i) => x === mine[i])) return m
     }
     return null
@@ -677,7 +679,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       const from = base.label ? t('editFrom', { v: base.label }) : ''
       const text = [note.trim(), from].filter(Boolean).join(' · ')
       if (text) body.append('note', text.slice(0, 1000))
-      const saved = (unsure.current && await findSaved(bytes, nv.drawBitmap!.length, text.slice(0, 1000)))
+      const saved = (unsure.current && await findSaved(bytes, nv.drawBitmap!.length, text.slice(0, 1000), base.last))
         || await api<MaskVersion>(`/cases/${caseId}/masks`, { method: 'POST', body, signal: AbortSignal.timeout(SAVE_TIMEOUT) })
       stopEditing()
       onEditSaved?.(saved)

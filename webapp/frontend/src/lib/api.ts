@@ -184,8 +184,8 @@ export interface ModelInfo {
 }
 
 /** GET with the bearer token, retrying once after a refresh (files cannot go through api(), which parses JSON). */
-export async function fetchAuthed(path: string): Promise<Response> {
-  const go = () => fetch(`/api/v1${path}`, { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} })
+export async function fetchAuthed(path: string, signal?: AbortSignal): Promise<Response> {
+  const go = () => request(`/api/v1${path}`, { signal, headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} })
   let res = await go()
   if (res.status === 401 && (await refreshSession())) res = await go()
   if (!res.ok) throw new ApiError(res.status, res.statusText)

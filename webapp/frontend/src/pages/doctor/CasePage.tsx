@@ -177,7 +177,7 @@ export default function CasePage() {
             modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} lesionCount={shown?.stats.pending ? undefined : shown?.stats.lesion_count} compareId={compared}
             editable={!c.approval && !activeJob && c.masks.length > 0}
             onEditSaved={(saved) => { show(saved); setCompareMask(null); load() }}
-            onEditStateChange={onEditState} maskLabel={shown ? `v${shown.version_no}` : undefined}
+            onEditStateChange={onEditState} maskLabel={shown ? `v${shown.version_no}` : undefined} lastVersion={c.masks[0]?.version_no}
             onReport={shown && !shown.stats.pending ? (image, radiological) => act('report', async () => setReport({ image, radiological, patient: await api<Patient>(`/patients/${c.patient_id}`) })) : undefined} />
         </Suspense>
       ) : <p className="study-empty muted">{t('uploadFirst')}</p>}
