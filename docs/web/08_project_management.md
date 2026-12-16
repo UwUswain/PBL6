@@ -19,15 +19,17 @@ Cập nhật: 16/12/2026. Viết cho nhóm và cho phiên làm việc sau. Mục
 
 ## 2. Milestones
 
-| Milestone | Hạn | Xong khi |
-|---|---|---|
-| M1 - Workspace Completion | 17/12 | #12 được nghiệm thu, PR #24 đã merge |
-| M2 - Product Stabilization | 23/12 | Test chạy được trên máy khác, có CI, chốt cách xử lý phiên đăng nhập, đã cài thử trên một máy khác, đã chọn và chuẩn bị nơi deploy. Sau đó là Feature Freeze: chỉ sửa lỗi |
-| M3 - Release Candidate | 25/12 | Dữ liệu demo sạch, bản deploy đã được xác minh, kiểm tra đủ trên máy bảo vệ, tài liệu, kịch bản |
+| Milestone | Hạn | Xong khi | Issue |
+|---|---|---|---|
+| M1 - Workspace Completion | 17/12 | #12 được nghiệm thu, PR #24 đã merge | #12 |
+| M2 - Product Stabilization | 23/12 | Test chạy được trên máy khác, có CI, chốt cách xử lý phiên đăng nhập, đã cài thử trên một máy khác, đã chọn và chuẩn bị nơi deploy. Sau đó là Feature Freeze: chỉ sửa lỗi | #14, #23, #25, #26, #27, #28, #30 |
+| M3 - Release Candidate | 25/12 | Dữ liệu demo sạch, bản deploy đã được xác minh, kiểm tra đủ trên máy bảo vệ, tài liệu, kịch bản | #29, #31, #32 |
 
 Deployment là yêu cầu của đồ án, không chỉ là cài trên máy bảo vệ. Hai việc có Issue riêng; bản trên máy bảo vệ còn là phương án dự phòng khi mất mạng. Có gộp `web-demo` vào `main` hay không là quyết định chưa chốt.
 
 Từ 26 đến 31/12 là dự phòng và tập dượt, không xếp việc mới. Issue không có milestone là việc sau ngày bảo vệ.
+
+GitHub Project chưa tạo: token trên máy không có quyền `project`.
 
 ## 3. Labels
 
@@ -43,13 +45,14 @@ Từ 26 đến 31/12 là dự phòng và tập dượt, không xếp việc mớ
 
 - Loại: `bug`, `enhancement`, `documentation` (có sẵn), `testing`.
 - Phần: `viewer`, `safety` (có sẵn), `security`, `data`, `deployment`.
-- Không tạo `workspace`, `frontend`, `backend`, `ai`, `technical-debt`: với khoảng 12 Issue mở, chúng không giúp lọc thêm gì.
+- Không tạo `workspace`, `frontend`, `backend`, `ai`, `technical-debt`: với khoảng 15 Issue mở, chúng không giúp lọc thêm gì.
 
 ## 4. Đánh giá #14, #15, #23
 
 | Issue | Còn rủi ro gì | Priority | Trước khi public |
 |---|---|---|---|
 | #14 | Lỗi mạng và lỗi máy chủ đã xử lý. Còn các trường hợp phiên kết thúc khi có nét chưa lưu | P1 | Phải xong phần phiên kết thúc ngoài ý muốn |
+| #25 (con của #14) | Bác sĩ bị đăng xuất ngoài ý muốn | P1 | Phải xong |
 | #15 | Mất nét chưa lưu khi phiên thật sự hết hạn | P2 | Nên có, không bắt buộc |
 | #23 | Không ghi đè phiên bản nào, nhưng phiên bản sau có thể thiếu phần sửa trước đó mà bác sĩ không được báo, rồi bị duyệt nhầm | P2 | Phải đánh giá và quyết định |
 
