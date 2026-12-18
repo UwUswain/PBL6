@@ -1,6 +1,7 @@
 """Suy luận một ca cho web demo: file NIfTI -> mask trong không gian DWI gốc + chỉ số."""
 
 import hashlib
+import io
 from pathlib import Path
 import subprocess
 import sys
@@ -74,10 +75,15 @@ def _load_models(model_cfg: dict) -> List[torch.nn.Module]:
             if not path.is_file():
                 raise FileNotFoundError(f"Checkpoint not found: {path}")
             # A model ID stands for one set of weights: masks already stored under it must keep their meaning.
-            if model_cfg.get("sha256") and hashlib.sha256(path.read_bytes()).hexdigest() != model_cfg["sha256"]:
-                raise RuntimeError(f"{path.name} in {path.parent.name} is not the file this model was registered with")
+            # The checked bytes themselves are loaded, so a file replaced between the check and the load cannot slip in.
+            source = str(path)
+            if model_cfg.get("sha256"):
+                data = path.read_bytes()
+                if hashlib.sha256(data).hexdigest() != model_cfg["sha256"]:
+                    raise RuntimeError(f"{path.name} in {path.parent.name} is not the file this model was registered with")
+                source = io.BytesIO(data)
             if model_cfg["arch"] == "torchscript":  # model ngoài đóng gói sẵn kiến trúc (vd. NVAUTO)
-                nets.append(torch.jit.load(str(path), map_location=DEVICE).eval())
+                nets.append(torch.jit.load(source, map_location=DEVICE).eval())
                 continue
             net = get_model(
                 model_name=model_cfg["arch"],
@@ -86,7 +92,7 @@ def _load_models(model_cfg: dict) -> List[torch.nn.Module]:
                 **(model_cfg.get("kwargs") or {}),
             )
             # weights_only=False: checkpoint của nhóm tự train, chứa cả optimizer state
-            state = torch.load(path, map_location="cpu", weights_only=False)
+            state = torch.load(source, map_location="cpu", weights_only=False)
             net.load_state_dict(state.get("model_state_dict", state))
             nets.append(net.to(DEVICE).eval())
         _MODEL_CACHE[key] = nets

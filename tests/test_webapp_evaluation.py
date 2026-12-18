@@ -175,6 +175,20 @@ class EvaluationTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "registered"):
                 inference._load_models(cfg)
 
+    def test_file_replaced_between_the_check_and_the_load(self):
+        from web import inference
+
+        path, cfg = self._tiny_weights()
+        read = Path.read_bytes
+
+        def read_then_replace(p):
+            data = read(p)
+            p.write_bytes(b"other weights")  # lands after the hash, before the load
+            return data
+
+        with mock.patch.dict(inference._MODEL_CACHE, clear=True), mock.patch.object(Path, "read_bytes", read_then_replace):
+            self.assertEqual(len(inference._load_models(cfg)), 1)  # the checked bytes were loaded, not the new file
+
 
 if __name__ == "__main__":
     unittest.main()
