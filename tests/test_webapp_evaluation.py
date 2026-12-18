@@ -132,8 +132,48 @@ class EvaluationTest(unittest.TestCase):
 
         path = Path(tempfile.mkdtemp(prefix="pbl6_weights_")) / "weights.pth"
         path.write_bytes(b"other weights")
-        with self.assertRaisesRegex(RuntimeError, "registered"):
+        with mock.patch.dict(inference._MODEL_CACHE, clear=True), self.assertRaisesRegex(RuntimeError, "registered"):
             inference._load_models({"arch": "dual_segresnet", "modalities": ["dwi", "adc"], "checkpoints": [str(path)], "sha256": "0" * 64})
+
+    def _tiny_weights(self):
+        """A real, small dual_segresnet checkpoint and the config entry registered for it."""
+        import hashlib
+
+        import torch
+        from src.models.builder import get_model
+
+        kwargs = {"init_filters": 8, "fusion_mode": "bidirectional", "deep_supervision": True}
+        path = Path(tempfile.mkdtemp(prefix="pbl6_weights_")) / "weights.pth"
+        torch.save(get_model(model_name="dual_segresnet", in_channels=2, out_channels=1, **kwargs).state_dict(), path)
+        cfg = {"arch": "dual_segresnet", "modalities": ["dwi", "adc"], "checkpoints": [str(path)], "kwargs": kwargs,
+               "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        return path, cfg
+
+    def test_wrong_weights_are_refused_after_another_model_loaded_the_file(self):
+        # Acceptance 2.6 (18/12): a second model ID on the same file got the first one's cached nets without a check.
+        from web import inference
+
+        _, right = self._tiny_weights()
+        wrong = {**right, "sha256": "f" * 64}
+        with mock.patch.dict(inference._MODEL_CACHE, clear=True):
+            nets = inference._load_models(right)
+            with self.assertRaisesRegex(RuntimeError, "registered"):
+                inference._load_models(wrong)
+            self.assertIs(inference._load_models(right), nets)  # the registered model still runs
+
+    def test_weights_replaced_on_disk_after_loading(self):
+        # What the check covers: the nets kept under an ID are the bytes that passed it. A file replaced later
+        # is not read again until the worker restarts, and is refused then.
+        from web import inference
+
+        path, cfg = self._tiny_weights()
+        with mock.patch.dict(inference._MODEL_CACHE, clear=True):
+            nets = inference._load_models(cfg)
+            path.write_bytes(b"other weights")
+            self.assertIs(inference._load_models(cfg), nets)
+            inference._MODEL_CACHE.clear()  # a worker restart
+            with self.assertRaisesRegex(RuntimeError, "registered"):
+                inference._load_models(cfg)
 
 
 if __name__ == "__main__":
