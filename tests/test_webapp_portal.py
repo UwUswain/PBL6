@@ -98,7 +98,9 @@ class PatientPortalTest(unittest.TestCase):
         self.assertEqual((r["patient_note"], r["show_functions"], r["edited_by_doctor"]), ("Uống thuốc đều", False, False))
         self.assertEqual(set(r["stats"]), {"volume_ml", "lesion_count", "hemisphere", "regions", "atlas_fit"})  # no internals
         self.assertEqual(self.c.get(f"/api/v1/me/results/{case['id']}/mask", headers=me).status_code, 200)
-        self.assertEqual(self.c.get(f"/api/v1/me/results/{case['id']}/dwi", headers=me).status_code, 200)
+        dwi = self.c.get(f"/api/v1/me/results/{case['id']}/dwi", headers=me)
+        self.assertEqual(dwi.status_code, 200)
+        self.assertEqual(dwi.headers["cache-control"], "no-store")  # no copy of the scan left on the phone
 
         # Another patient sees nothing of it.
         pt_b, _, _ = self.study_with_ai_mask("PORTAL-B")

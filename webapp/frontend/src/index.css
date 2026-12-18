@@ -339,6 +339,19 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .login-art { padding: 28px 16px; }
   .result-card { grid-template-columns: 1fr; }
   .result-card .go { grid-area: auto; }
+  /* Patients get a tab bar at the bottom, where the thumb is; doctors and admins keep the top tabs. */
+  .nav-patient .side-nav { position: fixed; inset: auto 0 0; top: auto; z-index: 30; border-top: 1px solid var(--color-border); border-bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
+  .nav-patient .side-nav a { flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-height: 58px; padding: 4px; font-size: 13px; border-bottom: 0; border-top: 3px solid transparent; }
+  .nav-patient .side-nav a[aria-current] { border-top-color: var(--color-primary); background: transparent; color: var(--color-primary); }
+  .nav-patient .side-nav svg { display: block; width: 22px; height: 22px; }
+  .nav-patient .page { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  body:has(.nav-patient) .toast-region { bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+/* Touch screens: every control at least 44 px tall (WCAG 2.5.5), whatever the screen width. */
+@media (pointer: coarse) {
+  .btn-small, .btn-ghost, .btn-primary, .lang button, input:not([type=checkbox], [type=radio]), select { min-height: 44px; }
+  .lang button, .theme-btn { min-width: 44px; }
+  .back-link a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 /* Shared feedback (components/Feedback.tsx) */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

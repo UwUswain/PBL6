@@ -71,7 +71,7 @@ export default function AppShell() {
           <button type="button" className="btn-ghost" onClick={logout}>{t('signOut')}</button>
         </div>
       </header>
-      <div className="shell">
+      <div className={`shell nav-${user.role}`}>
         <nav className="side-nav" aria-label="Main">
           {NAV[user.role].map((n) => (
             <Link key={n.to} to={n.to} title={t(n.label)} aria-current={n === current ? 'page' : undefined}>

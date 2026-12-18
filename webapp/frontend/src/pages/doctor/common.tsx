@@ -24,6 +24,8 @@ export function useFormat() {
   return {
     date: (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(locale) : '–'),
     time: (iso: string) => new Date(iso).toLocaleString(locale),
+    /** Without seconds, for patients. */
+    when: (iso: string) => new Date(iso).toLocaleString(locale, { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
     num: (x: number, digits = 2) => x.toLocaleString(locale, { maximumFractionDigits: digits }),
     region: (r: Region) => r.region
       ? `${t(`region_${r.region}` as Key)}${r.side ? ' ' + t(`side_${r.side}` as Key) : ''}`

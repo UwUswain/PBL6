@@ -6,7 +6,7 @@ import logging
 import shutil
 import uuid
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 from sqlalchemy import func, select, text
 
 from app import config
@@ -40,6 +40,18 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="PBL6 Stroke Platform API", version="0.3.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def no_store(request: Request, call_next):
+    """API answers hold patient data (JSON and NIfTI files): keep them out of the browser's disk cache, which
+    outlives sign-out on a shared or lost phone. FileResponse adds Last-Modified, which alone allows caching."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(clinical.router)

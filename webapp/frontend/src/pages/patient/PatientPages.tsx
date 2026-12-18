@@ -79,7 +79,7 @@ export function PatientHome() {
           {results.map((r) => (
             <Link key={r.case_id} className="result-card" to={`/patient/results/${r.case_id}`}>
               <strong>{t('studyOn', { date: f.date(r.study_date ?? r.approved_at) })}</strong>
-              <span className="muted small">{t('reviewedBy', { name: r.doctor_name, time: f.time(r.approved_at) })}</span>
+              <span className="muted small">{t('reviewedBy', { name: r.doctor_name, time: f.when(r.approved_at) })}</span>
               <span className="go">{t('openResult')} →</span>
             </Link>
           ))}
@@ -105,14 +105,14 @@ export function PatientResult() {
 
   return (
     <section className="patient-result">
-      <p><Link to="/patient">← {t('patientHome')}</Link></p>
+      <p className="back-link"><Link to="/patient">← {t('patientHome')}</Link></p>
       <div className="patient-grid">
         <Suspense fallback={<p className="muted">{t('loading')}</p>}>
           <PatientBrain caseId={r.case_id} side={r.stats.hemisphere} />
         </Suspense>
         <article className="card patient-text">
           <h1>{P.heading}</h1>
-          <p className="approved">{fill(P.approved, { time: f.time(r.approved_at) })}</p>
+          <p className="approved">{fill(P.approved, { time: f.when(r.approved_at) })}</p>
           <h2>{P.what_title}</h2>
           <p>{P.what}</p>
           <h2>{P.summary_title}</h2>
