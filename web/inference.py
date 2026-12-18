@@ -63,7 +63,8 @@ def checkpoint_paths(model_cfg: dict) -> List[Path]:
 
 
 def _load_models(model_cfg: dict) -> List[torch.nn.Module]:
-    key = (model_cfg["arch"], tuple(model_cfg["checkpoints"]))
+    # The hash is in the key: another model ID on the same file must not get these nets unchecked.
+    key = (model_cfg["arch"], tuple(model_cfg["checkpoints"]), model_cfg.get("sha256"))
     if key not in _MODEL_CACHE:
         paths = checkpoint_paths(model_cfg)
         if not paths:

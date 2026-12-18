@@ -64,6 +64,7 @@
 | 10/12 | Bố cục và chữ theo hướng IBM: font **IBM Plex Sans** (OFL 1.1, để sẵn trong `webapp/frontend/src/fonts`), menu bên trái, góc vuông; trang ca chụp 3 cột (ảnh và chạy AI, viewer, kết quả và duyệt) | Tham khảo `awesome-design-md`; font có đủ dấu tiếng Việt, không cần mạng |
 | 10/12 | Tên trên giao diện: **"Stroke MRI"** ở cả hai ngôn ngữ (web mới và web cũ), bỏ "PBL6 …" | Ngắn, dễ nhớ |
 | 16/12 | Thêm cặp đối chứng **V3 Pos/Neg** (ứng viên cho bản release) và **V4-Fixed** với ID riêng; giữ nguyên ID `dual_segresnet_v4`; chưa đổi model mặc định | Cặp này có lưu danh sách ca train. Đổi weights dưới ID cũ sẽ làm 274 mask đã lưu mang sai nguồn gốc |
+| 18/12 | Model đã nạp được giữ theo **file và SHA-256**, không chỉ theo file. Bảo đảm: model chạy dưới một ID luôn là đúng file đã qua kiểm tra. File bị thay sau khi nạp thì worker không đọc lại cho tới khi khởi động lại, lúc đó bị từ chối | Nghiệm thu 2.6: model thử có hash sai nhưng dùng chung file với V3 đã chạy được, vì lấy lại model V3 đã nạp mà không kiểm |
 | 16/12 | Hai model mới **không lọc ổ nhỏ** | Bộ lọc ghi 0,008 mL nhưng thực tế bỏ ổ dưới 3 voxel, tức 0,024 mL ở đa số ca ISLES. Đổi lại sẽ có nhiều ổ báo nhầm hơn |
 
 ## 2. Việc đang dở
