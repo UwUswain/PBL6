@@ -17,6 +17,20 @@ Cập nhật: 18/12/2026, sau khi bạn trả lời các câu hỏi lần 1. Kh�
 - (18/12, lần 2) Đọc code hwolp trước, đối chiếu từng nghiệp vụ giống nhau theo 7 tiêu chí (tài liệu 08, mục 1), rồi mới code.
 - (18/12, lần 2) Hook kiểm tra trước commit **đã cài** ở `.git/hooks/pre-commit` (không lên GitHub) và đã thử: chặn `node_modules`, `dist`, `.env`, checkpoint, dataset, file trên 5 MB, commit trên 100 file.
 
+## 0b. Tiến độ (cập nhật 19/12)
+
+| Việc | Trạng thái | Ở đâu |
+|---|---|---|
+| 1. Nghiệp vụ cơ bản | **Xong 6/6 đợt**, test trên máy. Còn nhỏ: trạng thái trống có nút hướng dẫn (E3); bấm đúp tạo bệnh nhân báo trùng mã; thẻ đếm trang Ca chụp chưa tự cập nhật | Nhánh `feat/core-workflows` (`609fdd9`), chi tiết ở tài liệu 08 |
+| 2. Trải nghiệm bệnh nhân | **Phần 1 xong, đã thử trên Android thật (19/12)**: menu đáy, nút ≥ 44 px, PWA (manifest, icon; không service worker), API `no-store`. Còn: quyết định thêm lát cắt 2D hay giữ 3D; cài toàn màn hình cần HTTPS (việc 3) | Nhánh `feat/patient-experience` (`81a82d5`), tách từ nhánh việc 1 trên máy |
+| 3. Server demo | Chưa làm. Long đã có `deploy/` và `nginx.conf` trên `web-workspace`, nên dùng lại | |
+| 4. Dataset ngoài, model top 3 | Chưa làm | |
+| **Tiếp theo (bạn giao 19/12)** | Đọc lại toàn bộ web, hiểu từng nghiệp vụ, **viết ca kiểm thử theo từng giai đoạn**, rồi **kiểm thử lại theo các ca đó** | Chưa bắt đầu |
+
+- Tất cả commit chỉ ở máy này, **chưa push**. Gộp thử với `web-workspace` của Long đã qua (ghi ở `03_web_decisions_log.md`, 19/12).
+- Báo Long: viewer trên `web-workspace` báo lỗi `Cannot read properties of null (reading 'style')` khi mở ca (có cả khi chưa gộp).
+- Chạy lại môi trường thử: `tmp/local_dev/start.ps1` (bật cả worker). Thử điện thoại: thêm `--host 0.0.0.0` cho Vite, mở `http://192.168.1.147:5173`.
+
 ## 1. Tổng quan
 
 | # | Việc | Ưu tiên | Nhánh (đề xuất) | Tách từ | Đầu ra |
