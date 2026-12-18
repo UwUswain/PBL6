@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { ErrorState, Loading, useFeedback } from '../../components/Feedback'
 import PatientForm, { PatientInfo } from '../../components/PatientForm'
-import { api, newRequestKey, type CaseDetail, type CaseSummary, type Patient } from '../../lib/api'
+import VolumeDrop, { volumeProblem, type PendingVolume } from '../../components/VolumeDrop'
+import { api, newRequestKey, uploadFile, type CaseDetail, type CaseSummary, type Patient } from '../../lib/api'
 import { useErrorText } from '../../lib/errors'
 import { useI18n } from '../../lib/i18n'
 import { StatusTag, useBlockerHint, useFormat } from './common'
@@ -22,6 +23,8 @@ export default function PatientPage() {
   const [form, setForm] = useState({ study_date: '', notes: '' })
   const createKey = useRef('')  // kept until the case exists, so a resend cannot make a second one
   const [creating, setCreating] = useState(false)
+  const [files, setFiles] = useState<PendingVolume[]>([])
+  const [resuming, setResuming] = useState(false)  // the case exists, some files still to upload
   const [showDeleted, setShowDeleted] = useState(false)
   const [editRow, setEditRow] = useState<{ id: string; study_date: string; notes: string } | null>(null)
   const [error, setError] = useState('')
@@ -98,15 +101,35 @@ export default function PatientPage() {
   async function create(e: FormEvent) {
     e.preventDefault()
     if (creating) return
+    const problem = volumeProblem(files)
+    if (problem) { setError(t(problem)); return }
     createKey.current ||= newRequestKey()
     setCreating(true)
     setError('')
     try {
+      // Same key on a retry: the server answers with the case made the first time, so only the missing files go up.
       const c = await api<CaseDetail>(`/patients/${id}/cases`, {
         method: 'POST',
         headers: { 'Idempotency-Key': createKey.current },
         body: JSON.stringify({ study_date: form.study_date || null, notes: form.notes || null }),
       })
+      let list = files
+      const set = (key: number, change: Partial<PendingVolume>) => { list = list.map((x) => (x.key === key ? { ...x, ...change } : x)); setFiles(list) }
+      for (const x of files.filter((v) => !v.done)) {
+        set(x.key, { progress: 0, error: '' })
+        try {
+          await uploadFile(`/cases/${c.id}/volumes/${x.seq}`, x.file, (p) => set(x.key, { progress: p }))
+          set(x.key, { done: true })
+        } catch (err) {
+          set(x.key, { error: errText(err) })
+        }
+      }
+      if (list.some((x) => !x.done)) {
+        setResuming(true)
+        setError(t('dropSomeFailed'))
+        loadCases()
+        return
+      }
       createKey.current = ''
       navigate(`/doctor/cases/${c.id}`)
     } catch (err) {
@@ -141,9 +164,15 @@ export default function PatientPage() {
       <div>
       <form className="card inline-form" onSubmit={create}>
         <h2>{t('newCase')}</h2>
-        <label>{t('studyDate')}<input type="date" max={today} value={form.study_date} onChange={(e) => setForm({ ...form, study_date: e.target.value })} /></label>
-        <label className="span-2">{t('notes')}<input value={form.notes} maxLength={2000} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
-        <button className="btn-primary" disabled={creating}>{t('newCase')}</button>
+        {/* Locked once the case exists: a resend returns that case, so a changed date here would be silently ignored. */}
+        <label>{t('studyDate')}<input type="date" max={today} value={form.study_date} disabled={resuming} onChange={(e) => setForm({ ...form, study_date: e.target.value })} /></label>
+        <label className="span-2">{t('notes')}<input value={form.notes} maxLength={2000} disabled={resuming} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
+        <div className="span-all"><VolumeDrop items={files} onChange={setFiles} disabled={creating} /></div>
+        <button className="btn-primary" disabled={creating}>
+          {creating && files.length ? t('uploading')
+            : files.some((x) => !x.done) ? t(resuming ? 'dropResume' : 'dropCreateUpload', { n: files.filter((x) => !x.done).length })
+            : resuming ? t('open') : t('newCase')}
+        </button>
       </form>
       <div className="list-toolbar">
         <button type="button" className="btn-small" onClick={() => { setShowDeleted(!showDeleted); setEditRow(null); loadCases(!showDeleted) }}>

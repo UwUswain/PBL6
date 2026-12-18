@@ -32,9 +32,35 @@ export class ApiError extends Error {
 let accessToken: string | null = null
 let refreshing: Promise<User | null> | null = null
 let onSessionEnd: () => void = () => {}
+let onReauth: () => Promise<boolean> = async () => false
+let reauthing: Promise<boolean> | null = null
+let sessionUserId: string | null = null
 
 export function setSessionEndHandler(fn: () => void) {
   onSessionEnd = fn
+}
+
+/** Asked when the session is gone mid-work: resolve true once the same user has signed in again. */
+export function setReauthHandler(fn: () => Promise<boolean>) {
+  onReauth = fn
+}
+
+/** The user this tab shows; a refresh that returns someone else must not be used for this page's requests. */
+export function setSessionUser(id: string | null) {
+  sessionUserId = id
+}
+
+export function clearAccessToken() {
+  accessToken = null
+}
+
+/** After a 401: a silent refresh first, then (one dialog for all waiting requests) a password prompt. */
+async function recover(): Promise<boolean> {
+  const u = await refreshSession()
+  if (u && sessionUserId && u.id !== sessionUserId) { accessToken = null; return false }
+  if (u) return true
+  reauthing ??= onReauth().finally(() => { reauthing = null })
+  return reauthing
 }
 
 async function parse<T>(res: Response): Promise<T> {
@@ -69,7 +95,7 @@ async function send(path: string, init: RequestInit, retried = false): Promise<R
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   const res = await fetch(`/api/v1${path}`, { ...init, headers })
   if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
-    if (await refreshSession()) return send(path, init, true)
+    if (await recover()) return send(path, init, true)
     accessToken = null
     onSessionEnd()
   }
@@ -205,11 +231,34 @@ export interface ModelInfo {
   info: { metrics?: { source?: string; values?: Record<string, number> } | null; note?: Record<string, string> | null } | null
 }
 
+/** PUT one file as multipart with upload progress (fetch cannot report it); retries once after the session is recovered. */
+export async function uploadFile<T>(path: string, file: File, onProgress: (fraction: number) => void): Promise<T> {
+  const once = () => new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', `/api/v1${path}`)
+    if (accessToken) xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`)
+    xhr.responseType = 'json'
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total) }
+    xhr.onload = () => resolve({ status: xhr.status, body: xhr.response })
+    xhr.onerror = () => reject(new TypeError('network'))
+    const body = new FormData()
+    body.append('file', file, file.name)
+    xhr.send(body)
+  })
+  let res = await once()
+  if (res.status === 401) {
+    if (await recover()) { onProgress(0); res = await once() } else { accessToken = null; onSessionEnd() }
+  }
+  if (res.status >= 200 && res.status < 300) return res.body as T
+  const detail = (res.body as { detail?: unknown } | null)?.detail
+  throw new ApiError(res.status, typeof detail === 'string' ? detail : `HTTP ${res.status}`)
+}
+
 /** GET with the bearer token, retrying once after a refresh (files cannot go through api(), which parses JSON). */
 export async function fetchAuthed(path: string): Promise<Response> {
   const go = () => fetch(`/api/v1${path}`, { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} })
   let res = await go()
-  if (res.status === 401 && (await refreshSession())) res = await go()
+  if (res.status === 401 && (await recover())) res = await go()
   if (!res.ok) throw new ApiError(res.status, res.statusText)
   return res
 }

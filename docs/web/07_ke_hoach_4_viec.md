@@ -188,7 +188,7 @@ Việc này chỉ thêm model vào khu đánh giá của admin, **không đổi 
 
 - Mỗi việc một nhánh, tách từ `web-demo` mới nhất. Gộp vào `web-demo` qua PR; khi nhóm thống nhất mới gộp `web-demo` vào `main`.
 - Nhánh việc 2 tách sau khi nhánh việc 1 đã gộp (việc 2 dùng kết quả việc 1).
-- Long đang có PR #7 (`web-workspace` → `web-demo`). Nên đợi PR #7 gộp rồi mới tách nhánh việc 1, để tránh sửa trùng trang ca chụp.
+- Long đang có PR #7 (`web-workspace` → `web-demo`). ~~Đợi PR #7 gộp rồi mới tách nhánh việc 1.~~ Đã đổi (18/12): xây trên `main` trên máy này, không sửa `CasePage`/`Viewer` để tránh trùng với Long. Khi gộp sẽ xung đột nhỏ ở `AppShell.tsx`, `index.css`, `i18n.tsx`; migration của mình là 0006, 0007 (nhánh Long dừng ở 0005 theo lần fetch 15/12).
 
 **Chống đưa file rác lên** (đề phòng lặp lại sự cố 4.800 file):
 

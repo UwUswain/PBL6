@@ -2,7 +2,7 @@
 
 Ngày 18/12/2026. Bước 1b của [kế hoạch 4 việc](07_ke_hoach_4_viec.md).
 
-**Trạng thái:** 3 xung đột ở mục 3 đã chốt theo đề xuất. **Đợt 1–5 (mục 5) đã làm và test trên máy**: 30/30 test backend, kiểm tra bằng trình duyệt thật (lỗi hai tab, 8 kịch bản đợt 2, 8 đợt 3, 10 đợt 4, 10 đợt 5). Ảnh hưởng tới phần của Long (mục 4): API ca chụp có thêm trường `run_blockers`, `deleted_at`, `delete_reason`, chỉ thêm, không đổi trường cũ; `CasePage` chưa dùng tới. Chưa commit, chưa đưa lên GitHub. Riêng E3 mới làm khung chờ và trạng thái lỗi; trạng thái trống có nút hướng dẫn chưa làm.
+**Trạng thái (19/12):** 3 xung đột ở mục 3 đã chốt theo đề xuất. **Cả 6 đợt (mục 5) đã làm và test trên máy**: 30/30 test backend, kiểm tra bằng trình duyệt thật (lỗi hai tab, 8 kịch bản đợt 2, 8 đợt 3, 10 đợt 4, 10 đợt 5, 23 đợt 6). Đợt 1–5 đã commit trên máy (chưa push), đợt 6 chưa commit. E4 đặt ở trang bệnh nhân, không sửa `CasePage`. Ảnh hưởng tới phần của Long (mục 4): API ca chụp có thêm trường `run_blockers`, `deleted_at`, `delete_reason`, chỉ thêm, không đổi trường cũ; `CasePage` chưa dùng tới. Chưa commit, chưa đưa lên GitHub. Riêng E3 mới làm khung chờ và trạng thái lỗi; trạng thái trống có nút hướng dẫn chưa làm.
 
 - Bản tham khảo: https://github.com/hwolp/Brain-Tumor-Segmentation, commit `1389847`, clone tại `G:\PROJECT\pbl6-external\references\hwolp` (ngoài repo). Repo không có LICENSE: chỉ học ý tưởng, không chép code hay câu chữ.
 - Bản của mình: nhánh `feat/core-workflows`, tách từ `main` trên máy này (`fcc798c`).
@@ -111,7 +111,7 @@ hwolp không có vai trò bệnh nhân. **Giữ nguyên toàn bộ** cổng bệ
 | Mỗi model có mã băm checkpoint, phải xác minh mới được dùng | Trùng ý với vòng đời model ở scope v2 mục 3.2 |
 | Chống lưu mask trùng khi bấm hai lần | Nằm trong viewer |
 
-## 3. Xung đột cần bạn quyết
+## 3. Xung đột (đã chốt 18/12, cả 3 theo đề xuất)
 
 | # | Vấn đề | Đề xuất của mình |
 |---|---|---|
