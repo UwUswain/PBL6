@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 import { ErrorState, Loading, useFeedback } from '../components/Feedback'
+import Pager, { SearchBox } from '../components/Pager'
 import { api, type Role, type User } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useErrorText } from '../lib/errors'
 import { useI18n, type Key } from '../lib/i18n'
+import { pageQuery, usePaged, useUrlParams } from '../lib/urlParams'
 
 const ROLE_LABEL: Record<Role, Key> = { admin: 'roleAdmin', doctor: 'roleDoctor', patient: 'rolePatient' }
 
@@ -15,15 +17,15 @@ export default function AdminUsersPage() {
   const { t } = useI18n()
   const fb = useFeedback()
   const errText = useErrorText()
-  const [loadError, setLoadError] = useState('')
-  const [users, setUsers] = useState<User[] | null>(null)
+  const [f, setF] = useUrlParams({ q: '', role: '', active: '', page: '1' })
+  const list = usePaged<User>(`/admin/users?q=${encodeURIComponent(f.q)}${f.role ? `&role=${f.role}` : ''}${f.active ? `&active=${f.active}` : ''}&${pageQuery(f.page)}`)
+  const users = list.data?.items
   const [error, setError] = useState('')
   const [form, setForm] = useState({ username: '', display_name: '', role: 'doctor' as Role })
   const [temp, setTemp] = useState<Created | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
 
-  const load = () => api<User[]>('/admin/users').then((u) => { setUsers(u); setLoadError('') }).catch((e) => setLoadError(errText(e)))
-  useEffect(() => { load() }, [])
+  const load = async () => list.reload()
   useEffect(() => { if (temp) dialog.current?.showModal() }, [temp])
 
   async function run(action: () => Promise<unknown>, done?: string) {
@@ -72,8 +74,25 @@ export default function AdminUsersPage() {
 
       {error && <p className="form-error" role="alert">{error}</p>}
 
+      <div className="toolbar">
+        <SearchBox value={f.q} label={t('search')} placeholder={t('searchUsers')} onSearch={(q) => setF({ q, page: '1' })} />
+        <label>{t('role')}
+          <select value={f.role} onChange={(e) => setF({ role: e.target.value, page: '1' }, true)}>
+            <option value="">{t('allRoles')}</option>
+            {(['doctor', 'admin', 'patient'] as Role[]).map((r) => <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>)}
+          </select>
+        </label>
+        <label>{t('status')}
+          <select value={f.active} onChange={(e) => setF({ active: e.target.value, page: '1' }, true)}>
+            <option value="">{t('allStatuses')}</option>
+            <option value="true">{t('active')}</option>
+            <option value="false">{t('disabled')}</option>
+          </select>
+        </label>
+      </div>
+
       <div className="card table-wrap">
-        {!users ? (loadError ? <ErrorState message={loadError} onRetry={load} /> : <Loading />) : (
+        {!users ? (list.error ? <ErrorState message={list.error} onRetry={list.reload} /> : <Loading />) : users.length === 0 ? <p className="muted pad">{t('noMatch')}</p> : (
           <table>
             <thead>
               <tr><th>{t('username')}</th><th>{t('displayName')}</th><th>{t('role')}</th><th>{t('status')}</th><th>{t('actions')}</th></tr>
@@ -98,6 +117,7 @@ export default function AdminUsersPage() {
           </table>
         )}
       </div>
+      {list.data && <Pager page={Number(f.page) || 1} total={list.data.total} onPage={(n) => setF({ page: String(n) }, true)} />}
 
       <dialog ref={dialog} onClose={() => setTemp(null)} aria-labelledby="temp-title">
         {temp && (

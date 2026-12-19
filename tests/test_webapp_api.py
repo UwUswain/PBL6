@@ -16,7 +16,25 @@ class HealthTest(unittest.TestCase):
 
     def test_live_and_ready(self):
         self.assertEqual(self.client.get("/api/v1/health/live").json(), {"status": "ok"})
-        self.assertEqual(self.client.get("/api/v1/health/ready").json(), {"status": "ready"})
+        r = self.client.get("/api/v1/health/ready").json()
+        self.assertEqual((r["status"], r["blocking_reasons"]), ("ready", []))
+
+    def test_ready_reports_unwritable_storage(self):
+        from pathlib import Path
+        import tempfile
+
+        import app.main as main
+
+        good = main.DATA_DIR
+        blocker = Path(tempfile.mkdtemp()) / "a_file"
+        blocker.write_bytes(b"")  # a file where the data folder should be: nothing can be written under it
+        main.DATA_DIR = blocker / "data"
+        try:
+            r = self.client.get("/api/v1/health/ready")
+            self.assertEqual((r.status_code, r.json()["status"]), (503, "not_ready"))
+            self.assertIn("image storage not writable", r.json()["blocking_reasons"][0])
+        finally:
+            main.DATA_DIR = good
 
     def test_ready_reports_database_down(self):
         from sqlalchemy import create_engine
@@ -28,6 +46,7 @@ class HealthTest(unittest.TestCase):
         try:
             r = self.client.get("/api/v1/health/ready")
             self.assertEqual(r.status_code, 503)
+            self.assertIn("database unavailable", r.json()["blocking_reasons"][0])
         finally:
             main.engine = good
 

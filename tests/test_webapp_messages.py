@@ -9,10 +9,10 @@ ERRORS_TS = (ROOT / "frontend/src/lib/errors.ts").read_text(encoding="utf-8")
 
 
 def api_messages() -> list[tuple[bool, str]]:
-    """(is_f_string, text) of every HTTPException detail below 500 in the backend."""
+    """(is_f_string, text) of every user-facing HTTPException detail (4xx, and 507 storage quota) in the backend."""
     found = []
     for py in (ROOT / "backend/app").rglob("*.py"):
-        for f, text in re.findall(r'HTTPException\(\s*4\d\d,\s*(f?)"([^"]+)"', py.read_text(encoding="utf-8")):
+        for f, text in re.findall(r'HTTPException\(\s*(?:4\d\d|507),\s*(f?)"([^"]+)"', py.read_text(encoding="utf-8")):
             found.append((f == "f", text))
     return found
 

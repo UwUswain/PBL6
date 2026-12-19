@@ -5,12 +5,13 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import uuid
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Query, Request, Response
 import jwt
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
-from app.models import AuditEvent, AuthSession, User
+from app.models import AuditEvent, AuthSession, SystemSettings, User
 from app.security import decode_access_token
 
 
@@ -20,6 +21,28 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+class Page:
+    """?limit=&offset= on a list endpoint. The body stays a plain list (older callers keep working);
+    the total goes in the X-Total-Count header. No limit = the whole list, as before."""
+
+    def __init__(self, limit: int | None = Query(None, ge=1, le=100), offset: int = Query(0, ge=0)):
+        self.limit, self.offset = limit, offset
+
+    def apply(self, db: Session, stmt, response: Response):
+        response.headers["X-Total-Count"] = str(db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())))
+        return stmt.limit(self.limit).offset(self.offset) if self.limit else stmt.offset(self.offset)
+
+
+def system_settings(db: Session) -> SystemSettings:
+    """The settings row; created with the defaults on first use."""
+    s = db.get(SystemSettings, 1)
+    if s is None:
+        s = SystemSettings(id=1, accept_jobs=True, max_upload_mb=600, version=1)
+        db.add(s)
+        db.flush()
+    return s
 
 
 def client_ip(request: Request) -> str:

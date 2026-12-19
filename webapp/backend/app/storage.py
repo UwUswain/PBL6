@@ -19,7 +19,7 @@ def case_dir(case_id: uuid.UUID) -> Path:
     return DATA_DIR / "cases" / str(case_id)
 
 
-def save_nifti_upload(upload: UploadFile, dest_dir: Path, stem: str, check=None):
+def save_nifti_upload(upload: UploadFile, dest_dir: Path, stem: str, check=None, max_bytes: int = MAX_UPLOAD_BYTES):
     """Stream to a temp file with a size cap, check it, then move it into place.
 
     Returns (path, sha256, size, shape, spacing, affine). The client's filename is never used as a path, and a
@@ -36,8 +36,8 @@ def save_nifti_upload(upload: UploadFile, dest_dir: Path, stem: str, check=None)
         with open(tmp, "wb") as out:
             while chunk := upload.file.read(2**20):
                 size += len(chunk)
-                if size > MAX_UPLOAD_BYTES:
-                    raise HTTPException(413, f"File is larger than {MAX_UPLOAD_BYTES // 2**20} MB")
+                if size > min(max_bytes, MAX_UPLOAD_BYTES):
+                    raise HTTPException(413, f"File is larger than {min(max_bytes, MAX_UPLOAD_BYTES) // 2**20} MB")
                 digest.update(chunk)
                 out.write(chunk)
         shape, spacing, affine = inspect_nifti(tmp)

@@ -8,6 +8,8 @@ import { I18nProvider } from './lib/i18n'
 import AdminAuditPage from './pages/AdminAuditPage'
 import AdminEvaluationPage from './pages/AdminEvaluationPage'
 import AdminMonitorPage from './pages/AdminMonitorPage'
+import AdminOverviewPage from './pages/AdminOverviewPage'
+import AdminSettingsPage from './pages/AdminSettingsPage'
 import AdminUsersPage from './pages/AdminUsersPage'
 import ChangePasswordPage from './pages/ChangePasswordPage'
 import LoginPage from './pages/LoginPage'
@@ -32,6 +34,8 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/change-password" element={<SignedIn><ChangePasswordPage /></SignedIn>} />
             <Route element={<Guard><AppShell /></Guard>}>
+              <Route path="/admin/overview" element={<Guard roles={['admin']}><AdminOverviewPage /></Guard>} />
+              <Route path="/admin/settings" element={<Guard roles={['admin']}><AdminSettingsPage /></Guard>} />
               <Route path="/admin/users" element={<Guard roles={['admin']}><AdminUsersPage /></Guard>} />
               <Route path="/admin/audit" element={<Guard roles={['admin']}><AdminAuditPage /></Guard>} />
               <Route path="/admin/evaluation" element={<Guard roles={['admin']}><AdminEvaluationPage /></Guard>} />

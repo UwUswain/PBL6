@@ -13,7 +13,8 @@ export function useBlockerHint() {
   return (c: CaseSummary) => {
     const missing = c.run_blockers.filter((b) => b.startsWith('missing:')).map((b) => b.slice(8))
     if (missing.length) return t('blockMissing', { list: missing.join(', ') })
-    return c.run_blockers.includes('no_model') && c.status === 'ready' ? t('blockNoModel') : ''
+    if (c.status !== 'ready') return ''
+    return c.run_blockers.includes('jobs_paused') ? t('blockPaused') : c.run_blockers.includes('no_model') ? t('blockNoModel') : ''
   }
 }
 

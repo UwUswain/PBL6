@@ -94,6 +94,21 @@ class AuditEvent(Base):
     detail: Mapped[dict | None] = mapped_column(JSON)  # never passwords or tokens
 
 
+class SystemSettings(Base):
+    """One row (id=1) of settings the admin changes at run time. `version` grows on every save: a save based on an
+    older version is refused, so two admins editing at once cannot silently overwrite each other."""
+
+    __tablename__ = "system_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    accept_jobs: Mapped[bool] = mapped_column(Boolean, default=True)  # off: no new AI runs; running ones finish
+    max_upload_mb: Mapped[int] = mapped_column(default=600)  # per file, never above storage.MAX_UPLOAD_BYTES
+    storage_quota_gb: Mapped[int | None] = mapped_column()  # total uploaded images; None = no quota
+    version: Mapped[int] = mapped_column(default=1)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+
 # ---------- M2: patients, cases, images, jobs, mask versions, approvals ----------
 
 CASE_STATUSES = ("draft", "ready", "queued", "running", "awaiting_review", "approved", "failed")

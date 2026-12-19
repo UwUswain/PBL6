@@ -26,6 +26,9 @@ const VI: Record<string, string> = {
   'Case not found': 'Không tìm thấy ca chụp.',
   'Deleted patient not found': 'Không tìm thấy hồ sơ đã xóa.',
   'Deleted case not found': 'Không tìm thấy ca chụp đã xóa.',
+  'Settings were changed by another administrator; reload to see them': 'Một quản trị viên khác vừa lưu cài đặt. Tải lại để xem bản mới rồi sửa tiếp.',
+  'New AI jobs are paused by the administrator': 'Quản trị viên đang tạm dừng nhận lượt chạy AI mới.',
+  'Storage quota reached; ask the administrator': 'Đã hết dung lượng lưu ảnh. Hãy báo quản trị viên.',
   'This Idempotency-Key was used for another patient': 'Yêu cầu bị trùng với một bệnh nhân khác. Tải lại trang rồi thử lại.',
   'A job is still queued or running for this case': 'Ca này đang có lượt AI chờ hoặc đang chạy. Đợi xong hoặc hủy lượt chờ rồi xóa.',
   'Withdraw the approval before deleting': 'Ca đã duyệt và bệnh nhân đang xem được. Thu hồi duyệt trước rồi mới xóa.',
@@ -81,7 +84,7 @@ export function useErrorText(): (e: unknown) => string {
   return (e) => {
     if (e instanceof ApiError) {
       if (e.status === 422) return t('errInvalid')  // pydantic field errors: the form shows which field
-      if (e.status >= 500) return t('errServer')
+      if (e.status >= 500 && e.status !== 507) return t('errServer')  // 507: storage quota, a message for the user
       return (lang === 'vi' && translateApiMessage(e.message)) || e.message
     }
     if (e instanceof TypeError) return t('errNetwork')  // fetch failed: offline or server down

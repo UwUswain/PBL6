@@ -62,3 +62,4 @@ class AuditEventOut(BaseModel):
     outcome: str
     ip_address: str | None
     detail: dict | None
+    actor_username: str | None = None

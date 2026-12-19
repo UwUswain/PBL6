@@ -6,7 +6,7 @@ A doctor only sees their own patients; anything else answers 404 so existence is
 from datetime import date, datetime, timezone
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 import nibabel as nib
 import numpy as np
@@ -15,7 +15,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.deps import Principal, audit, get_db, require_roles
+from app.deps import Page, Principal, audit, get_db, require_roles, system_settings
 from app.models import Approval, AuthSession, Case, Job, MaskVersion, ModelEntry, Patient, User, Volume
 from app.security import hash_password, temporary_password
 from app.storage import case_dir, save_nifti_upload
@@ -151,7 +151,7 @@ class CaseOut(Orm):
     updated_at: datetime
     deleted_at: datetime | None = None
     delete_reason: str | None = None
-    # Why the default model cannot run yet: "missing:ADC", "no_model", "job_active", "approved". Empty = can run.
+    # Why the default model cannot run yet: "missing:ADC", "no_model", "jobs_paused", "job_active", "approved". Empty = can run.
     run_blockers: list[str] = []
 
 
@@ -221,11 +221,14 @@ def _run_blockers(db: Session, cases: list[Case]) -> dict[uuid.UUID, list[str]]:
         have.setdefault(case_id, set()).add(modality)
     busy = set(db.scalars(select(Job.case_id).where(Job.case_id.in_(ids), Job.state.in_(ACTIVE_JOB))))
     approved = set(db.scalars(select(Approval.case_id).where(Approval.case_id.in_(ids), Approval.revoked_at.is_(None))))
+    paused = not system_settings(db).accept_jobs
     out = {}
     for c in cases:
         reasons = [f"missing:{m.upper()}" for m in (model.required if model else ["dwi", "adc"]) if m not in have.get(c.id, set())]
         if model is None or not model.available:
             reasons.append("no_model")
+        if paused:
+            reasons.append("jobs_paused")
         if c.id in busy:
             reasons.append("job_active")
         if c.id in approved:
@@ -253,20 +256,6 @@ def _case_detail(db: Session, c: Case) -> CaseDetail:
         approval=_active_approval(db, c.id),
         inputs_locked=_inputs_locked(db, c),
     )
-
-
-# ---------- paging ----------
-
-class Page:
-    """?limit=&offset= on a list endpoint. The body stays a plain list (older callers keep working);
-    the total goes in the X-Total-Count header. No limit = the whole list, as before."""
-
-    def __init__(self, limit: int | None = Query(None, ge=1, le=100), offset: int = Query(0, ge=0)):
-        self.limit, self.offset = limit, offset
-
-    def apply(self, db: Session, stmt, response: Response):
-        response.headers["X-Total-Count"] = str(db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())))
-        return stmt.limit(self.limit).offset(self.offset) if self.limit else stmt.offset(self.offset)
 
 
 # ---------- patients ----------
@@ -528,6 +517,12 @@ def upload_volume(case_id: uuid.UUID, modality: str, request: Request, file: Upl
     c = _case(db, p, case_id)
     if _inputs_locked(db, c):
         raise HTTPException(409, "Images are locked after the AI ran; create a new case for new images")
+    settings = system_settings(db)
+    if settings.storage_quota_gb:
+        # shortcut: checked before the upload, so the last file may pass the quota by its own size; fine for a soft limit
+        used = db.scalar(select(func.coalesce(func.sum(Volume.size_bytes), 0)))
+        if used >= settings.storage_quota_gb * 2**30:
+            raise HTTPException(507, "Storage quota reached; ask the administrator")
     # DWI and ADC come from the same acquisition: the model needs them on one grid. FLAIR is resampled later.
     partner = {"dwi": "adc", "adc": "dwi"}.get(modality)
     other = db.scalar(select(Volume).where(Volume.case_id == c.id, Volume.modality == partner)) if partner else None
@@ -539,7 +534,8 @@ def upload_volume(case_id: uuid.UUID, modality: str, request: Request, file: Upl
         if list(other_img.shape[:3]) != shape or not np.allclose(other_img.affine, affine, atol=1e-3):
             raise HTTPException(400, f"{modality.upper()} is not on the same grid as {partner.upper()}")
 
-    path, sha, size, shape, spacing, affine = save_nifti_upload(file, case_dir(c.id) / "inputs", modality, same_grid)
+    path, sha, size, shape, spacing, affine = save_nifti_upload(file, case_dir(c.id) / "inputs", modality, same_grid,
+                                                                max_bytes=settings.max_upload_mb * 2**20)
 
     vol = db.scalar(select(Volume).where(Volume.case_id == c.id, Volume.modality == modality))
     if vol is None:
@@ -581,6 +577,8 @@ def list_models(_: Principal = Depends(doctor), db: Session = Depends(get_db)):
 def start_job(case_id: uuid.UUID, body: JobIn, request: Request, p: Principal = Depends(doctor),
               db: Session = Depends(get_db)):
     c = _case(db, p, case_id)
+    if not system_settings(db).accept_jobs:  # running and queued jobs are left alone
+        raise HTTPException(409, "New AI jobs are paused by the administrator")
     model = db.get(ModelEntry, body.model_name)
     if model is None or not model.available:
         raise HTTPException(400, "Model not available on the worker")

@@ -85,7 +85,7 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .card { box-shadow: var(--shadow); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius); padding: 18px; margin-bottom: 16px; }
 .notice { --tone: var(--color-warning); color: color-mix(in srgb, var(--tone) 60%, var(--color-text-primary)); background: color-mix(in srgb, var(--tone) 12%, var(--color-surface)); padding: 10px 14px; border-radius: var(--radius); }
 .form-error { color: var(--color-error); font-weight: 500; }
-.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin: 0; background: var(--color-border); border: 1px solid var(--color-border); border-radius: var(--radius); overflow: hidden; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1px; margin: 0; background: var(--color-border); border: 1px solid var(--color-border); border-radius: var(--radius); overflow: hidden; }
 .stats > div { background: var(--color-surface); padding: 14px 18px; }
 .stats dt { color: var(--color-text-secondary); }
 .stats dd { margin: 2px 0 0; font-size: 26px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
@@ -144,6 +144,15 @@ td.row-actions { display: table-cell; white-space: nowrap; }  /* a flex cell los
 td.row-actions > * { margin: 2px 6px 2px 0; }
 .row-actions.nowrap { flex-wrap: nowrap; }
 .list-toolbar { display: flex; justify-content: flex-end; margin: 16px 0 8px; }
+.toolbar.filters { flex-wrap: wrap; }
+.toolbar.filters .grow { min-width: 200px; }
+.settings-form { display: grid; gap: 18px; max-width: 640px; }
+.settings-form label { display: grid; gap: 4px; margin: 0; }
+.switch-row { grid-template-columns: auto 1fr !important; align-items: start; gap: 12px !important; }
+.switch-row input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--color-primary); }
+.switch-row > span { display: grid; gap: 2px; }
+.stats .span-2 { grid-column: span 2; }
+.stats .dd-text { font-size: 18px; }
 .pager { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 12px; }
 .stat-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-bottom: 16px; }
 .stat-card { --tone: var(--color-text-secondary); display: grid; gap: 2px; text-align: left; padding: 12px 14px; background: var(--color-surface); border: 1px solid var(--color-border); border-top: 3px solid var(--tone); border-radius: var(--radius); color: var(--color-text-primary); cursor: pointer; transition: border-color .15s var(--ease), transform .15s var(--ease); }
