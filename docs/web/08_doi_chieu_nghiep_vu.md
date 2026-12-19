@@ -2,7 +2,7 @@
 
 Ngày 18/12/2026. Bước 1b của [kế hoạch 4 việc](07_ke_hoach_4_viec.md).
 
-**Trạng thái:** 3 xung đột ở mục 3 đã chốt theo đề xuất. **Đợt 1 và đợt 2 (mục 5) đã làm và test trên máy**: 21/21 test backend, kiểm tra bằng trình duyệt thật (lỗi hai tab, 8 kịch bản giao diện). Chưa commit, chưa đưa lên GitHub. Riêng E3 mới làm khung chờ và trạng thái lỗi; trạng thái trống có nút hướng dẫn chưa làm.
+**Trạng thái:** 3 xung đột ở mục 3 đã chốt theo đề xuất. **Đợt 1, 2 và 3 (mục 5) đã làm và test trên máy**: 23/23 test backend, kiểm tra bằng trình duyệt thật (lỗi hai tab, 8 kịch bản giao diện đợt 2, 8 kịch bản ca chụp đợt 3). Ảnh hưởng tới phần của Long (mục 4): API ca chụp có thêm trường `run_blockers`, `deleted_at`, `delete_reason`, chỉ thêm, không đổi trường cũ; `CasePage` chưa dùng tới. Chưa commit, chưa đưa lên GitHub. Riêng E3 mới làm khung chờ và trạng thái lỗi; trạng thái trống có nút hướng dẫn chưa làm.
 
 - Bản tham khảo: https://github.com/hwolp/Brain-Tumor-Segmentation, commit `1389847`, clone tại `G:\PROJECT\pbl6-external\references\hwolp` (ngoài repo). Repo không có LICENSE: chỉ học ý tưởng, không chép code hay câu chữ.
 - Bản của mình: nhánh `feat/core-workflows`, tách từ `main` trên máy này (`fcc798c`).

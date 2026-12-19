@@ -142,6 +142,10 @@ tbody tr:hover { background: color-mix(in srgb, var(--color-text-primary) 3%, tr
 .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 td.row-actions { display: table-cell; white-space: nowrap; }  /* a flex cell loses the row's height and border */
 td.row-actions > * { margin: 2px 6px 2px 0; }
+.row-actions.nowrap { flex-wrap: nowrap; }
+.list-toolbar { display: flex; justify-content: flex-end; margin: 16px 0 8px; }
+.case-edit { margin: 0; box-shadow: none; border: 0; padding: 4px 0; }
+.case-edit .row-actions { align-self: end; }
 .tag { display: inline-block; font-size: 12.5px; font-weight: 600; padding: 2px 9px; border-radius: var(--radius); --tone: var(--color-text-secondary); color: color-mix(in srgb, var(--tone) 60%, var(--color-text-primary)); background: color-mix(in srgb, var(--tone) 12%, var(--color-surface)); margin-right: 4px; white-space: nowrap; }
 .tag.ok { --tone: var(--color-success); }
 .tag.off { --tone: var(--color-error); }

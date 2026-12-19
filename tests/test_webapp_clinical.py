@@ -206,6 +206,66 @@ class ClinicalFlowTest(unittest.TestCase):
         queue = self.c.get("/api/v1/cases?status=awaiting_review", headers=self.doc_a).json()
         self.assertIn(cid, [c["id"] for c in queue])
 
+    def test_case_idempotent_create_edit_delete_restore(self):
+        pt, _ = self.new_case("PT-CASE")
+        url = f"/api/v1/patients/{pt['id']}/cases"
+        # Same key twice (double click, retry after a lost reply) -> one case.
+        key = {**self.doc_a, "Idempotency-Key": "k-PT-CASE-1"}
+        first = self.c.post(url, headers=key, json={"notes": "lần 1"})
+        again = self.c.post(url, headers=key, json={"notes": "lần 1"})
+        self.assertEqual((first.status_code, again.json()["id"]), (201, first.json()["id"]))
+        self.assertEqual(len(self.c.get(url, headers=self.doc_a).json()), 2)  # new_case's + this one
+        _, other = self.new_case("PT-CASE-2")
+        self.assertEqual(self.c.post(f"/api/v1/patients/{other['patient_id']}/cases", headers=key, json={}).status_code, 409)
+        # Keys are per doctor: doc_b's identical key is unrelated.
+        pt_b = self.c.post("/api/v1/patients", headers=self.doc_b, json={"code": "PT-CASE-B"}).json()
+        r = self.c.post(f"/api/v1/patients/{pt_b['id']}/cases", headers={**self.doc_b, "Idempotency-Key": "k-PT-CASE-1"}, json={})
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(self.c.post(url, headers=self.doc_a, json={"study_date": "2999-01-01"}).status_code, 422)
+
+        cid = first.json()["id"]
+        r = self.c.patch(f"/api/v1/cases/{cid}", headers=self.doc_a, json={"study_date": "2026-12-01"})
+        self.assertEqual((r.status_code, r.json()["study_date"][:10], r.json()["notes"]), (200, "2026-12-01", "lần 1"))
+        self.assertEqual(self.c.patch(f"/api/v1/cases/{cid}", headers=self.doc_b, json={"notes": "x"}).status_code, 404)
+
+        # Delete: reason required, hidden from lists, listed under deleted, restorable.
+        self.assertEqual(self.c.post(f"/api/v1/cases/{cid}/delete", headers=self.doc_a, json={"reason": "x"}).status_code, 422)
+        r = self.c.post(f"/api/v1/cases/{cid}/delete", headers=self.doc_a, json={"reason": "Tạo nhầm"})
+        self.assertEqual((r.status_code, r.json()["delete_reason"]), (200, "Tạo nhầm"))
+        self.assertEqual(self.c.get(f"/api/v1/cases/{cid}", headers=self.doc_a).status_code, 404)
+        self.assertNotIn(cid, [c["id"] for c in self.c.get(url, headers=self.doc_a).json()])
+        self.assertEqual([c["id"] for c in self.c.get(url + "?deleted=true", headers=self.doc_a).json()], [cid])
+        self.assertEqual(self.c.get(f"/api/v1/patients/{pt['id']}", headers=self.doc_a).json()["case_count"], 1)
+        self.assertEqual(self.c.post(f"/api/v1/cases/{cid}/restore", headers=self.doc_b).status_code, 404)
+        self.assertEqual(self.c.post(f"/api/v1/cases/{cid}/restore", headers=self.doc_a).status_code, 200)
+        self.assertEqual(self.c.post(f"/api/v1/cases/{cid}/restore", headers=self.doc_a).status_code, 404)  # not deleted now
+        actions = {e["action"] for e in self.c.get("/api/v1/admin/audit-events", headers=self.admin).json()
+                   if e["resource_id"] == cid}
+        self.assertTrue({"case.create", "case.update", "case.delete", "case.restore"} <= actions, actions)
+
+    def test_run_blockers_and_delete_guards(self):
+        self.add_model("m1")
+        pt, case = self.new_case("PT-BLOCK")
+        cid = case["id"]
+        self.assertEqual(case["run_blockers"], ["missing:DWI", "missing:ADC"])
+        self.upload(cid, "dwi", DWI)
+        listed = self.c.get(f"/api/v1/patients/{pt['id']}/cases", headers=self.doc_a).json()
+        self.assertEqual(listed[0]["run_blockers"], ["missing:ADC"])
+        self.upload(cid, "adc", ADC)
+        self.assertEqual(self.c.get(f"/api/v1/cases/{cid}", headers=self.doc_a).json()["run_blockers"], [])
+        job = self.c.post(f"/api/v1/cases/{cid}/jobs", headers=self.doc_a, json={"model_name": "m1"}).json()
+        self.assertEqual(self.c.get(f"/api/v1/cases/{cid}", headers=self.doc_a).json()["run_blockers"], ["job_active"])
+        # A queued job and an approval each block deletion.
+        self.assertEqual(self.c.post(f"/api/v1/cases/{cid}/delete", headers=self.doc_a, json={"reason": "thử"}).status_code, 409)
+        self.c.post(f"/api/v1/jobs/{job['id']}/cancel", headers=self.doc_a)
+        mask = self.add_mask(cid)
+        self.c.post(f"/api/v1/cases/{cid}/approve", headers=self.doc_a, json={"mask_version_id": mask})
+        self.assertEqual(self.c.get(f"/api/v1/cases/{cid}", headers=self.doc_a).json()["run_blockers"], ["approved"])
+        r = self.c.post(f"/api/v1/cases/{cid}/delete", headers=self.doc_a, json={"reason": "thử"})
+        self.assertEqual((r.status_code, r.json()["detail"]), (409, "Withdraw the approval before deleting"))
+        r = self.c.patch(f"/api/v1/cases/{cid}", headers=self.doc_a, json={"notes": "sửa sau duyệt"})
+        self.assertEqual(r.status_code, 200)  # date and note may still be corrected
+
     def test_admin_monitor(self):
         import sys
         import uuid

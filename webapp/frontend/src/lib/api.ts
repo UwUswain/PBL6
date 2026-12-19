@@ -129,6 +129,16 @@ export interface CaseSummary {
   status: CaseStatus
   created_at: string
   updated_at: string
+  deleted_at?: string | null
+  delete_reason?: string | null
+  /** Why the default model cannot run yet: 'missing:ADC', 'no_model', 'job_active', 'approved'. */
+  run_blockers: string[]
+}
+
+/** One key per user action, sent as Idempotency-Key: a resent request (double click, retry) is answered with the first result.
+ * getRandomValues, not randomUUID: the latter is missing on plain-http LAN addresses (phone testing). */
+export function newRequestKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 export interface Region { region: string | null; side: 'left' | 'right' | null; ml: number; share: number }

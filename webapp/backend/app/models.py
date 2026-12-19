@@ -125,6 +125,7 @@ class Patient(Base):
 
 class Case(Base):
     __tablename__ = "cases"
+    __table_args__ = (Index("uq_cases_owner_idempotency", "owner_id", "idempotency_key", unique=True),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("patients.id"), index=True)
@@ -135,6 +136,8 @@ class Case(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    delete_reason: Mapped[str | None] = mapped_column(String(500))
+    idempotency_key: Mapped[str | None] = mapped_column(String(64))  # client's key: a resent "create" returns this case
 
 
 class Volume(Base):
