@@ -36,7 +36,7 @@ class ChangePasswordIn(BaseModel):
 class UserCreateIn(BaseModel):
     username: str = Field(pattern=r"^[A-Za-z0-9._-]{3,64}$")
     display_name: str = Field(min_length=1, max_length=150)
-    role: str = Field(pattern=r"^(admin|doctor|patient)$")
+    role: str = Field(pattern=r"^(admin|doctor)$")  # patient accounts come only from a doctor, tied to a record
 
 
 class UserUpdateIn(BaseModel):
@@ -62,3 +62,4 @@ class AuditEventOut(BaseModel):
     outcome: str
     ip_address: str | None
     detail: dict | None
+    actor_username: str | None = None

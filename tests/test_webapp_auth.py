@@ -59,7 +59,7 @@ class AuthFlowTest(unittest.TestCase):
         self.assertEqual(c.get("/api/v1/admin/users", headers=tok).status_code, 403)
         self.assertEqual(c.get("/api/v1/auth/me", headers=tok).status_code, 200)
         # too short / unchanged / contains the username
-        for bad in ("short", temp, "my-second.admin-pass"):
+        for bad in ("short", "Eleven-Ch-1", temp, "my-second.admin-pass"):
             r = c.post("/api/v1/auth/change-password", headers=tok, json={"current_password": temp, "new_password": bad})
             self.assertEqual(r.status_code, 400, bad)
         self.assertEqual(c.post("/api/v1/auth/change-password", headers=tok, json={
@@ -137,6 +137,16 @@ class AuthFlowTest(unittest.TestCase):
         tok = d.post("/api/v1/auth/change-password", headers=self.bearer(tok),
                      json={"current_password": temp, "new_password": "Doctor-Pass-123"}).json()["access_token"]
         self.assertEqual(d.get("/api/v1/admin/users", headers=self.bearer(tok)).status_code, 403)  # not admin
+
+        # Patient accounts come only from a doctor and never change role (a promoted patient would see clinical data).
+        self.assertEqual(c.post("/api/v1/admin/users", headers=admin,
+                                json={"username": "bn-x", "display_name": "x", "role": "patient"}).status_code, 422)
+        pt = d.post("/api/v1/patients", headers=self.bearer(tok), json={"code": "ROLE01"}).json()
+        d.post(f"/api/v1/patients/{pt['id']}/account", headers=self.bearer(tok))
+        patient_id = next(u["id"] for u in c.get("/api/v1/admin/users", headers=admin).json() if u["username"] == "bn-role01")
+        for uid, role in ((patient_id, "doctor"), (patient_id, "admin"), (doctor_id, "patient")):
+            self.assertEqual(c.patch(f"/api/v1/admin/users/{uid}", headers=admin, json={"role": role}).status_code, 400, role)
+        self.assertEqual(c.patch(f"/api/v1/admin/users/{patient_id}", headers=admin, json={"is_active": False}).status_code, 200)
 
         # Disabling the account ends the doctor's session at once.
         self.assertEqual(c.patch(f"/api/v1/admin/users/{doctor_id}", headers=admin, json={"is_active": False}).status_code, 200)

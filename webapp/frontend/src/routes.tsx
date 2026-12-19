@@ -5,7 +5,7 @@ import type { Role, User } from './lib/api'
 import { useAuth } from './lib/auth'
 import { useI18n } from './lib/i18n'
 
-const HOME: Record<Role, string> = { admin: '/admin/users', doctor: '/doctor', patient: '/patient' }
+const HOME: Record<Role, string> = { admin: '/admin/overview', doctor: '/doctor', patient: '/patient' }
 
 export function homeFor(user: User): string {
   return user.must_change_password ? '/change-password' : HOME[user.role]

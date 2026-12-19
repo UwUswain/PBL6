@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react'
+
+const NOTICE = { expired: 'endedExpired', timeout: 'endedTimeout', 'other-account': 'endedOtherAccount', 'case-gone': 'endedCaseGone' } as const satisfies Record<EndNotice, string>
 import { Navigate } from 'react-router-dom'
 
 import { Brand, LangSwitch, ThemeSwitch } from '../components/AppShell'
 import SliceScroller from '../components/SliceScroller'
 import { ApiError } from '../lib/api'
-import { useAuth } from '../lib/auth'
+import { takeEndNotice, useAuth, type EndNotice } from '../lib/auth'
 import { useI18n } from '../lib/i18n'
 import { homeFor } from '../routes'
 
@@ -15,6 +17,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [notice] = useState(takeEndNotice)  // read once: a reload of the sign-in page does not repeat it
 
   if (user) return <Navigate to={homeFor(user)} replace />
 
@@ -50,6 +53,7 @@ export default function LoginPage() {
       <main className="auth-card">
         <h1>{t('loginTitle')}</h1>
         <p className="muted">{t('loginHint')}</p>
+        {notice && <p className="notice" role="status">{t(NOTICE[notice])}</p>}
         <form onSubmit={submit} noValidate>
           <label>{t('username')}
             <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required autoFocus />

@@ -2,8 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { Brand, LangSwitch, ThemeSwitch } from '../components/AppShell'
-import { ApiError } from '../lib/api'
+import { useFeedback } from '../components/Feedback'
 import { useAuth } from '../lib/auth'
+import { useErrorText } from '../lib/errors'
 import { useI18n } from '../lib/i18n'
 import { homeFor } from '../routes'
 
@@ -11,6 +12,8 @@ export default function ChangePasswordPage() {
   const { user, changePassword, logout } = useAuth()
   const { t } = useI18n()
   const navigate = useNavigate()
+  const fb = useFeedback()
+  const errText = useErrorText()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -24,9 +27,10 @@ export default function ChangePasswordPage() {
     setError('')
     try {
       const me = await changePassword(current, next)
+      fb.toast(t('toastPasswordChanged'))
       navigate(homeFor(me), { replace: true })
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('errNetwork'))
+      setError(errText(err))
     } finally {
       setBusy(false)
     }
@@ -43,7 +47,7 @@ export default function ChangePasswordPage() {
             <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required autoFocus />
           </label>
           <label>{t('newPassword')}
-            <input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" minLength={10} required aria-describedby="pw-rule" />
+            <input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" minLength={12} required aria-describedby="pw-rule" />
           </label>
           <p id="pw-rule" className="muted small">{t('passwordRule')}</p>
           <label>{t('confirmPassword')}

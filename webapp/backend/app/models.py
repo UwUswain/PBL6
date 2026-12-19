@@ -94,6 +94,21 @@ class AuditEvent(Base):
     detail: Mapped[dict | None] = mapped_column(JSON)  # never passwords or tokens
 
 
+class SystemSettings(Base):
+    """One row (id=1) of settings the admin changes at run time. `version` grows on every save: a save based on an
+    older version is refused, so two admins editing at once cannot silently overwrite each other."""
+
+    __tablename__ = "system_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    accept_jobs: Mapped[bool] = mapped_column(Boolean, default=True)  # off: no new AI runs; running ones finish
+    max_upload_mb: Mapped[int] = mapped_column(default=600)  # per file, never above storage.MAX_UPLOAD_BYTES
+    storage_quota_gb: Mapped[int | None] = mapped_column()  # total uploaded images; None = no quota
+    version: Mapped[int] = mapped_column(default=1)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+
 # ---------- M2: patients, cases, images, jobs, mask versions, approvals ----------
 
 CASE_STATUSES = ("draft", "ready", "queued", "running", "awaiting_review", "approved", "failed")
@@ -125,6 +140,7 @@ class Patient(Base):
 
 class Case(Base):
     __tablename__ = "cases"
+    __table_args__ = (Index("uq_cases_owner_idempotency", "owner_id", "idempotency_key", unique=True),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("patients.id"), index=True)
@@ -135,6 +151,8 @@ class Case(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    delete_reason: Mapped[str | None] = mapped_column(String(500))
+    idempotency_key: Mapped[str | None] = mapped_column(String(64))  # client's key: a resent "create" returns this case
 
 
 class Volume(Base):

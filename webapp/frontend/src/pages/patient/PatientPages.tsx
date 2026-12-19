@@ -4,6 +4,8 @@ import { Link, useParams } from 'react-router-dom'
 import TEXT from '../../content/patient_text.json'
 import PatientForm, { PatientInfo } from '../../components/PatientForm'
 import { api, type Patient, type Region } from '../../lib/api'
+import { ErrorState, Loading, useFeedback } from '../../components/Feedback'
+import { useErrorText } from '../../lib/errors'
 import { useI18n } from '../../lib/i18n'
 import { useFormat } from '../doctor/common'
 
@@ -59,19 +61,25 @@ export function PatientHome() {
   const { t } = useI18n()
   const f = useFormat()
   const [results, setResults] = useState<Result[] | null>(null)
-  useEffect(() => { api<Result[]>('/me/results').then(setResults) }, [])
+  const [error, setError] = useState('')
+  const errText = useErrorText()
+  const load = () => {
+    setError('')
+    api<Result[]>('/me/results').then(setResults).catch((e) => setError(errText(e)))
+  }
+  useEffect(load, [])  // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <section className="patient-page">
       <h1>{t('patientHome')}</h1>
       <p className="muted">{t('patientHomeHint')}</p>
-      {!results ? <p className="muted">{t('loading')}</p> : results.length === 0 ? (
+      {!results ? (error ? <ErrorState message={error} onRetry={load} /> : <Loading />) : results.length === 0 ? (
         <p className="card">{t('noApprovedResults')}</p>
       ) : (
         <div className="result-cards">
           {results.map((r) => (
             <Link key={r.case_id} className="result-card" to={`/patient/results/${r.case_id}`}>
               <strong>{t('studyOn', { date: f.date(r.study_date ?? r.approved_at) })}</strong>
-              <span className="muted small">{t('reviewedBy', { name: r.doctor_name, time: f.time(r.approved_at) })}</span>
+              <span className="muted small">{t('reviewedBy', { name: r.doctor_name, time: f.when(r.approved_at) })}</span>
               <span className="go">{t('openResult')} →</span>
             </Link>
           ))}
@@ -87,23 +95,24 @@ export function PatientResult() {
   const f = useFormat()
   const [r, setResult] = useState<Result | null>(null)
   const [error, setError] = useState('')
-  useEffect(() => { api<Result>(`/me/results/${id}`).then(setResult).catch((e) => setError(e.message)) }, [id])
+  const errText = useErrorText()
+  useEffect(() => { api<Result>(`/me/results/${id}`).then(setResult).catch((e) => setError(errText(e))) }, [id])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!r) return <p className="muted" role="status">{error || t('loading')}</p>
+  if (!r) return error ? <ErrorState message={error} /> : <Loading rows={5} />
   const P = TEXT[lang] as PatientText
   const regions = regionLines(P, r)
   const list = (items: string[]) => <ul>{items.map((x) => <li key={x}>{x}</li>)}</ul>
 
   return (
     <section className="patient-result">
-      <p><Link to="/patient">← {t('patientHome')}</Link></p>
+      <p className="back-link"><Link to="/patient">← {t('patientHome')}</Link></p>
       <div className="patient-grid">
         <Suspense fallback={<p className="muted">{t('loading')}</p>}>
           <PatientBrain caseId={r.case_id} side={r.stats.hemisphere} />
         </Suspense>
         <article className="card patient-text">
           <h1>{P.heading}</h1>
-          <p className="approved">{fill(P.approved, { time: f.time(r.approved_at) })}</p>
+          <p className="approved">{fill(P.approved, { time: f.when(r.approved_at) })}</p>
           <h2>{P.what_title}</h2>
           <p>{P.what}</p>
           <h2>{P.summary_title}</h2>
@@ -124,25 +133,24 @@ export function PatientProfile() {
   const { t } = useI18n()
   const [me, setMe] = useState<Patient | null>(null)
   const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
-  useEffect(() => { api<Patient>('/me/profile').then(setMe).catch((e) => setError(e.message)) }, [])
+  const fb = useFeedback()
+  const errText = useErrorText()
+  useEffect(() => { api<Patient>('/me/profile').then(setMe).catch((e) => setError(errText(e))) }, [])  // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <section className="patient-page">
       <h1>{t('profileTitle')}</h1>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {!me ? !error && <p className="muted">{t('loading')}</p> : (
+      {error && <ErrorState message={error} />}
+      {!me ? !error && <Loading /> : (
         <>
           <div className="card"><PatientInfo patient={me} /></div>
           <h2>{t('editInfo')}</h2>
           <p className="muted small">{t('contactHint')}</p>
           <PatientForm key={me.phone + String(me.email)} mode="contact" initial={me} submitLabel={t('save')}
             onSubmit={async (body) => {
-              setSaved(false)
               setMe(await api<Patient>('/me/profile', { method: 'PATCH', body: JSON.stringify(body) }))
-              setSaved(true)
+              fb.toast(t('toastProfileSaved'))
             }} />
-          {saved && <p className="muted" role="status">{t('saved')}</p>}
         </>
       )}
     </section>

@@ -1,15 +1,18 @@
 """Admin: user accounts, the audit log and job/model monitoring. Accounts are only created here (no self sign-up)."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+import shutil
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.orm import Session, aliased
 
-from app.deps import Principal, audit, get_db, require_roles
-from app.models import AuditEvent, AuthSession, Evaluation, EvaluationSet, Job, ModelEntry, User
+from app.deps import Page, Principal, audit, get_db, require_roles, system_settings
+from app.models import (Approval, AuditEvent, AuthSession, Case, Evaluation, EvaluationSet, Job, ModelEntry, Patient,
+                        SystemSettings, User, Volume)
+from app.storage import DATA_DIR, MAX_UPLOAD_BYTES
 from app.schemas import AuditEventOut, UserCreatedOut, UserCreateIn, UserOut, UserUpdateIn
 from app.security import hash_password, temporary_password
 
@@ -30,8 +33,19 @@ def _get_user(db: Session, user_id: uuid.UUID) -> User:
 
 
 @router.get("/users", response_model=list[UserOut])
-def list_users(_: Principal = Depends(admin_only), db: Session = Depends(get_db)):
-    return db.scalars(select(User).order_by(User.role, User.username)).all()
+def list_users(response: Response, q: str = "", role: str | None = Query(None, pattern=r"^(admin|doctor|patient)$"),
+               active: bool | None = None, page: Page = Depends(), _: Principal = Depends(admin_only),
+               db: Session = Depends(get_db)):
+    """q matches username or display name; role and active narrow it down."""
+    stmt = select(User).order_by(User.role, User.username)
+    if q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(User.username.ilike(like), User.display_name.ilike(like)))
+    if role:
+        stmt = stmt.where(User.role == role)
+    if active is not None:
+        stmt = stmt.where(User.is_active == active)
+    return db.scalars(page.apply(db, stmt, response)).all()
 
 
 @router.post("/users", response_model=UserCreatedOut, status_code=201)
@@ -56,6 +70,9 @@ def update_user(user_id: uuid.UUID, body: UserUpdateIn, request: Request, p: Pri
     user = _get_user(db, user_id)
     if user.id == p.user.id and (body.is_active is False or (body.role and body.role != "admin")):
         raise HTTPException(400, "You cannot disable or demote your own account")
+    if body.role and body.role != user.role and "patient" in (body.role, user.role):
+        # A patient promoted to staff would see clinical data; a staff account turned patient has no record.
+        raise HTTPException(400, "Patient accounts cannot change role")
     changes = body.model_dump(exclude_none=True)
     for field, value in changes.items():
         setattr(user, field, value)
@@ -79,9 +96,121 @@ def reset_password(user_id: uuid.UUID, request: Request, p: Principal = Depends(
 
 
 @router.get("/audit-events", response_model=list[AuditEventOut])
-def audit_events(limit: int = 100, offset: int = 0, _: Principal = Depends(admin_only), db: Session = Depends(get_db)):
+def audit_events(response: Response, limit: int = 100, offset: int = 0, actor: str = "", action: str = "",
+                 outcome: str | None = Query(None, pattern=r"^(success|failure)$"),
+                 date_from: date | None = None, date_to: date | None = None,
+                 _: Principal = Depends(admin_only), db: Session = Depends(get_db)):
+    """Newest first. actor: username (contains); action: prefix such as "case." or "auth.login";
+    date_from/date_to: whole days in UTC, both included. Total matching rows in X-Total-Count."""
     limit = max(1, min(limit, 500))
-    return db.scalars(select(AuditEvent).order_by(AuditEvent.created_at.desc()).limit(limit).offset(max(0, offset))).all()
+    who = aliased(User)
+    stmt = (select(AuditEvent, who.username).outerjoin(who, who.id == AuditEvent.actor_id)
+            .order_by(AuditEvent.created_at.desc(), AuditEvent.id))
+    if actor.strip():
+        stmt = stmt.where(who.username.ilike(f"%{actor.strip()}%"))
+    if action.strip():
+        stmt = stmt.where(AuditEvent.action.startswith(action.strip()))
+    if outcome:
+        stmt = stmt.where(AuditEvent.outcome == outcome)
+    if date_from:
+        stmt = stmt.where(AuditEvent.created_at >= datetime.combine(date_from, datetime.min.time(), timezone.utc))
+    if date_to:
+        stmt = stmt.where(AuditEvent.created_at < datetime.combine(date_to + timedelta(days=1), datetime.min.time(), timezone.utc))
+    response.headers["X-Total-Count"] = str(db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())))
+    rows = db.execute(stmt.limit(limit).offset(max(0, offset))).all()
+    return [AuditEventOut(**AuditEventOut.model_validate(e).model_dump(exclude={"actor_username"}), actor_username=name)
+            for e, name in rows]
+
+
+@router.get("/audit-actions", response_model=list[str])
+def audit_actions(_: Principal = Depends(admin_only), db: Session = Depends(get_db)):
+    """Distinct action names, for the filter's drop-down."""
+    return db.scalars(select(AuditEvent.action).distinct().order_by(AuditEvent.action)).all()
+
+
+# ---------- overview (D1) ----------
+
+@router.get("/overview")
+def overview(_: Principal = Depends(admin_only), db: Session = Depends(get_db)):
+    """Counts only, never names or codes: the admin does not see clinical data."""
+    now = datetime.now(timezone.utc)
+    users: dict[str, dict[str, int]] = {}
+    for role, is_active, n in db.execute(select(User.role, User.is_active, func.count()).group_by(User.role, User.is_active)):
+        users.setdefault(role, {"active": 0, "disabled": 0})["active" if is_active else "disabled"] += n
+    live_cases = (select(Case.status).join(Patient, Patient.id == Case.patient_id)
+                  .where(Case.deleted_at.is_(None), Patient.deleted_at.is_(None)).subquery())
+    cases = {s: n for s, n in db.execute(select(live_cases.c.status, func.count()).group_by(live_cases.c.status))}
+    jobs_now = {s: n for s, n in db.execute(select(Job.state, func.count()).where(Job.state.in_(("queued", "running")))
+                                             .group_by(Job.state))}
+    day = now - timedelta(days=1)
+    jobs_24h = {s: n for s, n in db.execute(select(Job.state, func.count()).where(Job.finished_at >= day).group_by(Job.state))}
+    seen = [db.scalar(select(func.max(Job.started_at))), db.scalar(select(func.max(Job.finished_at))),
+            db.scalar(select(func.max(ModelEntry.updated_at)))]
+    seen = [s.replace(tzinfo=s.tzinfo or timezone.utc) for s in seen if s]
+    try:
+        disk = shutil.disk_usage(DATA_DIR)
+        disk_out = {"total_bytes": disk.total, "free_bytes": disk.free}
+    except OSError:
+        disk_out = None
+    settings = system_settings(db)
+    return {
+        "users": users,
+        "patients": db.scalar(select(func.count()).select_from(Patient).where(Patient.deleted_at.is_(None))),
+        "patient_accounts": db.scalar(select(func.count()).select_from(Patient)
+                                      .where(Patient.deleted_at.is_(None), Patient.user_id.is_not(None))),
+        "cases": cases,
+        "approved_visible": db.scalar(select(func.count()).select_from(Approval).where(Approval.revoked_at.is_(None))),
+        "jobs_now": jobs_now,
+        "jobs_24h": jobs_24h,
+        # shortcut: the worker sends no heartbeat, so this is its last trace (a job or its start-up); idle looks old
+        "worker_last_seen": max(seen) if seen else None,
+        "models_available": db.scalar(select(func.count()).select_from(ModelEntry).where(ModelEntry.available)),
+        "uploads_bytes": db.scalar(select(func.coalesce(func.sum(Volume.size_bytes), 0))),
+        "disk": disk_out,
+        "settings": {"accept_jobs": settings.accept_jobs, "storage_quota_gb": settings.storage_quota_gb},
+    }
+
+
+# ---------- settings (D2) ----------
+
+class SettingsIn(BaseModel):
+    accept_jobs: bool
+    max_upload_mb: int = Field(ge=1, le=MAX_UPLOAD_BYTES // 2**20)
+    storage_quota_gb: int | None = Field(default=None, ge=1, le=100_000)
+    version: int  # the version the admin loaded; a newer one in the database means someone else saved meanwhile
+
+
+def _settings_out(db: Session, s: SystemSettings) -> dict:
+    by = db.get(User, s.updated_by) if s.updated_by else None
+    return {"accept_jobs": s.accept_jobs, "max_upload_mb": s.max_upload_mb, "storage_quota_gb": s.storage_quota_gb,
+            "version": s.version, "updated_at": s.updated_at, "updated_by": by.username if by else None,
+            "max_upload_mb_limit": MAX_UPLOAD_BYTES // 2**20}
+
+
+@router.get("/settings")
+def get_settings(_: Principal = Depends(admin_only), db: Session = Depends(get_db)):
+    s = system_settings(db)
+    db.commit()
+    return _settings_out(db, s)
+
+
+@router.put("/settings")
+def put_settings(body: SettingsIn, request: Request, p: Principal = Depends(admin_only), db: Session = Depends(get_db)):
+    s = system_settings(db)
+    db.commit()
+    fields = body.model_dump(exclude={"version"})
+    changed = {k: v for k, v in fields.items() if getattr(s, k) != v}
+    # Compare-and-set in one statement: of two saves based on the same version, exactly one matches.
+    n = db.execute(update(SystemSettings).where(SystemSettings.id == 1, SystemSettings.version == body.version)
+                   .values(**fields, version=body.version + 1, updated_at=datetime.now(timezone.utc), updated_by=p.user.id)
+                   ).rowcount
+    if n == 0:
+        db.rollback()
+        raise HTTPException(409, "Settings were changed by another administrator; reload to see them")
+    audit(db, request, "admin.settings_update", "settings", actor_id=p.user.id, detail=changed)
+    db.commit()
+    db.refresh(s)
+    return _settings_out(db, s)
 
 
 @router.get("/monitor")

@@ -14,7 +14,7 @@ REFRESH_COOKIE = "pbl6_refresh"
 LOGIN_WINDOW_SECONDS = int(os.environ.get("LOGIN_WINDOW_SECONDS", "900"))
 LOGIN_MAX_FAILS_USER_IP = int(os.environ.get("LOGIN_MAX_FAILS_USER_IP", "5"))
 LOGIN_MAX_FAILS_IP = int(os.environ.get("LOGIN_MAX_FAILS_IP", "20"))
-MIN_PASSWORD_LENGTH = 10
+MIN_PASSWORD_LENGTH = 12  # checked when a password is set; older shorter passwords still sign in
 
 BOOTSTRAP_ADMIN_USERNAME = os.environ.get("BOOTSTRAP_ADMIN_USERNAME", "")
 BOOTSTRAP_ADMIN_PASSWORD = os.environ.get("BOOTSTRAP_ADMIN_PASSWORD", "")

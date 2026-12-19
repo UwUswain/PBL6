@@ -1,19 +1,32 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
+import { ErrorState, Loading, useFeedback } from '../../components/Feedback'
 import PatientForm, { PatientInfo } from '../../components/PatientForm'
-import { api, ApiError, type CaseDetail, type CaseSummary, type Patient } from '../../lib/api'
+import VolumeDrop, { volumeProblem, type PendingVolume } from '../../components/VolumeDrop'
+import { api, newRequestKey, uploadFile, type CaseDetail, type CaseSummary, type Patient } from '../../lib/api'
+import { useErrorText } from '../../lib/errors'
 import { useI18n } from '../../lib/i18n'
-import { StatusTag, useFormat } from './common'
+import { StatusTag, useBlockerHint, useFormat } from './common'
 
 export default function PatientPage() {
   const { id = '' } = useParams()
   const { t } = useI18n()
   const f = useFormat()
   const navigate = useNavigate()
+  const today = new Date().toLocaleDateString('en-CA')  // yyyy-mm-dd in local time, for <input max>
+  const fb = useFeedback()
+  const errText = useErrorText()
+  const [loadError, setLoadError] = useState('')
   const [patient, setPatient] = useState<Patient | null>(null)
   const [cases, setCases] = useState<CaseSummary[] | null>(null)
   const [form, setForm] = useState({ study_date: '', notes: '' })
+  const createKey = useRef('')  // kept until the case exists, so a resend cannot make a second one
+  const [creating, setCreating] = useState(false)
+  const [files, setFiles] = useState<PendingVolume[]>([])
+  const [resuming, setResuming] = useState(false)  // the case exists, some files still to upload
+  const [showDeleted, setShowDeleted] = useState(false)
+  const [editRow, setEditRow] = useState<{ id: string; study_date: string; notes: string } | null>(null)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
   const [account, setAccount] = useState<{ username: string; temporary_password: string } | null>(null)
@@ -21,43 +34,108 @@ export default function PatientPage() {
   useEffect(() => { if (account) dialog.current?.showModal() }, [account])
 
   async function issueAccount(reset: boolean) {
-    if (reset && !window.confirm(t('confirmResetPatient'))) return
+    if (reset && await fb.confirm({ title: t('resetPasswordTitle'), body: t('confirmResetPatient'), ok: t('resetPassword') }) === null) return
     setError('')
     try {
       setAccount(await api(`/patients/${id}/account${reset ? '/reset-password' : ''}`, { method: 'POST' }))
       setPatient(await api<Patient>(`/patients/${id}`))
+      fb.toast(reset ? t('toastPasswordReset', { user: `bn-${patient?.code.toLowerCase()}` }) : t('toastAccountIssued'))
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err))
+      setError(errText(err))
     }
   }
 
-  useEffect(() => {
-    api<Patient>(`/patients/${id}`).then(setPatient).catch((e) => setError(e.message))
-    api<CaseSummary[]>(`/patients/${id}/cases`).then(setCases).catch((e) => setError(e.message))
-  }, [id])
+  const loadCases = (deleted = showDeleted) => {
+    setCases(null)
+    api<CaseSummary[]>(`/patients/${id}/cases?deleted=${deleted}`).then(setCases).catch((e) => setLoadError(errText(e)))
+  }
+  const load = () => {
+    setLoadError('')
+    api<Patient>(`/patients/${id}`).then(setPatient).catch((e) => setLoadError(errText(e)))
+    loadCases()
+  }
+  useEffect(load, [id])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function caseAction(run: () => Promise<unknown>, done: string) {
+    setError('')
+    try {
+      await run()
+      fb.toast(done)
+      setEditRow(null)
+      loadCases()
+      setPatient(await api<Patient>(`/patients/${id}`))  // case count
+    } catch (err) {
+      setError(errText(err))
+    }
+  }
+
+  const saveCase = (e: FormEvent) => {
+    e.preventDefault()
+    if (!editRow) return
+    caseAction(() => api(`/cases/${editRow.id}`, { method: 'PATCH',
+      body: JSON.stringify({ study_date: editRow.study_date || null, notes: editRow.notes || null }) }), t('toastCaseSaved'))
+  }
+
+  async function removeCase(c: CaseSummary) {
+    const reason = await fb.confirm({ title: t('deleteCaseTitle', { date: f.date(c.study_date ?? c.created_at) }), body: t('deleteCaseBody'),
+      ok: t('deleteCase'), danger: true, input: { label: t('deleteReason'), minLength: 3 } })
+    if (reason) caseAction(() => api(`/cases/${c.id}/delete`, { method: 'POST', body: JSON.stringify({ reason }) }), t('toastCaseDeleted'))
+  }
+
+  const blockerHint = useBlockerHint()
 
   async function remove() {
-    const reason = window.prompt(t('deleteReasonPrompt'))?.trim()
+    const reason = await fb.confirm({ title: t('deletePatientTitle'), body: t('deleteReasonPrompt'), ok: t('deletePatient'), danger: true,
+      input: { label: t('deleteReason'), minLength: 3 } })
     if (!reason) return
     setError('')
     try {
       await api(`/patients/${id}/delete`, { method: 'POST', body: JSON.stringify({ reason }) })
+      fb.toast(t('toastPatientDeleted', { code: patient?.code ?? '' }))
       navigate('/doctor')
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err))
+      setError(errText(err))
     }
   }
 
   async function create(e: FormEvent) {
     e.preventDefault()
+    if (creating) return
+    const problem = volumeProblem(files)
+    if (problem) { setError(t(problem)); return }
+    createKey.current ||= newRequestKey()
+    setCreating(true)
+    setError('')
     try {
+      // Same key on a retry: the server answers with the case made the first time, so only the missing files go up.
       const c = await api<CaseDetail>(`/patients/${id}/cases`, {
         method: 'POST',
+        headers: { 'Idempotency-Key': createKey.current },
         body: JSON.stringify({ study_date: form.study_date || null, notes: form.notes || null }),
       })
+      let list = files
+      const set = (key: number, change: Partial<PendingVolume>) => { list = list.map((x) => (x.key === key ? { ...x, ...change } : x)); setFiles(list) }
+      for (const x of files.filter((v) => !v.done)) {
+        set(x.key, { progress: 0, error: '' })
+        try {
+          await uploadFile(`/cases/${c.id}/volumes/${x.seq}`, x.file, (p) => set(x.key, { progress: p }))
+          set(x.key, { done: true })
+        } catch (err) {
+          set(x.key, { error: errText(err) })
+        }
+      }
+      if (list.some((x) => !x.done)) {
+        setResuming(true)
+        setError(t('dropSomeFailed'))
+        loadCases()
+        return
+      }
+      createKey.current = ''
       navigate(`/doctor/cases/${c.id}`)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err))
+      setError(errText(err))
+    } finally {
+      setCreating(false)
     }
   }
 
@@ -66,6 +144,7 @@ export default function PatientPage() {
       <p><Link to="/doctor">← {t('navPatients')}</Link></p>
       <h1>{patient?.full_name ? `${patient.full_name} (${patient.code})` : t('patientTitle', { code: patient?.code ?? '…' })}</h1>
       {error && <p className="form-error" role="alert">{error}</p>}
+      {loadError && <ErrorState message={loadError} onRetry={load} />}
       <dialog ref={dialog} onClose={() => setAccount(null)} aria-labelledby="acc-title">
         {account && (
           <>
@@ -85,22 +164,63 @@ export default function PatientPage() {
       <div>
       <form className="card inline-form" onSubmit={create}>
         <h2>{t('newCase')}</h2>
-        <label>{t('studyDate')}<input type="date" value={form.study_date} onChange={(e) => setForm({ ...form, study_date: e.target.value })} /></label>
-        <label className="span-2">{t('notes')}<input value={form.notes} maxLength={2000} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
-        <button className="btn-primary">{t('newCase')}</button>
+        {/* Locked once the case exists: a resend returns that case, so a changed date here would be silently ignored. */}
+        <label>{t('studyDate')}<input type="date" max={today} value={form.study_date} disabled={resuming} onChange={(e) => setForm({ ...form, study_date: e.target.value })} /></label>
+        <label className="span-2">{t('notes')}<input value={form.notes} maxLength={2000} disabled={resuming} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
+        <div className="span-all"><VolumeDrop items={files} onChange={setFiles} disabled={creating} /></div>
+        <button className="btn-primary" disabled={creating}>
+          {creating && files.length ? t('uploading')
+            : files.some((x) => !x.done) ? t(resuming ? 'dropResume' : 'dropCreateUpload', { n: files.filter((x) => !x.done).length })
+            : resuming ? t('open') : t('newCase')}
+        </button>
       </form>
+      <div className="list-toolbar">
+        <button type="button" className="btn-small" onClick={() => { setShowDeleted(!showDeleted); setEditRow(null); loadCases(!showDeleted) }}>
+          {showDeleted ? t('showActiveCases') : t('showDeletedCases')}
+        </button>
+      </div>
       <div className="card table-wrap">
-        {!cases ? <p className="muted pad">{t('loading')}</p> : cases.length === 0 ? <p className="muted pad">{t('noCases')}</p> : (
+        {!cases ? <Loading /> : cases.length === 0 ? <p className="muted pad">{showDeleted ? t('noDeletedCases') : t('noCases')}</p> : (
           <table>
-            <thead><tr><th>{t('studyDate')}</th><th>{t('status')}</th><th>{t('notes')}</th><th>{t('updated')}</th><th /></tr></thead>
+            <thead><tr><th>{t('studyDate')}</th><th>{t('status')}</th><th>{t('notes')}</th><th>{showDeleted ? '' : t('updated')}</th><th /></tr></thead>
             <tbody>
-              {cases.map((c) => (
+              {cases.map((c) => editRow?.id === c.id ? (
+                <tr key={c.id}>
+                  <td colSpan={5}>
+                    <form className="inline-form case-edit" onSubmit={saveCase}>
+                      <label>{t('studyDate')}<input type="date" max={today} value={editRow.study_date} onChange={(e) => setEditRow({ ...editRow, study_date: e.target.value })} /></label>
+                      <label className="span-2">{t('notes')}<input value={editRow.notes} maxLength={2000} onChange={(e) => setEditRow({ ...editRow, notes: e.target.value })} /></label>
+                      <div className="row-actions">
+                        <button type="button" className="btn-small" onClick={() => setEditRow(null)}>{t('cancel')}</button>
+                        <button className="btn-primary">{t('save')}</button>
+                      </div>
+                    </form>
+                  </td>
+                </tr>
+              ) : (
                 <tr key={c.id}>
                   <td>{f.date(c.study_date)}</td>
-                  <td><StatusTag status={c.status} /></td>
+                  <td>
+                    <StatusTag status={c.status} />
+                    {!showDeleted && blockerHint(c) && <div className="muted small">{blockerHint(c)}</div>}
+                  </td>
                   <td className="muted">{c.notes}</td>
-                  <td>{f.time(c.updated_at)}</td>
-                  <td><Link className="btn-small" to={`/doctor/cases/${c.id}`}>{t('open')}</Link></td>
+                  <td className={showDeleted ? 'muted small' : undefined}>
+                    {showDeleted ? t('deletedOn', { date: f.date(c.deleted_at ?? null), reason: c.delete_reason ?? '' }) : f.time(c.updated_at)}
+                  </td>
+                  <td>
+                    <div className="row-actions nowrap">
+                      {showDeleted ? (
+                        <button type="button" className="btn-small" onClick={() => caseAction(() => api(`/cases/${c.id}/restore`, { method: 'POST' }), t('toastCaseRestored'))}>{t('restorePatient')}</button>
+                      ) : (
+                        <>
+                          <Link className="btn-small" to={`/doctor/cases/${c.id}`}>{t('open')}</Link>
+                          <button type="button" className="btn-small" onClick={() => setEditRow({ id: c.id, study_date: c.study_date?.slice(0, 10) ?? '', notes: c.notes ?? '' })}>{t('editCase')}</button>
+                          <button type="button" className="btn-small" onClick={() => removeCase(c)}>{t('deleteCase')}</button>
+                        </>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -114,6 +234,7 @@ export default function PatientPage() {
           onSubmit={async (body) => {
             setPatient(await api<Patient>(`/patients/${id}`, { method: 'PATCH', body: JSON.stringify(body) }))
             setEditing(false)
+            fb.toast(t('toastPatientSaved'))
           }} />
       ) : (
         <div className="card">

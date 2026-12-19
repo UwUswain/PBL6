@@ -192,6 +192,134 @@ class ClinicalFlowTest(unittest.TestCase):
         queue = self.c.get("/api/v1/cases?status=awaiting_review", headers=self.doc_a).json()
         self.assertIn(cid, [c["id"] for c in queue])
 
+    def test_case_idempotent_create_edit_delete_restore(self):
+        pt, _ = self.new_case("PT-CASE")
+        url = f"/api/v1/patients/{pt['id']}/cases"
+        # Same key twice (double click, retry after a lost reply) -> one case.
+        key = {**self.doc_a, "Idempotency-Key": "k-PT-CASE-1"}
+        first = self.c.post(url, headers=key, json={"notes": "lần 1"})
+        again = self.c.post(url, headers=key, json={"notes": "lần 1"})
+        self.assertEqual((first.status_code, again.json()["id"]), (201, first.json()["id"]))
+        self.assertEqual(len(self.c.get(url, headers=self.doc_a).json()), 2)  # new_case's + this one
+        _, other = self.new_case("PT-CASE-2")
+        self.assertEqual(self.c.post(f"/api/v1/patients/{other['patient_id']}/cases", headers=key, json={}).status_code, 409)
+        # Keys are per doctor: doc_b's identical key is unrelated.
+        pt_b = self.c.post("/api/v1/patients", headers=self.doc_b, json={"code": "PT-CASE-B"}).json()
+        r = self.c.post(f"/api/v1/patients/{pt_b['id']}/cases", headers={**self.doc_b, "Idempotency-Key": "k-PT-CASE-1"}, json={})
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(self.c.post(url, headers=self.doc_a, json={"study_date": "2999-01-01"}).status_code, 422)
+
+        cid = first.json()["id"]
+        r = self.c.patch(f"/api/v1/cases/{cid}", headers=self.doc_a, json={"study_date": "2026-12-01"})
+        self.assertEqual((r.status_code, r.json()["study_date"][:10], r.json()["notes"]), (200, "2026-12-01", "lần 1"))
+        self.assertEqual(self.c.patch(f"/api/v1/cases/{cid}", headers=self.doc_b, json={"notes": "x"}).status_code, 404)
+
+        # Delete: reason required, hidden from lists, listed under deleted, restorable.
+        self.assertEqual(self.c.post(f"/api/v1/cases/{cid}/delete", headers=self.doc_a, json={"reason": "x"}).status_code, 422)
+        r = self.c.post(f"/api/v1/cases/{cid}/delete", headers=self.doc_a, json={"reason": "Tạo nhầm"})
+        self.assertEqual((r.status_code, r.json()["delete_reason"]), (200, "Tạo nhầm"))
+        self.assertEqual(self.c.get(f"/api/v1/cases/{cid}", headers=self.doc_a).status_code, 404)
+        self.assertNotIn(cid, [c["id"] for c in self.c.get(url, headers=self.doc_a).json()])
+        self.assertEqual([c["id"] for c in self.c.get(url + "?deleted=true", headers=self.doc_a).json()], [cid])
+        self.assertEqual(self.c.get(f"/api/v1/patients/{pt['id']}", headers=self.doc_a).json()["case_count"], 1)
+        self.assertEqual(self.c.post(f"/api/v1/cases/{cid}/restore", headers=self.doc_b).status_code, 404)
+        self.assertEqual(self.c.post(f"/api/v1/cases/{cid}/restore", headers=self.doc_a).status_code, 200)
+        self.assertEqual(self.c.post(f"/api/v1/cases/{cid}/restore", headers=self.doc_a).status_code, 404)  # not deleted now
+        actions = {e["action"] for e in self.c.get("/api/v1/admin/audit-events", headers=self.admin).json()
+                   if e["resource_id"] == cid}
+        self.assertTrue({"case.create", "case.update", "case.delete", "case.restore"} <= actions, actions)
+
+    def test_run_blockers_and_delete_guards(self):
+        self.add_model("m1")
+        pt, case = self.new_case("PT-BLOCK")
+        cid = case["id"]
+        self.assertEqual(case["run_blockers"], ["missing:DWI", "missing:ADC"])
+        self.upload(cid, "dwi", DWI)
+        listed = self.c.get(f"/api/v1/patients/{pt['id']}/cases", headers=self.doc_a).json()
+        self.assertEqual(listed[0]["run_blockers"], ["missing:ADC"])
+        self.upload(cid, "adc", ADC)
+        self.assertEqual(self.c.get(f"/api/v1/cases/{cid}", headers=self.doc_a).json()["run_blockers"], [])
+        job = self.c.post(f"/api/v1/cases/{cid}/jobs", headers=self.doc_a, json={"model_name": "m1"}).json()
+        self.assertEqual(self.c.get(f"/api/v1/cases/{cid}", headers=self.doc_a).json()["run_blockers"], ["job_active"])
+        # A queued job and an approval each block deletion.
+        self.assertEqual(self.c.post(f"/api/v1/cases/{cid}/delete", headers=self.doc_a, json={"reason": "thử"}).status_code, 409)
+        self.c.post(f"/api/v1/jobs/{job['id']}/cancel", headers=self.doc_a)
+        mask = self.add_mask(cid)
+        self.c.post(f"/api/v1/cases/{cid}/approve", headers=self.doc_a, json={"mask_version_id": mask})
+        self.assertEqual(self.c.get(f"/api/v1/cases/{cid}", headers=self.doc_a).json()["run_blockers"], ["approved"])
+        r = self.c.post(f"/api/v1/cases/{cid}/delete", headers=self.doc_a, json={"reason": "thử"})
+        self.assertEqual((r.status_code, r.json()["detail"]), (409, "Withdraw the approval before deleting"))
+        r = self.c.patch(f"/api/v1/cases/{cid}", headers=self.doc_a, json={"notes": "sửa sau duyệt"})
+        self.assertEqual(r.status_code, 200)  # date and note may still be corrected
+
+    def test_run_blockers_follow_an_available_model(self):
+        """The study page lets the doctor pick any model the worker can run, so the lists must not say "no model"
+        just because the default one has no weights on this machine."""
+        from app.db import SessionLocal
+        from app.models import ModelEntry
+
+        with SessionLocal() as db:
+            before = {m.name: (m.available, m.is_default) for m in db.query(ModelEntry)}
+            for m in db.query(ModelEntry):
+                m.available, m.is_default = False, False
+            db.add(ModelEntry(name="zz_default", label="d", modalities=["dwi", "adc"], required=["dwi", "adc"], available=False, is_default=True))
+            db.add(ModelEntry(name="zz_dwi_only", label="o", modalities=["dwi"], required=["dwi"], available=True, is_default=False))
+            db.add(ModelEntry(name="zz_aaa_flair", label="f", modalities=["dwi", "adc", "flair"], required=["dwi", "adc", "flair"],
+                              available=True, is_default=False))  # first by name, but needs more uploads
+            db.commit()
+        try:
+            pt, case = self.new_case("PT-MODEL")
+            self.assertEqual(case["run_blockers"], ["missing:DWI"])  # the runnable model that needs the fewest uploads
+            with SessionLocal() as db:
+                db.get(ModelEntry, "zz_dwi_only").available = False
+                db.get(ModelEntry, "zz_aaa_flair").available = False
+                db.commit()
+            got = self.c.get(f"/api/v1/cases/{case['id']}", headers=self.doc_a).json()["run_blockers"]
+            self.assertIn("no_model", got)  # nothing the worker can run
+        finally:
+            with SessionLocal() as db:
+                for name in ("zz_default", "zz_dwi_only", "zz_aaa_flair"):
+                    db.delete(db.get(ModelEntry, name))
+                db.commit()
+                for m in db.query(ModelEntry):
+                    m.available, m.is_default = before[m.name]
+                db.commit()
+
+    def test_paging_search_and_status_counts(self):
+        doc = self._make_doctor(self.admin, "doc.page")  # a fresh doctor: counts and totals are exact
+        ids = []
+        for i in range(5):
+            pt = self.c.post("/api/v1/patients", headers=doc, json={"code": f"PG-{i}", "full_name": f"Trang {i}"}).json()
+            ids.append(pt["id"])
+            self.c.post(f"/api/v1/patients/{pt['id']}/cases", headers=doc, json={})
+        # Pages: 2 + 2 + 1, no overlap, total in the header; no limit = everything, as before.
+        seen = []
+        for offset in (0, 2, 4):
+            r = self.c.get(f"/api/v1/patients?limit=2&offset={offset}", headers=doc)
+            self.assertEqual(r.headers["X-Total-Count"], "5")
+            seen += [p["id"] for p in r.json()]
+        self.assertEqual(sorted(seen), sorted(ids))
+        self.assertEqual(len(self.c.get("/api/v1/patients", headers=doc).json()), 5)
+        r = self.c.get("/api/v1/patients?q=Trang 3&limit=2", headers=doc)
+        self.assertEqual((r.headers["X-Total-Count"], r.json()[0]["code"]), ("1", "PG-3"))
+        self.assertEqual(self.c.get("/api/v1/patients?limit=0", headers=doc).status_code, 422)
+        self.assertEqual(self.c.get("/api/v1/patients?limit=101", headers=doc).status_code, 422)
+
+        # Cases: search by patient name, several statuses at once, counts per status.
+        r = self.c.get("/api/v1/cases?q=Trang 1", headers=doc)
+        self.assertEqual(([c["patient_code"] for c in r.json()], r.headers["X-Total-Count"]), (["PG-1"], "1"))
+        r = self.c.get("/api/v1/cases?limit=2", headers=doc)
+        self.assertEqual((len(r.json()), r.headers["X-Total-Count"]), (2, "5"))
+        self.assertEqual(self.c.get("/api/v1/cases/counts", headers=doc).json(), {"draft": 5})
+        self.c.post(f"/api/v1/patients/{ids[0]}/delete", headers=doc, json={"reason": "thử đếm"})
+        self.assertEqual(self.c.get("/api/v1/cases/counts", headers=doc).json(), {"draft": 4})  # deleted patient's cases drop out
+        self.assertEqual(len(self.c.get("/api/v1/cases?status=draft,ready", headers=doc).json()), 4)
+        self.assertEqual(self.c.get("/api/v1/cases?status=ready", headers=doc).json(), [])
+        # Another doctor's counts cover only their own cases.
+        from collections import Counter
+        b_cases = self.c.get("/api/v1/cases", headers=self.doc_b).json()
+        self.assertEqual(self.c.get("/api/v1/cases/counts", headers=self.doc_b).json(), dict(Counter(c["status"] for c in b_cases)))
+
     def test_admin_monitor(self):
         import sys
         import uuid
