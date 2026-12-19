@@ -210,12 +210,17 @@ def _inputs_locked(db: Session, c: Case) -> bool:
 
 
 def _run_blockers(db: Session, cases: list[Case]) -> dict[uuid.UUID, list[str]]:
-    """What stops the default model from running on each case, read before the doctor presses Run (C3).
-    shortcut: checks the default model only; a case page with a model picker re-checks on start_job anyway."""
+    """What stops the AI from running on each case, read before the doctor presses Run (C3).
+    Judged on the default model when the worker can run it; otherwise, per case, on the runnable model that needs the
+    fewest uploads (the study page lets the doctor pick any available model). "no_model" only when none can run.
+    shortcut: start_job re-checks the model actually chosen."""
     ids = [c.id for c in cases]
     if not ids:
         return {}
-    model = db.scalar(select(ModelEntry).order_by(ModelEntry.is_default.desc(), ModelEntry.name).limit(1))
+    entries = db.scalars(select(ModelEntry).order_by(ModelEntry.is_default.desc(), ModelEntry.name)).all()
+    runnable = [m for m in entries if m.available]
+    if runnable and runnable[0].is_default:
+        runnable = runnable[:1]  # the default can run: lists follow it, as the study page preselects it
     have: dict[uuid.UUID, set[str]] = {}
     for case_id, modality in db.execute(select(Volume.case_id, Volume.modality).where(Volume.case_id.in_(ids))):
         have.setdefault(case_id, set()).add(modality)
@@ -224,9 +229,13 @@ def _run_blockers(db: Session, cases: list[Case]) -> dict[uuid.UUID, list[str]]:
     paused = not system_settings(db).accept_jobs
     out = {}
     for c in cases:
-        reasons = [f"missing:{m.upper()}" for m in (model.required if model else ["dwi", "adc"]) if m not in have.get(c.id, set())]
-        if model is None or not model.available:
-            reasons.append("no_model")
+        got = have.get(c.id, set())
+        if runnable:
+            need = min(([m for m in mo.required if m not in got] for mo in runnable), key=len)
+            reasons = [f"missing:{m.upper()}" for m in need]
+        else:
+            fallback = entries[0].required if entries else ["dwi", "adc"]
+            reasons = [f"missing:{m.upper()}" for m in fallback if m not in got] + ["no_model"]
         if paused:
             reasons.append("jobs_paused")
         if c.id in busy:

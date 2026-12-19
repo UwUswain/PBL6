@@ -252,6 +252,39 @@ class ClinicalFlowTest(unittest.TestCase):
         r = self.c.patch(f"/api/v1/cases/{cid}", headers=self.doc_a, json={"notes": "sửa sau duyệt"})
         self.assertEqual(r.status_code, 200)  # date and note may still be corrected
 
+    def test_run_blockers_follow_an_available_model(self):
+        """The study page lets the doctor pick any model the worker can run, so the lists must not say "no model"
+        just because the default one has no weights on this machine."""
+        from app.db import SessionLocal
+        from app.models import ModelEntry
+
+        with SessionLocal() as db:
+            before = {m.name: (m.available, m.is_default) for m in db.query(ModelEntry)}
+            for m in db.query(ModelEntry):
+                m.available, m.is_default = False, False
+            db.add(ModelEntry(name="zz_default", label="d", modalities=["dwi", "adc"], required=["dwi", "adc"], available=False, is_default=True))
+            db.add(ModelEntry(name="zz_dwi_only", label="o", modalities=["dwi"], required=["dwi"], available=True, is_default=False))
+            db.add(ModelEntry(name="zz_aaa_flair", label="f", modalities=["dwi", "adc", "flair"], required=["dwi", "adc", "flair"],
+                              available=True, is_default=False))  # first by name, but needs more uploads
+            db.commit()
+        try:
+            pt, case = self.new_case("PT-MODEL")
+            self.assertEqual(case["run_blockers"], ["missing:DWI"])  # the runnable model that needs the fewest uploads
+            with SessionLocal() as db:
+                db.get(ModelEntry, "zz_dwi_only").available = False
+                db.get(ModelEntry, "zz_aaa_flair").available = False
+                db.commit()
+            got = self.c.get(f"/api/v1/cases/{case['id']}", headers=self.doc_a).json()["run_blockers"]
+            self.assertIn("no_model", got)  # nothing the worker can run
+        finally:
+            with SessionLocal() as db:
+                for name in ("zz_default", "zz_dwi_only", "zz_aaa_flair"):
+                    db.delete(db.get(ModelEntry, name))
+                db.commit()
+                for m in db.query(ModelEntry):
+                    m.available, m.is_default = before[m.name]
+                db.commit()
+
     def test_paging_search_and_status_counts(self):
         doc = self._make_doctor(self.admin, "doc.page")  # a fresh doctor: counts and totals are exact
         ids = []
