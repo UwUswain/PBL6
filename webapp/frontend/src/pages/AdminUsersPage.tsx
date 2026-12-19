@@ -54,7 +54,7 @@ export default function AdminUsersPage() {
         </label>
         <label>{t('role')}
           <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>
-            {(['doctor', 'patient', 'admin'] as Role[]).map((r) => <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>)}
+            {(['doctor', 'admin'] as Role[]).map((r) => <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>)}
           </select>
         </label>
         <button className="btn-primary" disabled={!form.username || !form.display_name}>{t('createUser')}</button>

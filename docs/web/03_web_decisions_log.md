@@ -63,6 +63,11 @@
 | 10/12 | **Bảng màu y tế làm mặc định**: xanh `#2563EB` cho nút và liên kết, teal `#0D9488` cho mục đang chọn, cyan `#38BDF8` cho tiến trình AI, nền `#F8FAFC`, chữ `#0F172A`; màu riêng cho thành công, cảnh báo, lỗi, thông tin. Nút "Màu sắc" vẫn cho đổi sang Ngọc, Đỏ, Xám than và nền Tự động, Sáng, Tối (lưu trên trình duyệt; trang ca chụp mặc định nền tối). Thay quy tắc đen–đỏ, không xanh–trắng ngày 25/11 | Gợi cảm giác tin cậy, sạch, quen với web y tế; mỗi người vẫn đổi được |
 | 10/12 | Bố cục và chữ theo hướng IBM: font **IBM Plex Sans** (OFL 1.1, để sẵn trong `webapp/frontend/src/fonts`), menu bên trái, góc vuông; trang ca chụp 3 cột (ảnh và chạy AI, viewer, kết quả và duyệt) | Tham khảo `awesome-design-md`; font có đủ dấu tiếng Việt, không cần mạng |
 | 10/12 | Tên trên giao diện: **"Stroke MRI"** ở cả hai ngôn ngữ (web mới và web cũ), bỏ "PBL6 …" | Ngắn, dễ nhớ |
+| 18/12 | Nâng cấp nghiệp vụ cơ bản theo đối chiếu với đồ án hwolp ([08_doi_chieu_nghiep_vu.md](08_doi_chieu_nghiep_vu.md)); chấm từng nghiệp vụ theo 7 tiêu chí, hòa thì giữ của nhóm. Phần nhận diện nhồi máu do Long làm, không đụng | Tham khảo cái tốt hơn, không bỏ chức năng riêng của nhóm |
+| 18/12 | **Giữ xóa mềm** bệnh nhân (hwolp xóa hẳn) và **mã bệnh nhân duy nhất toàn hệ thống** (hwolp chỉ duy nhất theo bác sĩ) | Không xóa cứng dữ liệu y tế; tài khoản bệnh nhân là `bn-<mã>` nên mã không được trùng |
+| 18/12 | Admin **không tạo tài khoản bệnh nhân** và **không đổi vai trò** từ hoặc sang bệnh nhân; vẫn khóa/mở được | Bệnh nhân bị đổi thành bác sĩ sẽ xem được dữ liệu lâm sàng; tài khoản bệnh nhân phải gắn với hồ sơ do bác sĩ cấp |
+| 18/12 | Mật khẩu mới tối thiểu **12 ký tự** (trước là 10). Mật khẩu cũ ngắn hơn vẫn đăng nhập được, chỉ áp khi đặt mật khẩu mới | Theo mức của đồ án tham khảo; không bắt mọi người đổi ngay |
+| 18/12 | Sửa lỗi **hai tab cùng làm mới phiên thì bị đăng xuất**: khóa dùng chung giữa các tab (Web Locks) khi gọi `/auth/refresh`. Đã tái hiện bằng trình duyệt thật: không khóa thì mất phiên ở vòng đầu, có khóa thì vẫn đăng nhập sau 5 vòng | Refresh token xoay vòng: tab thứ hai gửi token đã dùng, server coi là bị đánh cắp và thu hồi cả phiên. Web Locks chỉ có trên HTTPS hoặc localhost |
 
 ## 2. Việc đang dở
 

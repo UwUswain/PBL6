@@ -56,6 +56,9 @@ def update_user(user_id: uuid.UUID, body: UserUpdateIn, request: Request, p: Pri
     user = _get_user(db, user_id)
     if user.id == p.user.id and (body.is_active is False or (body.role and body.role != "admin")):
         raise HTTPException(400, "You cannot disable or demote your own account")
+    if body.role and body.role != user.role and "patient" in (body.role, user.role):
+        # A patient promoted to staff would see clinical data; a staff account turned patient has no record.
+        raise HTTPException(400, "Patient accounts cannot change role")
     changes = body.model_dump(exclude_none=True)
     for field, value in changes.items():
         setattr(user, field, value)

@@ -43,7 +43,7 @@ export default function ChangePasswordPage() {
             <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required autoFocus />
           </label>
           <label>{t('newPassword')}
-            <input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" minLength={10} required aria-describedby="pw-rule" />
+            <input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" minLength={12} required aria-describedby="pw-rule" />
           </label>
           <p id="pw-rule" className="muted small">{t('passwordRule')}</p>
           <label>{t('confirmPassword')}

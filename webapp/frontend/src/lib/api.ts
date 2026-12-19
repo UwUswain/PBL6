@@ -49,11 +49,16 @@ function take(t: TokenOut): User {
   return t.user
 }
 
-/** Uses the refresh cookie; one refresh at a time even if many requests hit 401 together. */
-export function refreshSession(): Promise<User | null> {
-  refreshing ??= fetch('/api/v1/auth/refresh', { method: 'POST' })
+const doRefresh = (): Promise<User | null> =>
+  fetch('/api/v1/auth/refresh', { method: 'POST' })
     .then((r) => (r.ok ? r.json().then(take) : null))
     .catch(() => null)
+
+/** Uses the refresh cookie; one refresh at a time even if many requests hit 401 together.
+ * The lock spans all tabs: two tabs sending the same rotated cookie would look like token theft and end the session.
+ * shortcut: Web Locks exist only on https or localhost; plain-http LAN access falls back to one refresh per tab. */
+export function refreshSession(): Promise<User | null> {
+  refreshing ??= (navigator.locks ? navigator.locks.request('pbl6-auth-refresh', doRefresh) : doRefresh())
     .finally(() => { refreshing = null })
   return refreshing
 }
