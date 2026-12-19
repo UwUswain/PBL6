@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
+import { ErrorState, Loading, useFeedback } from '../../components/Feedback'
 import PatientForm, { PatientInfo } from '../../components/PatientForm'
-import { api, ApiError, type CaseDetail, type CaseSummary, type Patient } from '../../lib/api'
+import { api, type CaseDetail, type CaseSummary, type Patient } from '../../lib/api'
+import { useErrorText } from '../../lib/errors'
 import { useI18n } from '../../lib/i18n'
 import { StatusTag, useFormat } from './common'
 
@@ -11,6 +13,9 @@ export default function PatientPage() {
   const { t } = useI18n()
   const f = useFormat()
   const navigate = useNavigate()
+  const fb = useFeedback()
+  const errText = useErrorText()
+  const [loadError, setLoadError] = useState('')
   const [patient, setPatient] = useState<Patient | null>(null)
   const [cases, setCases] = useState<CaseSummary[] | null>(null)
   const [form, setForm] = useState({ study_date: '', notes: '' })
@@ -21,30 +26,35 @@ export default function PatientPage() {
   useEffect(() => { if (account) dialog.current?.showModal() }, [account])
 
   async function issueAccount(reset: boolean) {
-    if (reset && !window.confirm(t('confirmResetPatient'))) return
+    if (reset && await fb.confirm({ title: t('resetPasswordTitle'), body: t('confirmResetPatient'), ok: t('resetPassword') }) === null) return
     setError('')
     try {
       setAccount(await api(`/patients/${id}/account${reset ? '/reset-password' : ''}`, { method: 'POST' }))
       setPatient(await api<Patient>(`/patients/${id}`))
+      fb.toast(reset ? t('toastPasswordReset', { user: `bn-${patient?.code.toLowerCase()}` }) : t('toastAccountIssued'))
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err))
+      setError(errText(err))
     }
   }
 
-  useEffect(() => {
-    api<Patient>(`/patients/${id}`).then(setPatient).catch((e) => setError(e.message))
-    api<CaseSummary[]>(`/patients/${id}/cases`).then(setCases).catch((e) => setError(e.message))
-  }, [id])
+  const load = () => {
+    setLoadError('')
+    api<Patient>(`/patients/${id}`).then(setPatient).catch((e) => setLoadError(errText(e)))
+    api<CaseSummary[]>(`/patients/${id}/cases`).then(setCases).catch((e) => setLoadError(errText(e)))
+  }
+  useEffect(load, [id])  // eslint-disable-line react-hooks/exhaustive-deps
 
   async function remove() {
-    const reason = window.prompt(t('deleteReasonPrompt'))?.trim()
+    const reason = await fb.confirm({ title: t('deletePatientTitle'), body: t('deleteReasonPrompt'), ok: t('deletePatient'), danger: true,
+      input: { label: t('deleteReason'), minLength: 3 } })
     if (!reason) return
     setError('')
     try {
       await api(`/patients/${id}/delete`, { method: 'POST', body: JSON.stringify({ reason }) })
+      fb.toast(t('toastPatientDeleted', { code: patient?.code ?? '' }))
       navigate('/doctor')
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err))
+      setError(errText(err))
     }
   }
 
@@ -57,7 +67,7 @@ export default function PatientPage() {
       })
       navigate(`/doctor/cases/${c.id}`)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err))
+      setError(errText(err))
     }
   }
 
@@ -66,6 +76,7 @@ export default function PatientPage() {
       <p><Link to="/doctor">← {t('navPatients')}</Link></p>
       <h1>{patient?.full_name ? `${patient.full_name} (${patient.code})` : t('patientTitle', { code: patient?.code ?? '…' })}</h1>
       {error && <p className="form-error" role="alert">{error}</p>}
+      {loadError && <ErrorState message={loadError} onRetry={load} />}
       <dialog ref={dialog} onClose={() => setAccount(null)} aria-labelledby="acc-title">
         {account && (
           <>
@@ -90,7 +101,7 @@ export default function PatientPage() {
         <button className="btn-primary">{t('newCase')}</button>
       </form>
       <div className="card table-wrap">
-        {!cases ? <p className="muted pad">{t('loading')}</p> : cases.length === 0 ? <p className="muted pad">{t('noCases')}</p> : (
+        {!cases ? <Loading /> : cases.length === 0 ? <p className="muted pad">{t('noCases')}</p> : (
           <table>
             <thead><tr><th>{t('studyDate')}</th><th>{t('status')}</th><th>{t('notes')}</th><th>{t('updated')}</th><th /></tr></thead>
             <tbody>
@@ -114,6 +125,7 @@ export default function PatientPage() {
           onSubmit={async (body) => {
             setPatient(await api<Patient>(`/patients/${id}`, { method: 'PATCH', body: JSON.stringify(body) }))
             setEditing(false)
+            fb.toast(t('toastPatientSaved'))
           }} />
       ) : (
         <div className="card">

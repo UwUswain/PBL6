@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
+import { ErrorState, Loading, useFeedback } from '../../components/Feedback'
 import PatientForm from '../../components/PatientForm'
-import { api, ApiError, type Patient } from '../../lib/api'
+import { api, type Patient } from '../../lib/api'
+import { useErrorText } from '../../lib/errors'
 import { useI18n, type Key } from '../../lib/i18n'
 import { useFormat } from './common'
 
 export default function PatientsPage() {
   const { t } = useI18n()
   const f = useFormat()
+  const fb = useFeedback()
+  const errText = useErrorText()
+  const [loadError, setLoadError] = useState('')
   const [q, setQ] = useState('')
   const [deleted, setDeleted] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -16,7 +21,8 @@ export default function PatientsPage() {
   const [error, setError] = useState('')
 
   const load = (query = q, del = deleted) =>
-    api<Patient[]>(`/patients?q=${encodeURIComponent(query)}&deleted=${del}`).then(setPatients).catch((e) => setError(e.message))
+    api<Patient[]>(`/patients?q=${encodeURIComponent(query)}&deleted=${del}`)
+      .then((list) => { setPatients(list); setLoadError('') }).catch((e) => setLoadError(errText(e)))
   useEffect(() => { load('') }, [])  // eslint-disable-line react-hooks/exhaustive-deps
 
   async function restore(p: Patient) {
@@ -24,8 +30,9 @@ export default function PatientsPage() {
     try {
       await api(`/patients/${p.id}/restore`, { method: 'POST' })
       await load()
+      fb.toast(t('toastPatientRestored', { code: p.code }))
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err))
+      setError(errText(err))
     }
   }
 
@@ -48,12 +55,13 @@ export default function PatientsPage() {
             await api('/patients', { method: 'POST', body: JSON.stringify(body) })
             setAdding(false)
             await load()
+            fb.toast(t('toastPatientAdded', { code: String(body.code) }))
           }} />
       )}
       {error && <p className="form-error" role="alert">{error}</p>}
 
       <div className="card table-wrap">
-        {!patients ? <p className="muted pad">{t('loading')}</p> : patients.length === 0 ? <p className="muted pad">{t('noPatients')}</p> : (
+        {!patients ? (loadError ? <ErrorState message={loadError} onRetry={() => load()} /> : <Loading />) : patients.length === 0 ? <p className="muted pad">{t('noPatients')}</p> : (
           <table>
             <thead>
               <tr>

@@ -1,6 +1,8 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import type { ReactNode } from 'react'
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
 
 import AppShell from './components/AppShell'
+import { ErrorBoundary, FeedbackProvider } from './components/Feedback'
 import { AuthProvider } from './lib/auth'
 import { I18nProvider } from './lib/i18n'
 import AdminAuditPage from './pages/AdminAuditPage'
@@ -20,8 +22,10 @@ import { Guard, HomeRedirect, SignedIn } from './routes'
 export default function App() {
   return (
     <I18nProvider>
+      <FeedbackProvider>
       <AuthProvider>
         <BrowserRouter>
+          <PageBoundary>
           <Routes>
             <Route path="/" element={<HomeRedirect />} />
             <Route path="/login" element={<LoginPage />} />
@@ -42,8 +46,15 @@ export default function App() {
             <Route path="/403" element={<Message text="forbidden" />} />
             <Route path="*" element={<Message text="notFound" />} />
           </Routes>
+          </PageBoundary>
         </BrowserRouter>
       </AuthProvider>
+      </FeedbackProvider>
     </I18nProvider>
   )
+}
+
+/** A crash on one page shows a message instead of a blank app; going to another page clears it. */
+function PageBoundary({ children }: { children: ReactNode }) {
+  return <ErrorBoundary key={useLocation().pathname}>{children}</ErrorBoundary>
 }

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 
-import { ApiError, type Patient } from '../lib/api'
+import type { Patient } from '../lib/api'
+import { useErrorText } from '../lib/errors'
 import { useI18n, type Key } from '../lib/i18n'
 
 const IDENTITY = ['full_name', 'date_of_birth', 'sex'] as const
@@ -31,6 +32,7 @@ export default function PatientForm({ initial, mode, submitLabel, onSubmit, onCa
   onCancel?: () => void
 }) {
   const { t } = useI18n()
+  const errText = useErrorText()
   const fields: Field[] = mode === 'contact' ? [...CONTACT] : [...(mode === 'create' ? ['code' as const] : []), ...IDENTITY, ...CONTACT]
   const [form, setForm] = useState<Record<string, string>>(
     () => Object.fromEntries(fields.map((k) => [k, String(initial?.[k] ?? '')])))
@@ -45,7 +47,7 @@ export default function PatientForm({ initial, mode, submitLabel, onSubmit, onCa
       // Empty inputs clear the field; the API validates the rest.
       await onSubmit(Object.fromEntries(fields.map((k) => [k, form[k].trim() || null])))
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err))
+      setError(errText(err))
     } finally {
       setBusy(false)
     }

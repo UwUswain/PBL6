@@ -303,6 +303,25 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .result-card { grid-template-columns: 1fr; }
   .result-card .go { grid-area: auto; }
 }
+/* Shared feedback (components/Feedback.tsx) */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.toast-region { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: grid; gap: 8px; width: min(380px, 100% - 32px); pointer-events: none; }
+.toast { --tone: var(--color-success); pointer-events: auto; background: var(--color-surface); color: var(--color-text-primary); border: 1px solid var(--color-border); border-left: 4px solid var(--tone); border-radius: var(--radius); padding: 10px 14px; box-shadow: 0 8px 24px rgb(15 23 42 / .14); animation: toast-in .22s var(--ease) backwards; }
+.toast.error { --tone: var(--color-error); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(12px); } }
+.confirm-dialog form { display: grid; gap: 14px; }
+.confirm-dialog h2 { margin: 0; }
+.confirm-dialog p { margin: 0; }
+.confirm-dialog .row-actions { justify-content: flex-end; }
+.btn-danger { background: var(--color-error); border-color: var(--color-error); }
+.btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--color-error) 85%, black); }
+.skeleton-list { display: grid; gap: 10px; }
+.skeleton { height: 14px; border-radius: var(--radius); background: linear-gradient(90deg, var(--color-surface-muted) 30%, color-mix(in srgb, var(--color-surface-muted) 40%, var(--color-surface)) 50%, var(--color-surface-muted) 70%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
+.skeleton:nth-child(3n) { width: 70%; }
+@keyframes shimmer { to { background-position: -150% 0; } }
+.error-state { display: grid; justify-items: start; gap: 8px; }
+.error-state p { margin: 0; }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 .compare-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; }
 .sw { width: 12px; height: 12px; border-radius: 2px; }

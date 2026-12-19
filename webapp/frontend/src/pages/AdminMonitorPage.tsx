@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 
 import { api } from '../lib/api'
+import { ErrorState, Loading } from '../components/Feedback'
+import { useErrorText } from '../lib/errors'
 import { useI18n, type Key } from '../lib/i18n'
 
 interface ModelRow {
@@ -31,7 +33,8 @@ export default function AdminMonitorPage() {
   const [data, setData] = useState<Monitor | null>(null)
   const [error, setError] = useState('')
 
-  const load = () => api<Monitor>('/admin/monitor').then(setData).catch((e) => setError(String(e.message)))
+  const errText = useErrorText()
+  const load = () => api<Monitor>('/admin/monitor').then((d) => { setData(d); setError('') }).catch((e) => setError(errText(e)))
   useEffect(() => { load() }, [])
 
   const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB') : '')
@@ -43,8 +46,8 @@ export default function AdminMonitorPage() {
         <h1>{t('monitorTitle')}</h1>
         <button type="button" className="btn-small" onClick={load}>{t('refresh')}</button>
       </div>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {!data ? <p className="muted">{t('loading')}</p> : (
+      {error && <ErrorState message={error} onRetry={load} />}
+      {!data ? !error && <Loading rows={4} /> : (
         <>
           <h2>{t('jobCounts')}</h2>
           <dl className="stats">

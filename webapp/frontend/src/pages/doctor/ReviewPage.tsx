@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
+import { ErrorState, Loading } from '../../components/Feedback'
 import { api, type CaseSummary } from '../../lib/api'
+import { useErrorText } from '../../lib/errors'
 import { useI18n } from '../../lib/i18n'
 import { StatusTag, useFormat } from './common'
 
@@ -9,12 +11,18 @@ export default function ReviewPage() {
   const { t } = useI18n()
   const f = useFormat()
   const [cases, setCases] = useState<CaseSummary[] | null>(null)
-  useEffect(() => { api<CaseSummary[]>('/cases?status=awaiting_review').then(setCases) }, [])
+  const [error, setError] = useState('')
+  const errText = useErrorText()
+  const load = () => {
+    setError('')
+    api<CaseSummary[]>('/cases?status=awaiting_review').then(setCases).catch((e) => setError(errText(e)))
+  }
+  useEffect(load, [])  // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <section>
       <h1>{t('reviewTitle')}</h1>
       <div className="card table-wrap">
-        {!cases ? <p className="muted pad">{t('loading')}</p> : cases.length === 0 ? <p className="muted pad">{t('noReview')}</p> : (
+        {!cases ? (error ? <ErrorState message={error} onRetry={load} /> : <Loading />) : cases.length === 0 ? <p className="muted pad">{t('noReview')}</p> : (
           <table>
             <thead><tr><th>{t('patient')}</th><th>{t('studyDate')}</th><th>{t('status')}</th><th>{t('updated')}</th><th /></tr></thead>
             <tbody>

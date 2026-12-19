@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
-import { api, ApiError, type Role, type User } from '../lib/api'
+import { ErrorState, Loading, useFeedback } from '../components/Feedback'
+import { api, type Role, type User } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { useErrorText } from '../lib/errors'
 import { useI18n, type Key } from '../lib/i18n'
 
 const ROLE_LABEL: Record<Role, Key> = { admin: 'roleAdmin', doctor: 'roleDoctor', patient: 'rolePatient' }
@@ -11,19 +13,22 @@ interface Created { user: User; temporary_password: string }
 export default function AdminUsersPage() {
   const { user: me } = useAuth()
   const { t } = useI18n()
+  const fb = useFeedback()
+  const errText = useErrorText()
+  const [loadError, setLoadError] = useState('')
   const [users, setUsers] = useState<User[] | null>(null)
   const [error, setError] = useState('')
   const [form, setForm] = useState({ username: '', display_name: '', role: 'doctor' as Role })
   const [temp, setTemp] = useState<Created | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
 
-  const load = () => api<User[]>('/admin/users').then(setUsers).catch((e) => setError(String(e.message)))
+  const load = () => api<User[]>('/admin/users').then((u) => { setUsers(u); setLoadError('') }).catch((e) => setLoadError(errText(e)))
   useEffect(() => { load() }, [])
   useEffect(() => { if (temp) dialog.current?.showModal() }, [temp])
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<unknown>, done?: string) {
     setError('')
-    try { await action(); await load() } catch (e) { setError(e instanceof ApiError ? e.message : String(e)) }
+    try { await action(); await load(); if (done) fb.toast(done) } catch (e) { setError(errText(e)) }
   }
 
   async function create(e: FormEvent) {
@@ -31,13 +36,18 @@ export default function AdminUsersPage() {
     await run(async () => {
       setTemp(await api<Created>('/admin/users', { method: 'POST', body: JSON.stringify(form) }))
       setForm({ username: '', display_name: '', role: 'doctor' })
-    })
+    }, t('toastUserCreated', { user: form.username.toLowerCase() }))
   }
 
-  const toggle = (u: User) => run(() => api(`/admin/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ is_active: !u.is_active }) }))
-  const reset = (u: User) => {
-    if (!window.confirm(t('confirmReset', { user: u.username }))) return
-    run(async () => setTemp(await api<Created>(`/admin/users/${u.id}/reset-password`, { method: 'POST' })))
+  async function toggle(u: User) {
+    if (u.is_active && await fb.confirm({ title: t('disableUserTitle', { user: u.username }), body: t('disableUserBody'), ok: t('disable'), danger: true }) === null) return
+    run(() => api(`/admin/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ is_active: !u.is_active }) }),
+      t(u.is_active ? 'toastUserDisabled' : 'toastUserEnabled', { user: u.username }))
+  }
+  async function reset(u: User) {
+    if (await fb.confirm({ title: t('resetPasswordTitle'), body: t('confirmReset', { user: u.username }), ok: t('resetPassword') }) === null) return
+    run(async () => setTemp(await api<Created>(`/admin/users/${u.id}/reset-password`, { method: 'POST' })),
+      t('toastPasswordReset', { user: u.username }))
   }
 
   return (
@@ -63,7 +73,7 @@ export default function AdminUsersPage() {
       {error && <p className="form-error" role="alert">{error}</p>}
 
       <div className="card table-wrap">
-        {!users ? <p className="muted">{t('loading')}</p> : (
+        {!users ? (loadError ? <ErrorState message={loadError} onRetry={load} /> : <Loading />) : (
           <table>
             <thead>
               <tr><th>{t('username')}</th><th>{t('displayName')}</th><th>{t('role')}</th><th>{t('status')}</th><th>{t('actions')}</th></tr>

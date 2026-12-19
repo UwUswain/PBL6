@@ -1,6 +1,8 @@
 # Đối chiếu nghiệp vụ cơ bản: PBL6 và nhóm tham khảo (hwolp)
 
-Ngày 18/12/2026. Bước 1b của [kế hoạch 4 việc](07_ke_hoach_4_viec.md). Trạng thái: **chờ bạn duyệt** (bước 1c), chưa sửa dòng code nào.
+Ngày 18/12/2026. Bước 1b của [kế hoạch 4 việc](07_ke_hoach_4_viec.md).
+
+**Trạng thái:** 3 xung đột ở mục 3 đã chốt theo đề xuất. **Đợt 1 và đợt 2 (mục 5) đã làm và test trên máy**: 21/21 test backend, kiểm tra bằng trình duyệt thật (lỗi hai tab, 8 kịch bản giao diện). Chưa commit, chưa đưa lên GitHub. Riêng E3 mới làm khung chờ và trạng thái lỗi; trạng thái trống có nút hướng dẫn chưa làm.
 
 - Bản tham khảo: https://github.com/hwolp/Brain-Tumor-Segmentation, commit `1389847`, clone tại `G:\PROJECT\pbl6-external\references\hwolp` (ngoài repo). Repo không có LICENSE: chỉ học ý tưởng, không chép code hay câu chữ.
 - Bản của mình: nhánh `feat/core-workflows`, tách từ `main` trên máy này (`fcc798c`).
