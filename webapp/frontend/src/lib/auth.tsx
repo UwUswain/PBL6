@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 
 import * as apiClient from './api'
-import { ApiError, type User } from './api'
+import { ApiError, type CaseDetail, type User } from './api'
 import { useI18n } from './i18n'
 
 interface Auth {
@@ -14,35 +14,86 @@ interface Auth {
 
 const Ctx = createContext<Auth | null>(null)
 
-// Tabs share the refresh cookie, so they tell each other when it changes hands.
-type TabMsg = { type: 'login'; id: string } | { type: 'logout' }
+/** How long a locked page may keep unsaved work in memory (#15, agreed 16 Dec). */
+const LOCK_LIMIT_MS = 15 * 60_000
+
+/** Why the last session ended, for one line on the sign-in page. A code only: nothing about the patient. */
+export type EndNotice = 'expired' | 'timeout' | 'other-account' | 'case-gone'
+const NOTICE_KEY = 'pbl6-session-ended'
+export function takeEndNotice(): EndNotice | null {
+  const v = sessionStorage.getItem(NOTICE_KEY) as EndNotice | null
+  sessionStorage.removeItem(NOTICE_KEY)
+  return v
+}
+
+// Tabs share the refresh cookie, so they tell each other when it changes hands, and lock together.
+type TabMsg = { type: 'login'; id: string } | { type: 'logout' } | { type: 'lock'; id: string }
 const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('pbl6-auth')
 const tell = (m: TabMsg) => channel?.postMessage(m)
+
+/** After the same account signs in again: may the page come back? A study must still be this doctor's and not approved;
+ *  mask versions are never deleted on their own, so an open study also means its source version is there.
+ *  Throws when the server could not be asked. */
+async function pageStillAllowed(): Promise<boolean> {
+  const m = location.pathname.match(/^\/doctor\/cases\/([^/]+)/)
+  if (!m) return true
+  try {
+    return (await apiClient.api<CaseDetail>(`/cases/${m[1]}`)).status !== 'approved'
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return false
+    throw e
+  }
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUserState] = useState<User | null>(null)
   const [ready, setReady] = useState(false)
-  const [asking, setAsking] = useState(false)
+  const [locked, setLocked] = useState(false)
   const userRef = useRef<User | null>(null)
   const settle = useRef<((ok: boolean) => void) | null>(null)
+  const pending = useRef<Promise<boolean> | null>(null)  // one lock, whether a request or another tab asked for it
+  const timer = useRef<number | undefined>(undefined)
 
   const setUser = (u: User | null) => {
     userRef.current = u
-    apiClient.setSessionUser(u?.id ?? null)
     setUserState(u)
   }
-  const answer = (ok: boolean) => {
+  const settleLock = (ok: boolean) => {
+    window.clearTimeout(timer.current)
     settle.current?.(ok)
     settle.current = null
-    setAsking(false)
+    pending.current = null
+    setLocked(false)
+  }
+  /** Drop the page and its unsaved work: the guard unmounts it and goes to the sign-in page. */
+  const drop = (notice: EndNotice | null) => {
+    if (notice) sessionStorage.setItem(NOTICE_KEY, notice)
+    settleLock(false)
+    apiClient.clearAccessToken()
+    setUser(null)
+  }
+  /** Hide the page and ask for the same account's password; resolves true once the page may come back. */
+  const lock = (): Promise<boolean> => {
+    if (pending.current) return pending.current
+    setLocked(true)
+    timer.current = window.setTimeout(() => drop('timeout'), LOCK_LIMIT_MS)
+    return (pending.current = new Promise<boolean>((resolve) => { settle.current = resolve }))
+  }
+  /** Signed in again as the same account (here or in another tab): check the page, then show it or drop it. */
+  const unlock = async () => {
+    if (await pageStillAllowed()) settleLock(true)
+    else drop('case-gone')
   }
 
   useEffect(() => {
-    apiClient.setSessionEndHandler(() => setUser(null))
-    // The page stays mounted while the dialog is open, so unsaved input (notes, mask strokes) survives.
-    apiClient.setReauthHandler(() => userRef.current
-      ? new Promise<boolean>((resolve) => { settle.current = resolve; setAsking(true) })
-      : Promise.resolve(false))
+    // Nothing to tell when this tab already dropped the page (signed out, timed out, study gone).
+    apiClient.setSessionEndHandler((why) => { if (userRef.current) drop(why === 'other-account' ? 'other-account' : 'expired') })
+    apiClient.setReauthHandler(async () => {
+      const me = userRef.current
+      if (!me) return false
+      tell({ type: 'lock', id: me.id })
+      return lock()
+    })
     // A reload loses the in-memory access token; the refresh cookie restores the session.
     apiClient.refreshSession().catch(() => null).then((u) => { setUser(u); setReady(true) })
 
@@ -50,19 +101,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     channel.onmessage = async ({ data }: MessageEvent<TabMsg>) => {
       const mine = userRef.current
       if (data.type === 'logout') {
-        apiClient.clearAccessToken()
-        answer(false)
-        setUser(null)
+        drop(null)
       } else if (mine && data.id !== mine.id) {
-        location.reload() // another account took over this browser's session
-      } else if (!mine || settle.current) {
+        drop('other-account') // another account took over this browser's session
+      } else if (data.type === 'lock') {
+        if (mine) void lock() // the shared session was refused in another tab: this tab shows the same patient data
+      } else if (!mine) {
+        setUser(await apiClient.refreshSession().catch(() => null))
+      } else if (settle.current) {
         const u = await apiClient.refreshSession().catch(() => null)
-        if (!mine) setUser(u)
-        else answer(u?.id === mine.id)
+        if (u?.id === mine.id) await unlock().catch(() => undefined) // no answer: stays locked, the dialog can try again
       }
     }
     return () => { channel.onmessage = null }
   }, [])
+
+  useEffect(() => {
+    document.body.classList.toggle('session-locked', locked)
+  }, [locked])
 
   const value: Auth = {
     user,
@@ -73,11 +129,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
   return (
     <Ctx.Provider value={value}>
-      {children}
-      {asking && user && (
+      {/* Locked: hidden (not only blurred), out of the page text and the accessibility tree, and no input; still mounted,
+          so the drawing survives for the same account. */}
+      <div className="session-content" style={locked ? { visibility: 'hidden' } : undefined} inert={locked}>
+        {children}
+      </div>
+      {locked && user && (
         <ReauthDialog
           user={user}
-          onDone={(me) => { if (me) { setUser(me); tell({ type: 'login', id: me.id }) } answer(!!me) }}
+          onSignedIn={async (me) => { setUser(me); tell({ type: 'login', id: me.id }); await unlock() }}
+          onSignOut={() => { void apiClient.logout(); tell({ type: 'logout' }); drop(null) }}
         />
       )}
     </Ctx.Provider>
@@ -85,7 +146,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 /** Password only: the username is fixed, so a different person cannot pick up someone else's open page. */
-function ReauthDialog({ user, onDone }: { user: User; onDone: (me: User | null) => void }) {
+function ReauthDialog({ user, onSignedIn, onSignOut }: {
+  user: User
+  onSignedIn: (me: User) => Promise<void>
+  onSignOut: () => void
+}) {
   const { t } = useI18n()
   const ref = useRef<HTMLDialogElement>(null)
   const [password, setPassword] = useState('')
@@ -102,7 +167,7 @@ function ReauthDialog({ user, onDone }: { user: User; onDone: (me: User | null) 
     try {
       const me = await apiClient.login(user.username, password)
       if (me.id !== user.id) throw new ApiError(401, 'other user')
-      onDone(me)
+      await onSignedIn(me)
     } catch (err) {
       setPassword('')
       setError(err instanceof ApiError && err.status === 429 ? t('errRateLimited', { min: Math.ceil((err.retryAfter ?? 60) / 60) })
@@ -114,7 +179,7 @@ function ReauthDialog({ user, onDone }: { user: User; onDone: (me: User | null) 
 
   return (
     // Escape is blocked: closing without an answer would leave the waiting requests hanging.
-    <dialog ref={ref} className="confirm-dialog" aria-labelledby="reauth-title" onCancel={(e) => e.preventDefault()}>
+    <dialog ref={ref} className="confirm-dialog reauth-dialog" aria-labelledby="reauth-title" onCancel={(e) => e.preventDefault()}>
       <form onSubmit={submit}>
         <h2 id="reauth-title">{t('reauthTitle')}</h2>
         <p className="muted">{t('reauthBody')}</p>
@@ -124,7 +189,7 @@ function ReauthDialog({ user, onDone }: { user: User; onDone: (me: User | null) 
         </label>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="row-actions">
-          <button type="button" className="btn-small" onClick={() => onDone(null)}>{t('signOut')}</button>
+          <button type="button" className="btn-small" onClick={onSignOut}>{t('signOut')}</button>
           <button className="btn-primary" disabled={busy || !password}>{busy ? t('signingIn') : t('signIn')}</button>
         </div>
       </form>

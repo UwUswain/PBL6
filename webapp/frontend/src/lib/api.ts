@@ -32,12 +32,14 @@ export class ApiError extends Error {
 let accessToken: string | null = null
 let userId: string | null = null  // whose session this tab shows
 let refreshing: Promise<User | null> | null = null
-let onSessionEnd: () => void = () => {}
+/** Why a session ended: refused by the server (expired, disabled, password changed, token reuse) or now held by another account. */
+export type SessionEnd = 'refused' | 'other-account'
+let onSessionEnd: (why: SessionEnd) => void = () => {}
 let onReauth: () => Promise<boolean> = async () => false
 let reauthing: Promise<boolean> | null = null
-let sessionUserId: string | null = null
+let otherAccount = false  // the last refresh found this browser's session on another account
 
-export function setSessionEndHandler(fn: () => void) {
+export function setSessionEndHandler(fn: (why: SessionEnd) => void) {
   onSessionEnd = fn
 }
 
@@ -50,22 +52,25 @@ export function setReauthHandler(fn: () => Promise<boolean>) {
   onReauth = fn
 }
 
-/** The user this tab shows; a refresh that returns someone else must not be used for this page's requests. */
-export function setSessionUser(id: string | null) {
-  sessionUserId = id
-}
-
+/** Forget this tab's session (signed out here or in another tab). */
 export function clearAccessToken() {
   accessToken = null
+  userId = null
 }
 
-/** After a 401: a silent refresh first, then (one dialog for all waiting requests) a password prompt. */
-async function recover(): Promise<boolean> {
-  const u = await refreshSession()
-  if (u && sessionUserId && u.id !== sessionUserId) { accessToken = null; return false }
-  if (u) return true
+/** After a 401: a silent refresh first, then (one dialog for all waiting requests) the same account's password.
+ *  null when the request can be sent again. Another account never gets the dialog: someone else is at this browser (#15).
+ *  Throws when the server could not be asked, which ends nothing. */
+async function recover(): Promise<SessionEnd | null> {
+  if (await refreshSession()) return null
+  if (otherAccount) return 'other-account'
   reauthing ??= onReauth().finally(() => { reauthing = null })
-  return reauthing
+  return (await reauthing) ? null : 'refused'
+}
+
+function end(why: SessionEnd) {
+  clearAccessToken()
+  onSessionEnd(why)
 }
 
 async function parse<T>(res: Response): Promise<T> {
@@ -92,7 +97,10 @@ const inTurn = <T,>(ask: () => Promise<T>): Promise<T> =>
 export function refreshSession(): Promise<User | null> {
   refreshing ??= inTurn(() => request('/api/v1/auth/refresh', { method: 'POST', signal: AbortSignal.timeout(30_000) })
     .then((r) => (r.status === 401 ? null : parse<TokenOut>(r))))
-    .then((t) => (t && (!userId || userId === t.user.id) ? take(t) : null))
+    .then((t) => {
+      otherAccount = !!t && !!userId && userId !== t.user.id
+      return t && !otherAccount ? take(t) : null
+    })
     .finally(() => { refreshing = null })
   return refreshing
 }
@@ -103,9 +111,9 @@ async function send(path: string, init: RequestInit, retried = false): Promise<R
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   const res = await request(`/api/v1${path}`, { ...init, headers })
   if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
-    if (await recover()) return send(path, init, true)
-    accessToken = null
-    onSessionEnd()
+    const why = await recover()
+    if (!why) return send(path, init, true)
+    end(why)
   }
   return res
 }
@@ -139,7 +147,7 @@ export async function changePassword(current_password: string, new_password: str
 
 export async function logout(): Promise<void> {
   await fetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => undefined)
-  accessToken = null
+  clearAccessToken()
 }
 
 // ---------- M2 clinical types ----------
@@ -255,7 +263,8 @@ export async function uploadFile<T>(path: string, file: File, onProgress: (fract
   })
   let res = await once()
   if (res.status === 401) {
-    if (await recover()) { onProgress(0); res = await once() } else { accessToken = null; onSessionEnd() }
+    const why = await recover()
+    if (!why) { onProgress(0); res = await once() } else end(why)
   }
   if (res.status >= 200 && res.status < 300) return res.body as T
   const detail = (res.body as { detail?: unknown } | null)?.detail
@@ -266,7 +275,11 @@ export async function uploadFile<T>(path: string, file: File, onProgress: (fract
 export async function fetchAuthed(path: string, signal?: AbortSignal): Promise<Response> {
   const go = () => request(`/api/v1${path}`, { signal, headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} })
   let res = await go()
-  if (res.status === 401 && (await recover())) res = await go()
+  if (res.status === 401) {
+    const why = await recover()
+    if (!why) res = await go()
+    else end(why)
+  }
   if (!res.ok) throw new ApiError(res.status, res.statusText)
   return res
 }

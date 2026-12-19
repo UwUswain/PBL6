@@ -465,3 +465,8 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .print-report h2 { break-after: avoid; margin-top: 12pt; }
   .print-warn { border: 1px solid #8a5a00; padding: 6pt 8pt; }
 }
+
+/* Session lock (#15): the wrapper adds no box; while locked, toasts and any other dialog are hidden like the page. */
+.session-content { display: contents; }
+.session-locked .toast-region,
+.session-locked dialog:not(.reauth-dialog) { visibility: hidden; }
