@@ -6,8 +6,9 @@ import { useI18n, type Key } from '../../lib/i18n'
 import { RegionTable, useFormat } from './common'
 
 /** Hidden on screen; opens the print dialog ("Save as PDF") as soon as the picture is decoded. */
-export default function StudyReport({ study, mask, patient, image, radiological, onDone }: {
+export default function StudyReport({ study, modelLabel, mask, patient, image, radiological, onDone }: {
   study: CaseDetail
+  modelLabel: (id: string | null) => string
   mask: MaskVersion
   patient: Patient
   image: string
@@ -39,7 +40,7 @@ export default function StudyReport({ study, mask, patient, image, radiological,
       <h2>{t('reportResults')}</h2>
       <table>
         <tbody>
-          <tr><td>{t('source')}</td><td>v{mask.version_no} · {mask.source === 'ai' ? `${t('srcAi')} · ${mask.model_name}` : t('srcDoctor')}</td></tr>
+          <tr><td>{t('source')}</td><td>v{mask.version_no} · {mask.source === 'ai' ? `${t('srcAi')} · ${modelLabel(mask.model_name)} (${mask.model_name})` : t('srcDoctor')}</td></tr>
           <tr><td>{t('volume')}</td><td>{f.num(s.volume_ml)} mL</td></tr>
           <tr><td>{t('lesions')}</td><td>{s.lesion_count}{s.lesion_count === 0 && ` · ${t('noLesion')}`}</td></tr>
           <tr><td>{t('hemisphere')}</td><td>{t(`hemi_${s.hemisphere}` as Key)}</td></tr>

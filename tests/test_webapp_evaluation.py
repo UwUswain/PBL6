@@ -127,6 +127,17 @@ class EvaluationTest(unittest.TestCase):
             kept = remove_small_lesion_islands(mask, min_size_voxels=min_lesion_voxels(models["dual_segresnet_v4"], zooms))
             np.testing.assert_array_equal(kept, remove_small_lesion_islands(mask, min_size_ml=0.008, voxel_spacing=zooms))
 
+    def test_default_model_is_traceable(self):
+        from web.inference import load_config
+
+        config = load_config()
+        default = config["models"][config["default_model"]]
+        self.assertEqual(config["default_model"], "dual_segresnet_v3_paired_f0")
+        self.assertRegex(default["sha256"], "^[0-9a-f]{64}$")  # weights checked before use (#36)
+        self.assertNotEqual(default.get("train_cases_known"), False)
+        for name in ("dual_segresnet_v4", "dual_segresnet_v4fixed_paired_f0"):  # still selectable
+            self.assertIn(name, config["models"])
+
     def test_wrong_weights_are_refused(self):
         from web import inference
 
