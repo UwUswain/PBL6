@@ -299,7 +299,11 @@ def create_patient(body: PatientIn, request: Request, p: Principal = Depends(doc
         raise HTTPException(409, "Patient code already exists")
     pt = Patient(owner_id=p.user.id, **_with_birth_year(body.model_dump()))
     db.add(pt)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:  # a twin request (double click) took the code between our check and insert
+        db.rollback()
+        raise HTTPException(409, "Patient code already exists")
     audit(db, request, "patient.create", "patient", actor_id=p.user.id, resource_id=str(pt.id))
     db.commit()
     return pt
