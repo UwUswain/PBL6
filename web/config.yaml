@@ -19,11 +19,13 @@
 #   train_cases_known  false = không có bằng chứng model đã train trên ca nào; worker sẽ không chấm nó trên ISLES-2022.
 
 data_dir: ISLES-2022          # nguồn ca mẫu cho demo
-default_model: dual_segresnet_v4
+# V3 Pos/Neg paired fold 0: weights checked by SHA-256, its 200 training cases are on record (chosen 19/12, see the PR).
+default_model: dual_segresnet_v3_paired_f0
 
 # Ca hiện ở đầu danh sách khi demo. Chọn trong tập kiểm định fold 0 của cách chia 200/50.
+# Model mặc định (V3) và V4-Fixed chưa train trên các ca này, nhưng đã dùng chúng để chọn checkpoint.
 # dual_segresnet_v4 không train theo cách chia này, nên có thể đã thấy một số ca dưới đây.
-# Danh sách chọn theo kết quả của SegResNet fold 0 (Dice 0.23–0.91); đổi model thì nên chọn lại.
+# Danh sách chọn theo kết quả của SegResNet fold 0 (Dice 0.23–0.91).
 featured_cases:
   sub-strokecase0061: {vi: "Ổ rất nhỏ, bán cầu trái", en: "Very small lesion, left hemisphere"}
   sub-strokecase0121: {vi: "Ổ nhỏ, bán cầu phải", en: "Small lesion, right hemisphere"}
@@ -173,9 +175,9 @@ models:
       source: "ISLES-2022, 5-fold validation mean (single models), 30 epochs"
       values: {dice: 0.512}
 
-  # Model mặc định của demo (tạm thời; v3 nhỉnh hơn v4 một chút theo 5-fold). Tham số khớp configs/dual_segresnet_v4.yaml.
+  # Model mặc định cũ (đến 19/12), vẫn cho chọn. Tham số khớp configs/dual_segresnet_v4.yaml.
   dual_segresnet_v4:
-    label: "DualEncoderSegResNet v4 (DWI+ADC)"
+    label: "V4, 8 Nov, training cases unknown (DWI+ADC)"
     arch: dual_segresnet
     modalities: [dwi, adc]
     checkpoints:
@@ -196,7 +198,7 @@ models:
   # bảng R1 raw, nhưng web lấy ngưỡng trên lưới DWI gốc (R1: lưới 1 mm) và chạy torch/MONAI khác bản, nên điểm R1 không phải
   # điểm của web. File tạo bằng scripts/package_weights.py. Weights khác thì phải đặt ID mới, không sửa ID đã có.
   dual_segresnet_v3_paired_f0:
-    label: "V3 Pos/Neg, paired, fold 0 (DWI+ADC)"
+    label: "V3 Pos/Neg · fold 0 (DWI+ADC)"
     arch: dual_segresnet
     modalities: [dwi, adc]
     checkpoints:
@@ -214,7 +216,7 @@ models:
       values: {dice: 0.6779, hd95_mm: 23.15, avd_ml: 3.93, lcd: 5.90, lesion_f1: 0.5664, fp_per_case: 4.94}
 
   dual_segresnet_v4fixed_paired_f0:
-    label: "V4-Fixed, paired, fold 0 (DWI+ADC)"
+    label: "V4-Fixed · fold 0 (DWI+ADC)"
     arch: dual_segresnet
     modalities: [dwi, adc]
     checkpoints:
