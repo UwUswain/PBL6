@@ -1,0 +1,26 @@
+# Public demo behind Tailscale Funnel. A separate project: its own empty database, files and passwords, so nothing from the
+# development database can leak. Run from webapp/ (see deploy/README.md):
+#   docker compose -f docker-compose.yml -f deploy/public.yml --env-file deploy/.env.public up -d --build
+name: pbl6-public
+
+x-log: &log
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+services:
+  db: *log
+  api:
+    <<: *log
+    environment:
+      COOKIE_SECURE: "true"  # the public address is HTTPS only
+  web:
+    <<: *log
+    ports: !override
+      - "127.0.0.1:8081:8081"  # PROXY protocol: only the tunnel on this machine can talk to it
+  worker:
+    <<: *log
+    # Wrong or missing weights stop the worker instead of producing masks nobody validated.
+    command: ["sh", "-c", "cd /srv/app/experiments/runs && sha256sum -c /srv/weights.sha256 && cd /srv/worker && exec python worker.py"]
+    volumes: !override
+      - casedata:/srv/data
+      - ./deploy/weights/dual_segresnet_v4_fold0_weights.pth:/srv/app/experiments/runs/dual_segresnet_fold0_20261108_070024/best_metric_model.pth:ro
+      - ./deploy/weights.sha256:/srv/weights.sha256:ro

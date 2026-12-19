@@ -1,5 +1,6 @@
 """Case files on the shared data volume (api writes uploads, the worker writes masks) and NIfTI checks."""
 
+import gzip
 import hashlib
 import math
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import uuid
 
 from fastapi import HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
 import nibabel as nib
 import numpy as np
 
@@ -50,6 +52,14 @@ def save_nifti_upload(upload: UploadFile, dest_dir: Path, stem: str, check=None,
         return final, digest.hexdigest(), size, shape, spacing, affine
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def send_mask(path: str, name: str) -> Response:
+    """A mask as .nii.gz. Edits are stored as the viewer sent them (.nii), so those are compressed here, old ones included."""
+    if path.endswith(".nii.gz"):  # checked at upload: a file with this name that is not gzip is refused
+        return FileResponse(path, media_type="application/gzip", filename=name)
+    return Response(gzip.compress(Path(path).read_bytes(), 6, mtime=0), media_type="application/gzip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 def inspect_nifti(path: Path) -> tuple[list[int], list[float], np.ndarray]:

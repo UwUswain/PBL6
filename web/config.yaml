@@ -9,12 +9,20 @@
 #   roi_size     Kích thước patch sliding window, đúng như lúc train.
 #   kwargs       Tham số thêm cho kiến trúc (vd. init_filters, fusion_mode).
 #   threshold    Ngưỡng xác suất để ra mask.
-#   min_lesion_ml  Bỏ các ổ nhỏ hơn mức này (mL). 0 = không lọc.
+#   min_lesion_ml, min_lesion_voxels  Bỏ các ổ nhỏ hơn mức này, tính bằng mL và bằng voxel của lưới DWI gốc; mức nào lớn hơn
+#                thì áp dụng. Cả hai bằng 0 = giữ mọi ổ.
+#   overlap      Độ chồng của sliding window (mặc định 0.5).
+#   sha256       SHA-256 của file checkpoint (model một file). Sai file thì worker báo lỗi, không tạo mask.
+#   metrics      Kết quả NGHIÊN CỨU (validation lúc train), không phải điểm của pipeline trên web; điểm đó do trang
+#                "Đánh giá model" chấm. `source` ghi bộ ca và cách đo. Chưa có số hợp lệ: `values: {}` và nêu lý do ở `source`.
+#   provenance   Nguồn gốc checkpoint: ngày train, epoch, số ca, SHA-256.
+#   train_cases_known  false = không có bằng chứng model đã train trên ca nào; worker sẽ không chấm nó trên ISLES-2022.
 
 data_dir: ISLES-2022          # nguồn ca mẫu cho demo
-default_model: segresnet_fold0
+default_model: dual_segresnet_v4
 
-# Ca hiện ở đầu danh sách khi demo. Chọn trong tập kiểm định fold 0 (model chưa thấy khi train).
+# Ca hiện ở đầu danh sách khi demo. Chọn trong tập kiểm định fold 0 của cách chia 200/50.
+# dual_segresnet_v4 không train theo cách chia này, nên có thể đã thấy một số ca dưới đây.
 # Danh sách chọn theo kết quả của SegResNet fold 0 (Dice 0.23–0.91); đổi model thì nên chọn lại.
 featured_cases:
   sub-strokecase0061: {vi: "Ổ rất nhỏ, bán cầu trái", en: "Very small lesion, left hemisphere"}
@@ -165,17 +173,60 @@ models:
       source: "ISLES-2022, 5-fold validation mean (single models), 30 epochs"
       values: {dice: 0.512}
 
-  # Mẫu cho DualEncoderSegResNet v4 — bỏ dấu # sau khi chép checkpoint về máy.
-  # dual_segresnet_v4:
-  #   label: "DualEncoderSegResNet v4 (DWI+ADC)"
-  #   arch: dual_segresnet
-  #   modalities: [dwi, adc]
-  #   checkpoints:
-  #     - experiments/runs/dual_segresnet_fold0_20261108_070024/best_metric_model.pth
-  #   roi_size: [96, 96, 64]
-  #   kwargs: {init_filters: 32, fusion_mode: bidirectional, deep_supervision: true}
-  #   threshold: 0.5
-  #   min_lesion_ml: 0.008
-  #   metrics:
-  #     source: "ISLES-2022, fold 0 validation (50 cases), with post-processing"
-  #     values: {dice: 0.7075, hd95_mm: 22.70, avd_ml: 2.69, lcd: 5.52, lesion_f1: 0.6331}
+  # Model mặc định của demo (tạm thời; v3 nhỉnh hơn v4 một chút theo 5-fold). Tham số khớp configs/dual_segresnet_v4.yaml.
+  dual_segresnet_v4:
+    label: "DualEncoderSegResNet v4 (DWI+ADC)"
+    arch: dual_segresnet
+    modalities: [dwi, adc]
+    checkpoints:
+      - experiments/runs/dual_segresnet_fold0_20261108_070024/best_metric_model.pth
+    roi_size: [96, 96, 64]
+    kwargs: {init_filters: 32, fusion_mode: bidirectional, deep_supervision: true}
+    threshold: 0.5
+    # Với voxel 2 mm của đa số ca ISLES, mức 3 voxel = 0.024 mL mới là mức thật sự áp dụng. Giữ nguyên: 274 mask đã tạo như vậy.
+    min_lesion_ml: 0.008
+    min_lesion_voxels: 3
+    train_cases_known: false
+    provenance: "Trained 2026-11-08, epoch 88, 29 validation cases in the log; no case list was saved. SHA-256 4bb7461f5700"
+    metrics:
+      source: "No valid score: it is not recorded which ISLES-2022 cases this checkpoint was trained on"
+      values: {}
+
+  # Cặp đối chứng ngày 11/11: cùng kiến trúc, cùng 200 ca train / 50 ca validation fold 0, khác cách lấy mẫu. Cấu hình theo
+  # bảng R1 raw, nhưng web lấy ngưỡng trên lưới DWI gốc (R1: lưới 1 mm) và chạy torch/MONAI khác bản, nên điểm R1 không phải
+  # điểm của web. File tạo bằng scripts/package_weights.py. Weights khác thì phải đặt ID mới, không sửa ID đã có.
+  dual_segresnet_v3_paired_f0:
+    label: "V3 Pos/Neg, paired, fold 0 (DWI+ADC)"
+    arch: dual_segresnet
+    modalities: [dwi, adc]
+    checkpoints:
+      - experiments/runs/dual_segresnet_fold0_20261111_132801/weights.pth
+    sha256: c3ff90b091faee0e37c2c0034f63884b2d6bf1372939f0f8d2ae6dcec9b4f31d
+    roi_size: [96, 96, 64]
+    overlap: 0.25
+    kwargs: {init_filters: 32, fusion_mode: bidirectional, deep_supervision: true}
+    threshold: 0.5
+    min_lesion_ml: 0
+    min_lesion_voxels: 0
+    provenance: "Trained 2026-11-11, best epoch 90, 200 training / 50 validation cases on record, code f06c53f. Source SHA-256 2a6d03f8776e"
+    metrics:
+      source: "Kaggle 2026-11-12 (R1): fold 0, 50 validation cases also used to pick the checkpoint; raw, threshold 0.5, overlap 0.25, scored on a 1 mm grid, lesion F1 at IoU >= 0.2. One fold, not an independent test, not a score of this app"
+      values: {dice: 0.6779, hd95_mm: 23.15, avd_ml: 3.93, lcd: 5.90, lesion_f1: 0.5664, fp_per_case: 4.94}
+
+  dual_segresnet_v4fixed_paired_f0:
+    label: "V4-Fixed, paired, fold 0 (DWI+ADC)"
+    arch: dual_segresnet
+    modalities: [dwi, adc]
+    checkpoints:
+      - experiments/runs/dual_segresnet_fold0_20261111_172231/weights.pth
+    sha256: dd5182923e510ada21bd9a401f90109d7e8289fc20c4815be4c5c27a1e395e10
+    roi_size: [96, 96, 64]
+    overlap: 0.25
+    kwargs: {init_filters: 32, fusion_mode: bidirectional, deep_supervision: true}
+    threshold: 0.5
+    min_lesion_ml: 0
+    min_lesion_voxels: 0
+    provenance: "Trained 2026-11-11, best epoch 95, 200 training / 50 validation cases on record, code f06c53f. Source SHA-256 d0a298affbef"
+    metrics:
+      source: "Kaggle 2026-11-12 (R1): fold 0, 50 validation cases also used to pick the checkpoint; raw, threshold 0.5, overlap 0.25, scored on a 1 mm grid, lesion F1 at IoU >= 0.2. One fold, not an independent test, not a score of this app"
+      values: {dice: 0.6837, hd95_mm: 23.73, avd_ml: 4.41, lcd: 7.04, lesion_f1: 0.5322, fp_per_case: 6.26}

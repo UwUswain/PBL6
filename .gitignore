@@ -58,6 +58,7 @@ external/
 .env
 .env.*
 !.env.example
+!.env.public.example
 node_modules/
 dist/
 build/
@@ -78,3 +79,6 @@ tmp/
 dat1.md
 dat2.md
 experiments/baocao_so_sanh_4runs.md
+
+# Claude Code personal permissions
+.claude/settings.local.json

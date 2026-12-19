@@ -50,7 +50,7 @@ class EvaluationTest(unittest.TestCase):
         import evaluate
 
         from app.db import SessionLocal
-        from app.models import ModelEntry
+        from app.models import EvaluationSet, ModelEntry
 
         root = Path(tempfile.mkdtemp(prefix="pbl6_eval_"))
         affine = np.diag([10, 10, 10, 1.0])  # 1 voxel = 1 mL
@@ -67,7 +67,9 @@ class EvaluationTest(unittest.TestCase):
         (root / "d_no_mask").mkdir()
         config = {"evaluation_sets": {"ext": {"label": "Ext", "root": str(root)}},
                   "models": {"ev1": {"modalities": ["dwi", "adc"], "checkpoints": ["x_fold1_/b.pth"], "arch": "segresnet"},
-                             "ev2": {"modalities": ["dwi", "flair"], "checkpoints": ["x_fold1_/b.pth"], "arch": "segresnet"}}}
+                             "ev2": {"modalities": ["dwi", "flair"], "checkpoints": ["x_fold1_/b.pth"], "arch": "segresnet"},
+                             "ev3": {"modalities": ["dwi"], "checkpoints": ["x_fold0_/b.pth"], "arch": "segresnet", "train_cases_known": False}}}
+        config["evaluation_sets"]["isles"] = {"label": "ISLES", "root": str(root), "fold": 0}
         evaluate.register_sets(config)
         with SessionLocal() as db:
             for name in config["models"]:
@@ -96,9 +98,96 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual([(b["total"], b["missed"]) for b in s["missed"]], [(0, 0), (2, 1), (0, 0)])
         self.assertEqual(s["worst"][0]["case_id"], "b_empty")
         self.assertEqual(run("ev2")["state"], "failed")  # needs FLAIR, the set has none
+        shown = {m["name"]: m["evaluation"] for m in self.c.get("/api/v1/admin/monitor", headers=self.admin).json()["models"]}
+        self.assertEqual(shown["ev1"], {"set": "Ext", "n": 2, "dice_mean": s["dice_mean"]})
+        self.assertIsNone(shown["ev2"])  # shown as "not evaluated"
+
+        with SessionLocal() as db:
+            db.get(EvaluationSet, "isles").case_count = 50
+            db.commit()
+        self.assertEqual(self.c.post(url, headers=self.admin, json={"set_name": "isles", "model_names": ["ev3"]}).status_code, 201)
+        self.assertTrue(evaluate.step(config))
+        self.assertEqual(run("ev3")["state"], "failed")  # its folder says fold 0, but nobody recorded its training cases
+        self.assertIn("not recorded", run("ev3")["error"])
         self.assertEqual(self.c.post(url, headers=self.admin, json=body).status_code, 201)
         self.assertEqual(self.c.post(f"{url}/cancel", headers=self.admin).json(), {"cancelled": 2})
         self.assertFalse(evaluate.step(config))
+
+    def test_small_lesion_filter_follows_the_config(self):
+        from src.utils.postprocess import remove_small_lesion_islands
+        from web.inference import load_config, min_lesion_voxels
+
+        models = load_config()["models"]
+        for name in ("dual_segresnet_v3_paired_f0", "dual_segresnet_v4fixed_paired_f0"):
+            self.assertEqual(min_lesion_voxels(models[name], (2.0, 2.0, 2.0)), 0)  # nothing is removed, not even one voxel
+        mask = np.zeros((30, 30, 30), np.uint8)
+        for i, n in enumerate((1, 2, 3, 7, 8, 9)):
+            mask[4 * i, 2, 1 : 1 + n] = 1
+        for zooms in ((2.0, 2.0, 2.0), (1.8, 1.8, 4.8), (1.15, 1.15, 4.8), (1.0, 1.0, 1.0)):  # the old model keeps its rule
+            kept = remove_small_lesion_islands(mask, min_size_voxels=min_lesion_voxels(models["dual_segresnet_v4"], zooms))
+            np.testing.assert_array_equal(kept, remove_small_lesion_islands(mask, min_size_ml=0.008, voxel_spacing=zooms))
+
+    def test_wrong_weights_are_refused(self):
+        from web import inference
+
+        path = Path(tempfile.mkdtemp(prefix="pbl6_weights_")) / "weights.pth"
+        path.write_bytes(b"other weights")
+        with mock.patch.dict(inference._MODEL_CACHE, clear=True), self.assertRaisesRegex(RuntimeError, "registered"):
+            inference._load_models({"arch": "dual_segresnet", "modalities": ["dwi", "adc"], "checkpoints": [str(path)], "sha256": "0" * 64})
+
+    def _tiny_weights(self):
+        """A real, small dual_segresnet checkpoint and the config entry registered for it."""
+        import hashlib
+
+        import torch
+        from src.models.builder import get_model
+
+        kwargs = {"init_filters": 8, "fusion_mode": "bidirectional", "deep_supervision": True}
+        path = Path(tempfile.mkdtemp(prefix="pbl6_weights_")) / "weights.pth"
+        torch.save(get_model(model_name="dual_segresnet", in_channels=2, out_channels=1, **kwargs).state_dict(), path)
+        cfg = {"arch": "dual_segresnet", "modalities": ["dwi", "adc"], "checkpoints": [str(path)], "kwargs": kwargs,
+               "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        return path, cfg
+
+    def test_wrong_weights_are_refused_after_another_model_loaded_the_file(self):
+        # Acceptance 2.6 (18/12): a second model ID on the same file got the first one's cached nets without a check.
+        from web import inference
+
+        _, right = self._tiny_weights()
+        wrong = {**right, "sha256": "f" * 64}
+        with mock.patch.dict(inference._MODEL_CACHE, clear=True):
+            nets = inference._load_models(right)
+            with self.assertRaisesRegex(RuntimeError, "registered"):
+                inference._load_models(wrong)
+            self.assertIs(inference._load_models(right), nets)  # the registered model still runs
+
+    def test_weights_replaced_on_disk_after_loading(self):
+        # What the check covers: the nets kept under an ID are the bytes that passed it. A file replaced later
+        # is not read again until the worker restarts, and is refused then.
+        from web import inference
+
+        path, cfg = self._tiny_weights()
+        with mock.patch.dict(inference._MODEL_CACHE, clear=True):
+            nets = inference._load_models(cfg)
+            path.write_bytes(b"other weights")
+            self.assertIs(inference._load_models(cfg), nets)
+            inference._MODEL_CACHE.clear()  # a worker restart
+            with self.assertRaisesRegex(RuntimeError, "registered"):
+                inference._load_models(cfg)
+
+    def test_file_replaced_between_the_check_and_the_load(self):
+        from web import inference
+
+        path, cfg = self._tiny_weights()
+        read = Path.read_bytes
+
+        def read_then_replace(p):
+            data = read(p)
+            p.write_bytes(b"other weights")  # lands after the hash, before the load
+            return data
+
+        with mock.patch.dict(inference._MODEL_CACHE, clear=True), mock.patch.object(Path, "read_bytes", read_then_replace):
+            self.assertEqual(len(inference._load_models(cfg)), 1)  # the checked bytes were loaded, not the new file
 
 
 if __name__ == "__main__":

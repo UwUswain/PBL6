@@ -234,6 +234,11 @@ def monitor(_: Principal = Depends(admin_only), db: Session = Depends(get_db)):
                 w["last_seen"] = seen
             w["running" if j.state == "running" else "done"] += 1
 
+    sets = {s.name: s.label for s in db.scalars(select(EvaluationSet))}
+    scored = {name: {"set": sets.get(set_name, set_name), "n": summary["n"], "dice_mean": summary["dice_mean"]}
+              for name, set_name, summary in db.execute(
+                  select(Evaluation.model_name, Evaluation.set_name, Evaluation.summary)
+                  .where(Evaluation.state == "succeeded").order_by(Evaluation.created_at))}  # the latest one wins
     models = []
     for m in db.scalars(select(ModelEntry).order_by(ModelEntry.is_default.desc(), ModelEntry.name)):
         runs = per_model.get(m.name, [])
@@ -241,6 +246,7 @@ def monitor(_: Principal = Depends(admin_only), db: Session = Depends(get_db)):
         models.append({
             "name": m.name, "label": m.label, "available": m.available, "is_default": m.is_default,
             "modalities": m.modalities, "metrics": (m.info or {}).get("metrics"),
+            "provenance": (m.info or {}).get("provenance"), "evaluation": scored.get(m.name),
             "runs": len(runs), "succeeded": sum(j.state == "succeeded" for j in runs),
             "failed": sum(j.state == "failed" for j in runs),
             "avg_seconds": round(sum(times) / len(times), 1) if times else None,

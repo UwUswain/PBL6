@@ -6,11 +6,12 @@ import { useI18n, type Key } from '../../lib/i18n'
 import { RegionTable, useFormat } from './common'
 
 /** Hidden on screen; opens the print dialog ("Save as PDF") as soon as the picture is decoded. */
-export default function StudyReport({ study, mask, patient, image, onDone }: {
+export default function StudyReport({ study, mask, patient, image, radiological, onDone }: {
   study: CaseDetail
   mask: MaskVersion
   patient: Patient
   image: string
+  radiological: boolean
   onDone: () => void
 }) {
   const { t } = useI18n()
@@ -40,11 +41,12 @@ export default function StudyReport({ study, mask, patient, image, onDone }: {
         <tbody>
           <tr><td>{t('source')}</td><td>v{mask.version_no} · {mask.source === 'ai' ? `${t('srcAi')} · ${mask.model_name}` : t('srcDoctor')}</td></tr>
           <tr><td>{t('volume')}</td><td>{f.num(s.volume_ml)} mL</td></tr>
-          <tr><td>{t('lesions')}</td><td>{s.lesion_count}</td></tr>
+          <tr><td>{t('lesions')}</td><td>{s.lesion_count}{s.lesion_count === 0 && ` · ${t('noLesion')}`}</td></tr>
           <tr><td>{t('hemisphere')}</td><td>{t(`hemi_${s.hemisphere}` as Key)}</td></tr>
         </tbody>
       </table>
       <img ref={img} src={image} alt={t('viewerTitle')} />
+      <p className="small">{t(radiological ? 'reportConvention' : 'reportConventionNeuro')}</p>
       {s.regions && <><h2>{t('regionsTop')}</h2><RegionTable stats={s} /></>}
       {approved?.patient_note && <><h2>{t('patientNote')}</h2><p>{approved.patient_note}</p></>}
     </article>

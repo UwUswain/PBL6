@@ -1,5 +1,4 @@
-import type { ReactNode } from 'react'
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { createBrowserRouter, createRoutesFromElements, Outlet, Route, RouterProvider, useLocation } from 'react-router-dom'
 
 import AppShell from './components/AppShell'
 import { ErrorBoundary, FeedbackProvider } from './components/Feedback'
@@ -22,45 +21,46 @@ import ReviewPage from './pages/doctor/ReviewPage'
 import { PatientHome, PatientProfile, PatientResult } from './pages/patient/PatientPages'
 import { Guard, HomeRedirect, SignedIn } from './routes'
 
+// A data router: only this kind can hold back a navigation (useBlocker in Viewer.tsx).
+const router = createBrowserRouter(createRoutesFromElements(
+  <Route element={<PageBoundary />}>
+    <Route path="/" element={<HomeRedirect />} />
+    <Route path="/login" element={<LoginPage />} />
+    <Route path="/change-password" element={<SignedIn><ChangePasswordPage /></SignedIn>} />
+    <Route element={<Guard><AppShell /></Guard>}>
+      <Route path="/admin/overview" element={<Guard roles={['admin']}><AdminOverviewPage /></Guard>} />
+      <Route path="/admin/settings" element={<Guard roles={['admin']}><AdminSettingsPage /></Guard>} />
+      <Route path="/admin/users" element={<Guard roles={['admin']}><AdminUsersPage /></Guard>} />
+      <Route path="/admin/audit" element={<Guard roles={['admin']}><AdminAuditPage /></Guard>} />
+      <Route path="/admin/evaluation" element={<Guard roles={['admin']}><AdminEvaluationPage /></Guard>} />
+      <Route path="/admin/monitor" element={<Guard roles={['admin']}><AdminMonitorPage /></Guard>} />
+      <Route path="/doctor" element={<Guard roles={['doctor']}><PatientsPage /></Guard>} />
+      <Route path="/doctor/patients/:id" element={<Guard roles={['doctor']}><PatientPage /></Guard>} />
+      <Route path="/doctor/cases" element={<Guard roles={['doctor']}><CasesPage /></Guard>} />
+      <Route path="/doctor/cases/:id" element={<Guard roles={['doctor']}><CasePage /></Guard>} />
+      <Route path="/doctor/review" element={<Guard roles={['doctor']}><ReviewPage /></Guard>} />
+      <Route path="/patient" element={<Guard roles={['patient']}><PatientHome /></Guard>} />
+      <Route path="/patient/profile" element={<Guard roles={['patient']}><PatientProfile /></Guard>} />
+      <Route path="/patient/results/:id" element={<Guard roles={['patient']}><PatientResult /></Guard>} />
+    </Route>
+    <Route path="/403" element={<Message text="forbidden" />} />
+    <Route path="*" element={<Message text="notFound" />} />
+  </Route>,
+))
+
 export default function App() {
   return (
     <I18nProvider>
       <FeedbackProvider>
-      <AuthProvider>
-        <BrowserRouter>
-          <PageBoundary>
-          <Routes>
-            <Route path="/" element={<HomeRedirect />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/change-password" element={<SignedIn><ChangePasswordPage /></SignedIn>} />
-            <Route element={<Guard><AppShell /></Guard>}>
-              <Route path="/admin/overview" element={<Guard roles={['admin']}><AdminOverviewPage /></Guard>} />
-              <Route path="/admin/settings" element={<Guard roles={['admin']}><AdminSettingsPage /></Guard>} />
-              <Route path="/admin/users" element={<Guard roles={['admin']}><AdminUsersPage /></Guard>} />
-              <Route path="/admin/audit" element={<Guard roles={['admin']}><AdminAuditPage /></Guard>} />
-              <Route path="/admin/evaluation" element={<Guard roles={['admin']}><AdminEvaluationPage /></Guard>} />
-              <Route path="/admin/monitor" element={<Guard roles={['admin']}><AdminMonitorPage /></Guard>} />
-              <Route path="/doctor" element={<Guard roles={['doctor']}><PatientsPage /></Guard>} />
-              <Route path="/doctor/patients/:id" element={<Guard roles={['doctor']}><PatientPage /></Guard>} />
-              <Route path="/doctor/cases" element={<Guard roles={['doctor']}><CasesPage /></Guard>} />
-              <Route path="/doctor/cases/:id" element={<Guard roles={['doctor']}><CasePage /></Guard>} />
-              <Route path="/doctor/review" element={<Guard roles={['doctor']}><ReviewPage /></Guard>} />
-              <Route path="/patient" element={<Guard roles={['patient']}><PatientHome /></Guard>} />
-              <Route path="/patient/profile" element={<Guard roles={['patient']}><PatientProfile /></Guard>} />
-              <Route path="/patient/results/:id" element={<Guard roles={['patient']}><PatientResult /></Guard>} />
-            </Route>
-            <Route path="/403" element={<Message text="forbidden" />} />
-            <Route path="*" element={<Message text="notFound" />} />
-          </Routes>
-          </PageBoundary>
-        </BrowserRouter>
-      </AuthProvider>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
       </FeedbackProvider>
     </I18nProvider>
   )
 }
 
 /** A crash on one page shows a message instead of a blank app; going to another page clears it. */
-function PageBoundary({ children }: { children: ReactNode }) {
-  return <ErrorBoundary key={useLocation().pathname}>{children}</ErrorBoundary>
+function PageBoundary() {
+  return <ErrorBoundary key={useLocation().pathname}><Outlet /></ErrorBoundary>
 }

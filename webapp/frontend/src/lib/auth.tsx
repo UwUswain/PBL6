@@ -44,7 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ? new Promise<boolean>((resolve) => { settle.current = resolve; setAsking(true) })
       : Promise.resolve(false))
     // A reload loses the in-memory access token; the refresh cookie restores the session.
-    apiClient.refreshSession().then((u) => { setUser(u); setReady(true) })
+    apiClient.refreshSession().catch(() => null).then((u) => { setUser(u); setReady(true) })
 
     if (!channel) return
     channel.onmessage = async ({ data }: MessageEvent<TabMsg>) => {
@@ -56,7 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } else if (mine && data.id !== mine.id) {
         location.reload() // another account took over this browser's session
       } else if (!mine || settle.current) {
-        const u = await apiClient.refreshSession()
+        const u = await apiClient.refreshSession().catch(() => null)
         if (!mine) setUser(u)
         else answer(u?.id === mine.id)
       }

@@ -30,6 +30,7 @@ export class ApiError extends Error {
 }
 
 let accessToken: string | null = null
+let userId: string | null = null  // whose session this tab shows
 let refreshing: Promise<User | null> | null = null
 let onSessionEnd: () => void = () => {}
 let onReauth: () => Promise<boolean> = async () => false
@@ -39,6 +40,10 @@ let sessionUserId: string | null = null
 export function setSessionEndHandler(fn: () => void) {
   onSessionEnd = fn
 }
+
+/** fetch, with "no answer" (offline, timed out, cut off) as status 0. The server may still have done the work. */
+const request = (url: string, init?: RequestInit) => fetch(url, init).catch(noAnswer)
+const noAnswer = (e: Error): never => { throw new ApiError(0, e.message) }
 
 /** Asked when the session is gone mid-work: resolve true once the same user has signed in again. */
 export function setReauthHandler(fn: () => Promise<boolean>) {
@@ -64,7 +69,7 @@ async function recover(): Promise<boolean> {
 }
 
 async function parse<T>(res: Response): Promise<T> {
-  if (res.ok) return (res.status === 204 ? undefined : await res.json()) as T
+  if (res.ok) return (res.status === 204 ? undefined : await res.json().catch(noAnswer)) as T
   const body = await res.json().catch(() => ({}))
   const detail = typeof body.detail === 'string' ? body.detail : res.statusText
   throw new ApiError(res.status, detail, Number(res.headers.get('retry-after')) || undefined)
@@ -72,19 +77,22 @@ async function parse<T>(res: Response): Promise<T> {
 
 function take(t: TokenOut): User {
   accessToken = t.access_token
+  userId = t.user.id
   return t.user
 }
 
-const doRefresh = (): Promise<User | null> =>
-  fetch('/api/v1/auth/refresh', { method: 'POST' })
-    .then((r) => (r.ok ? r.json().then(take) : null))
-    .catch(() => null)
+/** One tab at a time: the tabs share the refresh cookie, and the server ends a session whose token comes in twice.
+ *  The browser frees the lock when its tab closes. Without Web Locks (plain http, not localhost) tabs do not wait. */
+const inTurn = <T,>(ask: () => Promise<T>): Promise<T> =>
+  navigator.locks ? navigator.locks.request('pbl6-refresh', ask) : ask()
 
 /** Uses the refresh cookie; one refresh at a time even if many requests hit 401 together.
- * The lock spans all tabs: two tabs sending the same rotated cookie would look like token theft and end the session.
- * shortcut: Web Locks exist only on https or localhost; plain-http LAN access falls back to one refresh per tab. */
+ *  The server checks the session again when this tab's turn comes: signed out elsewhere means 401 here.
+ *  null when the session is refused or now belongs to another account; throws when the server could not be asked, which ends nothing. */
 export function refreshSession(): Promise<User | null> {
-  refreshing ??= (navigator.locks ? navigator.locks.request('pbl6-auth-refresh', doRefresh) : doRefresh())
+  refreshing ??= inTurn(() => request('/api/v1/auth/refresh', { method: 'POST', signal: AbortSignal.timeout(30_000) })
+    .then((r) => (r.status === 401 ? null : parse<TokenOut>(r))))
+    .then((t) => (t && (!userId || userId === t.user.id) ? take(t) : null))
     .finally(() => { refreshing = null })
   return refreshing
 }
@@ -93,7 +101,7 @@ async function send(path: string, init: RequestInit, retried = false): Promise<R
   const headers = new Headers(init.headers)
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
-  const res = await fetch(`/api/v1${path}`, { ...init, headers })
+  const res = await request(`/api/v1${path}`, { ...init, headers })
   if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
     if (await recover()) return send(path, init, true)
     accessToken = null
@@ -255,8 +263,8 @@ export async function uploadFile<T>(path: string, file: File, onProgress: (fract
 }
 
 /** GET with the bearer token, retrying once after a refresh (files cannot go through api(), which parses JSON). */
-export async function fetchAuthed(path: string): Promise<Response> {
-  const go = () => fetch(`/api/v1${path}`, { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} })
+export async function fetchAuthed(path: string, signal?: AbortSignal): Promise<Response> {
+  const go = () => request(`/api/v1${path}`, { signal, headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} })
   let res = await go()
   if (res.status === 401 && (await recover())) res = await go()
   if (!res.ok) throw new ApiError(res.status, res.statusText)

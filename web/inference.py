@@ -1,5 +1,7 @@
 """Suy luận một ca cho web demo: file NIfTI -> mask trong không gian DWI gốc + chỉ số."""
 
+import hashlib
+import io
 from pathlib import Path
 import subprocess
 import sys
@@ -62,7 +64,8 @@ def checkpoint_paths(model_cfg: dict) -> List[Path]:
 
 
 def _load_models(model_cfg: dict) -> List[torch.nn.Module]:
-    key = (model_cfg["arch"], tuple(model_cfg["checkpoints"]))
+    # The hash is in the key: another model ID on the same file must not get these nets unchecked.
+    key = (model_cfg["arch"], tuple(model_cfg["checkpoints"]), model_cfg.get("sha256"))
     if key not in _MODEL_CACHE:
         paths = checkpoint_paths(model_cfg)
         if not paths:
@@ -71,8 +74,16 @@ def _load_models(model_cfg: dict) -> List[torch.nn.Module]:
         for path in paths:
             if not path.is_file():
                 raise FileNotFoundError(f"Checkpoint not found: {path}")
+            # A model ID stands for one set of weights: masks already stored under it must keep their meaning.
+            # The checked bytes themselves are loaded, so a file replaced between the check and the load cannot slip in.
+            source = str(path)
+            if model_cfg.get("sha256"):
+                data = path.read_bytes()
+                if hashlib.sha256(data).hexdigest() != model_cfg["sha256"]:
+                    raise RuntimeError(f"{path.name} in {path.parent.name} is not the file this model was registered with")
+                source = io.BytesIO(data)
             if model_cfg["arch"] == "torchscript":  # model ngoài đóng gói sẵn kiến trúc (vd. NVAUTO)
-                nets.append(torch.jit.load(str(path), map_location=DEVICE).eval())
+                nets.append(torch.jit.load(source, map_location=DEVICE).eval())
                 continue
             net = get_model(
                 model_name=model_cfg["arch"],
@@ -81,7 +92,7 @@ def _load_models(model_cfg: dict) -> List[torch.nn.Module]:
                 **(model_cfg.get("kwargs") or {}),
             )
             # weights_only=False: checkpoint của nhóm tự train, chứa cả optimizer state
-            state = torch.load(path, map_location="cpu", weights_only=False)
+            state = torch.load(source, map_location="cpu", weights_only=False)
             net.load_state_dict(state.get("model_state_dict", state))
             nets.append(net.to(DEVICE).eval())
         _MODEL_CACHE[key] = nets
@@ -209,14 +220,21 @@ def _predict_external(paths: Dict[str, Path], model_cfg: dict) -> Tuple[nib.Nift
     return _finish(mask, paths["dwi"], model_cfg)
 
 
+def min_lesion_voxels(model_cfg: dict, zooms: Tuple[float, ...]) -> int:
+    """Smallest lesion that is kept, in voxels of the DWI grid; 0 or 1 = nothing is removed. Both limits come from the config."""
+    by_volume = int(np.round(float(model_cfg.get("min_lesion_ml", 0)) / (float(np.prod(zooms)) / 1000.0)))
+    return max(by_volume, int(model_cfg.get("min_lesion_voxels", 0)))
+
+
 def _finish(mask: np.ndarray, dwi_path: Path, model_cfg: dict) -> Tuple[nib.Nifti1Image, dict]:
     """Mask nhị phân trên lưới DWI gốc -> NIfTI + chỉ số; dùng chung cho mọi loại model."""
     ref = nib.load(str(dwi_path))
     if mask.shape != ref.shape[:3]:
         raise RuntimeError(f"Mask shape {mask.shape} != DWI shape {ref.shape[:3]}")
     zooms = tuple(float(z) for z in ref.header.get_zooms()[:3])
-    if float(model_cfg.get("min_lesion_ml", 0)) > 0:
-        mask = remove_small_lesion_islands(mask, min_size_ml=float(model_cfg["min_lesion_ml"]), voxel_spacing=zooms)
+    min_voxels = min_lesion_voxels(model_cfg, zooms)
+    if min_voxels > 1:
+        mask = remove_small_lesion_islands(mask, min_size_voxels=min_voxels)
 
     mid_x = midline_x(np.asarray(ref.dataobj) > 0, ref.affine)
     stats = {

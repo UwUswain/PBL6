@@ -10,7 +10,9 @@ interface ModelRow {
   label: string
   available: boolean
   is_default: boolean
-  metrics: { source?: string; values?: Record<string, number> } | null
+  metrics: { source?: string; values?: Record<string, number> } | null  // research validation
+  provenance: string | null
+  evaluation: { set: string; n: number; dice_mean: number } | null  // scored by this app's own pipeline
   runs: number
   succeeded: number
   failed: number
@@ -74,16 +76,22 @@ export default function AdminMonitorPage() {
           <h2>{t('benchmark')}</h2>
           <div className="card table-wrap">
             <table>
-              <thead><tr><th>{t('model')}</th><th>{t('valMetrics')}</th><th>{t('runs')}</th><th>{t('failed')}</th><th>{t('avgTime')}</th></tr></thead>
+              <thead><tr><th>{t('model')}</th><th>{t('valMetrics')}</th><th>{t('pipelineScore')}</th><th>{t('runs')}</th><th>{t('failed')}</th><th>{t('avgTime')}</th></tr></thead>
               <tbody>
                 {data.models.map((m) => (
                   <tr key={m.name}>
                     <td>
                       {m.label} {m.is_default && <span className="tag ok">{t('evalDefault')}</span>}
                       {!m.available && <span className="tag off">n/a</span>}
+                      {m.provenance && <div className="muted small">{m.provenance}</div>}
                     </td>
-                    <td title={m.metrics?.source}>
+                    <td>
                       {Object.entries(m.metrics?.values ?? {}).map(([k, v]) => `${k} ${v}`).join(', ') || '—'}
+                      {m.metrics?.source && <div className="muted small">{m.metrics.source}</div>}
+                    </td>
+                    <td>
+                      {m.evaluation ? `dice ${m.evaluation.dice_mean.toFixed(3)}` : t('notEvaluated')}
+                      {m.evaluation && <div className="muted small">{m.evaluation.set}, n={m.evaluation.n}</div>}
                     </td>
                     <td>{m.runs}</td>
                     <td>{m.failed}</td>
