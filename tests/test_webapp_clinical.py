@@ -266,6 +266,41 @@ class ClinicalFlowTest(unittest.TestCase):
         r = self.c.patch(f"/api/v1/cases/{cid}", headers=self.doc_a, json={"notes": "sửa sau duyệt"})
         self.assertEqual(r.status_code, 200)  # date and note may still be corrected
 
+    def test_paging_search_and_status_counts(self):
+        doc = self._make_doctor(self.admin, "doc.page")  # a fresh doctor: counts and totals are exact
+        ids = []
+        for i in range(5):
+            pt = self.c.post("/api/v1/patients", headers=doc, json={"code": f"PG-{i}", "full_name": f"Trang {i}"}).json()
+            ids.append(pt["id"])
+            self.c.post(f"/api/v1/patients/{pt['id']}/cases", headers=doc, json={})
+        # Pages: 2 + 2 + 1, no overlap, total in the header; no limit = everything, as before.
+        seen = []
+        for offset in (0, 2, 4):
+            r = self.c.get(f"/api/v1/patients?limit=2&offset={offset}", headers=doc)
+            self.assertEqual(r.headers["X-Total-Count"], "5")
+            seen += [p["id"] for p in r.json()]
+        self.assertEqual(sorted(seen), sorted(ids))
+        self.assertEqual(len(self.c.get("/api/v1/patients", headers=doc).json()), 5)
+        r = self.c.get("/api/v1/patients?q=Trang 3&limit=2", headers=doc)
+        self.assertEqual((r.headers["X-Total-Count"], r.json()[0]["code"]), ("1", "PG-3"))
+        self.assertEqual(self.c.get("/api/v1/patients?limit=0", headers=doc).status_code, 422)
+        self.assertEqual(self.c.get("/api/v1/patients?limit=101", headers=doc).status_code, 422)
+
+        # Cases: search by patient name, several statuses at once, counts per status.
+        r = self.c.get("/api/v1/cases?q=Trang 1", headers=doc)
+        self.assertEqual(([c["patient_code"] for c in r.json()], r.headers["X-Total-Count"]), (["PG-1"], "1"))
+        r = self.c.get("/api/v1/cases?limit=2", headers=doc)
+        self.assertEqual((len(r.json()), r.headers["X-Total-Count"]), (2, "5"))
+        self.assertEqual(self.c.get("/api/v1/cases/counts", headers=doc).json(), {"draft": 5})
+        self.c.post(f"/api/v1/patients/{ids[0]}/delete", headers=doc, json={"reason": "thử đếm"})
+        self.assertEqual(self.c.get("/api/v1/cases/counts", headers=doc).json(), {"draft": 4})  # deleted patient's cases drop out
+        self.assertEqual(len(self.c.get("/api/v1/cases?status=draft,ready", headers=doc).json()), 4)
+        self.assertEqual(self.c.get("/api/v1/cases?status=ready", headers=doc).json(), [])
+        # Another doctor's counts cover only their own cases.
+        from collections import Counter
+        b_cases = self.c.get("/api/v1/cases", headers=self.doc_b).json()
+        self.assertEqual(self.c.get("/api/v1/cases/counts", headers=self.doc_b).json(), dict(Counter(c["status"] for c in b_cases)))
+
     def test_admin_monitor(self):
         import sys
         import uuid

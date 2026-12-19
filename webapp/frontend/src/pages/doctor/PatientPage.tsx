@@ -6,7 +6,7 @@ import PatientForm, { PatientInfo } from '../../components/PatientForm'
 import { api, newRequestKey, type CaseDetail, type CaseSummary, type Patient } from '../../lib/api'
 import { useErrorText } from '../../lib/errors'
 import { useI18n } from '../../lib/i18n'
-import { StatusTag, useFormat } from './common'
+import { StatusTag, useBlockerHint, useFormat } from './common'
 
 export default function PatientPage() {
   const { id = '' } = useParams()
@@ -79,11 +79,7 @@ export default function PatientPage() {
     if (reason) caseAction(() => api(`/cases/${c.id}/delete`, { method: 'POST', body: JSON.stringify({ reason }) }), t('toastCaseDeleted'))
   }
 
-  const blockerHint = (c: CaseSummary) => {
-    const missing = c.run_blockers.filter((b) => b.startsWith('missing:')).map((b) => b.slice(8))
-    if (missing.length) return t('blockMissing', { list: missing.join(', ') })
-    return c.run_blockers.includes('no_model') && c.status === 'ready' ? t('blockNoModel') : ''
-  }
+  const blockerHint = useBlockerHint()
 
   async function remove() {
     const reason = await fb.confirm({ title: t('deletePatientTitle'), body: t('deleteReasonPrompt'), ok: t('deletePatient'), danger: true,

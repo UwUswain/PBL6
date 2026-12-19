@@ -8,7 +8,7 @@ import { CHOICES, setTheme, type Setting } from '../lib/theme'
 
 const NAV: Record<Role, { to: string; label: Key; icon: string }[]> = {
   admin: [{ to: '/admin/users', label: 'navUsers', icon: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20v-2a4 4 0 0 1 4-4h5a4 4 0 0 1 4 4v2M16 4.3a3.5 3.5 0 0 1 0 6.4M18.5 14.4a4 4 0 0 1 3 3.6v2' }, { to: '/admin/audit', label: 'navAudit', icon: 'M4 6h16M4 12h16M4 18h10' }, { to: '/admin/evaluation', label: 'navEvaluation', icon: 'M4 20h16M7 16v-5M12 16V5M17 16V9' }, { to: '/admin/monitor', label: 'navMonitor', icon: 'M3 12h4l3-7 4 14 3-7h4' }],
-  doctor: [{ to: '/doctor', label: 'navPatients', icon: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2' }, { to: '/doctor/review', label: 'navReview', icon: 'M4 4h16v16H4ZM8 12l3 3 5-6' }],
+  doctor: [{ to: '/doctor', label: 'navPatients', icon: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2' }, { to: '/doctor/cases', label: 'navStudies', icon: 'M3 7h18M3 12h18M3 17h18M7 3v18' }, { to: '/doctor/review', label: 'navReview', icon: 'M4 4h16v16H4ZM8 12l3 3 5-6' }],
   patient: [{ to: '/patient', label: 'navMyResults', icon: 'M6 3h8l4 4v14H6ZM9 12h6M9 16h6' }, { to: '/patient/profile', label: 'navProfile', icon: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2' }],
 }
 const ROLE_LABEL: Record<Role, Key> = { admin: 'roleAdmin', doctor: 'roleDoctor', patient: 'rolePatient' }

@@ -63,17 +63,28 @@ export function refreshSession(): Promise<User | null> {
   return refreshing
 }
 
-export async function api<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
+async function send(path: string, init: RequestInit, retried = false): Promise<Response> {
   const headers = new Headers(init.headers)
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   const res = await fetch(`/api/v1${path}`, { ...init, headers })
   if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
-    if (await refreshSession()) return api<T>(path, init, true)
+    if (await refreshSession()) return send(path, init, true)
     accessToken = null
     onSessionEnd()
   }
-  return parse<T>(res)
+  return res
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return parse<T>(await send(path, init))
+}
+
+/** A paged list: call it with ?limit=&offset=; the API sends the full count in X-Total-Count. */
+export async function apiList<T>(path: string): Promise<{ items: T[]; total: number }> {
+  const res = await send(path, {})
+  const items = await parse<T[]>(res)
+  return { items, total: Number(res.headers.get('X-Total-Count') ?? items.length) }
 }
 
 export async function login(username: string, password: string): Promise<User> {

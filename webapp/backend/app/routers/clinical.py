@@ -6,7 +6,7 @@ A doctor only sees their own patients; anything else answers 404 so existence is
 from datetime import date, datetime, timezone
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 import nibabel as nib
 import numpy as np
@@ -255,6 +255,20 @@ def _case_detail(db: Session, c: Case) -> CaseDetail:
     )
 
 
+# ---------- paging ----------
+
+class Page:
+    """?limit=&offset= on a list endpoint. The body stays a plain list (older callers keep working);
+    the total goes in the X-Total-Count header. No limit = the whole list, as before."""
+
+    def __init__(self, limit: int | None = Query(None, ge=1, le=100), offset: int = Query(0, ge=0)):
+        self.limit, self.offset = limit, offset
+
+    def apply(self, db: Session, stmt, response: Response):
+        response.headers["X-Total-Count"] = str(db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())))
+        return stmt.limit(self.limit).offset(self.offset) if self.limit else stmt.offset(self.offset)
+
+
 # ---------- patients ----------
 
 def _with_birth_year(fields: dict) -> dict:
@@ -264,19 +278,19 @@ def _with_birth_year(fields: dict) -> dict:
 
 
 @router.get("/patients", response_model=list[PatientOut])
-def list_patients(q: str = "", deleted: bool = False, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
+def list_patients(response: Response, q: str = "", deleted: bool = False, page: Page = Depends(),
+                  p: Principal = Depends(doctor), db: Session = Depends(get_db)):
     """Search by code, name or phone. deleted=true lists the doctor's deleted patients (to restore)."""
     counts = (select(Case.patient_id, func.count().label("n")).where(Case.deleted_at.is_(None))
               .group_by(Case.patient_id).subquery())
     like = f"%{q.strip()}%"
-    rows = db.execute(
-        select(Patient, func.coalesce(counts.c.n, 0))
-        .outerjoin(counts, counts.c.patient_id == Patient.id)
-        .where(Patient.owner_id == p.user.id,
-               Patient.deleted_at.is_not(None) if deleted else Patient.deleted_at.is_(None),
-               or_(Patient.code.ilike(like), Patient.full_name.ilike(like), Patient.phone.ilike(like)))
-        .order_by(Patient.created_at.desc())
-    ).all()
+    stmt = (select(Patient, func.coalesce(counts.c.n, 0))
+            .outerjoin(counts, counts.c.patient_id == Patient.id)
+            .where(Patient.owner_id == p.user.id,
+                   Patient.deleted_at.is_not(None) if deleted else Patient.deleted_at.is_(None),
+                   or_(Patient.code.ilike(like), Patient.full_name.ilike(like), Patient.phone.ilike(like)))
+            .order_by(Patient.created_at.desc(), Patient.id))  # id: a stable order, so pages never overlap
+    rows = db.execute(page.apply(db, stmt, response)).all()
     return [PatientOut(**PatientOut.model_validate(pt).model_dump(exclude={"has_account", "case_count"}),
                        has_account=pt.user_id is not None, case_count=n) for pt, n in rows]
 
@@ -432,15 +446,30 @@ def create_case(patient_id: uuid.UUID, body: CaseIn, request: Request, p: Princi
 
 # ---------- cases ----------
 
+def _my_cases(p: Principal):
+    return (select(Case, Patient.code).join(Patient, Patient.id == Case.patient_id)
+            .where(Case.owner_id == p.user.id, Case.deleted_at.is_(None), Patient.deleted_at.is_(None)))
+
+
 @router.get("/cases", response_model=list[CaseOut])
-def list_my_cases(status: str | None = None, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
-    """All my cases, newest first; ?status=awaiting_review is the review queue."""
-    stmt = (select(Case, Patient.code).join(Patient, Patient.id == Case.patient_id)
-            .where(Case.owner_id == p.user.id, Case.deleted_at.is_(None), Patient.deleted_at.is_(None))
-            .order_by(Case.updated_at.desc()))
+def list_my_cases(response: Response, status: str | None = None, q: str = "", page: Page = Depends(),
+                  p: Principal = Depends(doctor), db: Session = Depends(get_db)):
+    """All my cases, last changed first. ?status=awaiting_review is the review queue; several: ?status=queued,running.
+    q searches the patient's code or name."""
+    stmt = _my_cases(p).order_by(Case.updated_at.desc(), Case.id)
     if status:
-        stmt = stmt.where(Case.status == status)
-    return _case_outs(db, db.execute(stmt).all())
+        stmt = stmt.where(Case.status.in_(status.split(",")))
+    if q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Patient.code.ilike(like), Patient.full_name.ilike(like)))
+    return _case_outs(db, db.execute(page.apply(db, stmt, response)).all())
+
+
+@router.get("/cases/counts", response_model=dict[str, int])
+def case_counts(p: Principal = Depends(doctor), db: Session = Depends(get_db)):
+    """My cases per status, for the overview cards. Declared before /cases/{case_id}, which would take 'counts'."""
+    sub = _my_cases(p).with_only_columns(Case.status).subquery()
+    return {status: n for status, n in db.execute(select(sub.c.status, func.count()).group_by(sub.c.status))}
 
 
 @router.get("/cases/{case_id}", response_model=CaseDetail)

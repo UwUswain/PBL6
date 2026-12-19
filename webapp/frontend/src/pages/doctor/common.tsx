@@ -1,10 +1,20 @@
-import type { CaseStatus, MaskStats, Region } from '../../lib/api'
+import type { CaseStatus, CaseSummary, MaskStats, Region } from '../../lib/api'
 import { useI18n, type Key } from '../../lib/i18n'
 
 export function StatusTag({ status }: { status: CaseStatus }) {
   const { t } = useI18n()
   const tone = status === 'approved' ? 'ok' : status === 'failed' ? 'off' : status === 'awaiting_review' ? 'warn' : status === 'queued' || status === 'running' ? 'info' : ''
   return <span className={`tag ${tone}`}>{t(`st_${status}` as Key)}</span>
+}
+
+/** One line under the status: what to do before the AI can run (C3). Empty when nothing is missing. */
+export function useBlockerHint() {
+  const { t } = useI18n()
+  return (c: CaseSummary) => {
+    const missing = c.run_blockers.filter((b) => b.startsWith('missing:')).map((b) => b.slice(8))
+    if (missing.length) return t('blockMissing', { list: missing.join(', ') })
+    return c.run_blockers.includes('no_model') && c.status === 'ready' ? t('blockNoModel') : ''
+  }
 }
 
 export function useFormat() {

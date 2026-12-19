@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { ErrorState, Loading, useFeedback } from '../../components/Feedback'
+import Pager, { SearchBox } from '../../components/Pager'
 import PatientForm from '../../components/PatientForm'
 import { api, type Patient } from '../../lib/api'
 import { useErrorText } from '../../lib/errors'
 import { useI18n, type Key } from '../../lib/i18n'
+import { PAGE_SIZE, pageQuery, usePaged, useUrlParams } from '../../lib/urlParams'
 import { useFormat } from './common'
 
 export default function PatientsPage() {
@@ -13,24 +15,23 @@ export default function PatientsPage() {
   const f = useFormat()
   const fb = useFeedback()
   const errText = useErrorText()
-  const [loadError, setLoadError] = useState('')
-  const [q, setQ] = useState('')
-  const [deleted, setDeleted] = useState(false)
+  const [p, setP] = useUrlParams({ q: '', deleted: '', page: '1' })
+  const deleted = p.deleted === '1'
+  const page = Number(p.page) || 1
   const [adding, setAdding] = useState(false)
-  const [patients, setPatients] = useState<Patient[] | null>(null)
   const [error, setError] = useState('')
+  const list = usePaged<Patient>(`/patients?q=${encodeURIComponent(p.q)}&deleted=${deleted}&${pageQuery(p.page)}`)
+  const patients = list.data?.items
+  useEffect(() => {  // the last page emptied (restored or deleted elsewhere): step back
+    if (list.data && list.data.items.length === 0 && page > 1) setP({ page: String(Math.ceil(list.data.total / PAGE_SIZE) || 1) })
+  }, [list.data])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  const load = (query = q, del = deleted) =>
-    api<Patient[]>(`/patients?q=${encodeURIComponent(query)}&deleted=${del}`)
-      .then((list) => { setPatients(list); setLoadError('') }).catch((e) => setLoadError(errText(e)))
-  useEffect(() => { load('') }, [])  // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function restore(p: Patient) {
+  async function restore(pt: Patient) {
     setError('')
     try {
-      await api(`/patients/${p.id}/restore`, { method: 'POST' })
-      await load()
-      fb.toast(t('toastPatientRestored', { code: p.code }))
+      await api(`/patients/${pt.id}/restore`, { method: 'POST' })
+      list.reload()
+      fb.toast(t('toastPatientRestored', { code: pt.code }))
     } catch (err) {
       setError(errText(err))
     }
@@ -40,11 +41,9 @@ export default function PatientsPage() {
     <section>
       <h1>{t('patientsTitle')}</h1>
       <div className="toolbar">
-        <label className="grow">{t('search')}
-          <input type="search" value={q} placeholder={`${t('fullName')}, ${t('patientCode')}, ${t('phone')}`}
-            onChange={(e) => { setQ(e.target.value); load(e.target.value) }} />
-        </label>
-        <button type="button" className="btn-small" onClick={() => { setDeleted(!deleted); load(q, !deleted) }}>
+        <SearchBox value={p.q} label={t('search')} placeholder={`${t('fullName')}, ${t('patientCode')}, ${t('phone')}`}
+          onSearch={(q) => setP({ q, page: '1' })} />
+        <button type="button" className="btn-small" onClick={() => setP({ deleted: deleted ? '' : '1', page: '1' }, true)}>
           {deleted ? t('showActive') : t('showDeleted')}
         </button>
         {!deleted && !adding && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>{t('addPatient')}</button>}
@@ -54,14 +53,16 @@ export default function PatientsPage() {
           onSubmit={async (body) => {
             await api('/patients', { method: 'POST', body: JSON.stringify(body) })
             setAdding(false)
-            await load()
+            setP({ q: '', page: '1' })  // newest first: the new record is at the top of page 1
+            list.reload()
             fb.toast(t('toastPatientAdded', { code: String(body.code) }))
           }} />
       )}
       {error && <p className="form-error" role="alert">{error}</p>}
 
       <div className="card table-wrap">
-        {!patients ? (loadError ? <ErrorState message={loadError} onRetry={() => load()} /> : <Loading />) : patients.length === 0 ? <p className="muted pad">{t('noPatients')}</p> : (
+        {!patients ? (list.error ? <ErrorState message={list.error} onRetry={list.reload} /> : <Loading />)
+          : patients.length === 0 ? <p className="muted pad">{p.q ? t('noMatch') : t('noPatients')}</p> : (
           <table>
             <thead>
               <tr>
@@ -70,24 +71,24 @@ export default function PatientsPage() {
               </tr>
             </thead>
             <tbody>
-              {patients.map((p) => (
-                <tr key={p.id}>
+              {patients.map((pt) => (
+                <tr key={pt.id}>
                   <td>
-                    {deleted ? <strong>{p.full_name ?? p.code}</strong>
-                      : <Link className="row-link" to={`/doctor/patients/${p.id}`}>{p.full_name ?? p.code}</Link>}
-                    {p.full_name && <div className="muted small">{p.code}</div>}
+                    {deleted ? <strong>{pt.full_name ?? pt.code}</strong>
+                      : <Link className="row-link" to={`/doctor/patients/${pt.id}`}>{pt.full_name ?? pt.code}</Link>}
+                    {pt.full_name && <div className="muted small">{pt.code}</div>}
                   </td>
-                  <td>{p.birth_year ?? '–'}</td>
-                  <td>{p.sex ? t(`sex${p.sex}` as Key) : '–'}</td>
-                  <td className="nowrap">{p.phone ?? '–'}</td>
-                  <td>{p.case_count}</td>
+                  <td>{pt.birth_year ?? '–'}</td>
+                  <td>{pt.sex ? t(`sex${pt.sex}` as Key) : '–'}</td>
+                  <td className="nowrap">{pt.phone ?? '–'}</td>
+                  <td>{pt.case_count}</td>
                   <td className={deleted ? 'muted small' : undefined}>
-                    {deleted ? t('deletedOn', { date: f.date(p.deleted_at), reason: p.delete_reason ?? '' }) : f.date(p.created_at)}
+                    {deleted ? t('deletedOn', { date: f.date(pt.deleted_at), reason: pt.delete_reason ?? '' }) : f.date(pt.created_at)}
                   </td>
                   <td>
                     {deleted
-                      ? <button type="button" className="btn-small" onClick={() => restore(p)}>{t('restorePatient')}</button>
-                      : <Link className="btn-small" to={`/doctor/patients/${p.id}`}>{t('open')}</Link>}
+                      ? <button type="button" className="btn-small" onClick={() => restore(pt)}>{t('restorePatient')}</button>
+                      : <Link className="btn-small" to={`/doctor/patients/${pt.id}`}>{t('open')}</Link>}
                   </td>
                 </tr>
               ))}
@@ -95,6 +96,8 @@ export default function PatientsPage() {
           </table>
         )}
       </div>
+      {list.error && patients && <ErrorState message={list.error} onRetry={list.reload} />}
+      {list.data && <Pager page={page} total={list.data.total} onPage={(n) => setP({ page: String(n) }, true)} />}
     </section>
   )
 }
