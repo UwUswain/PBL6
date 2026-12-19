@@ -30,6 +30,7 @@ export class ApiError extends Error {
 }
 
 let accessToken: string | null = null
+let userId: string | null = null  // whose session this tab shows
 let refreshing: Promise<User | null> | null = null
 let onSessionEnd: () => void = () => {}
 
@@ -50,14 +51,22 @@ async function parse<T>(res: Response): Promise<T> {
 
 function take(t: TokenOut): User {
   accessToken = t.access_token
+  userId = t.user.id
   return t.user
 }
 
+/** One tab at a time: the tabs share the refresh cookie, and the server ends a session whose token comes in twice.
+ *  The browser frees the lock when its tab closes. Without Web Locks (plain http, not localhost) tabs do not wait. */
+const inTurn = <T,>(ask: () => Promise<T>): Promise<T> =>
+  navigator.locks ? navigator.locks.request('pbl6-refresh', ask) : ask()
+
 /** Uses the refresh cookie; one refresh at a time even if many requests hit 401 together.
- *  null only when the server refuses the session (401); throws when it could not be asked, which ends nothing. */
+ *  The server checks the session again when this tab's turn comes: signed out elsewhere means 401 here.
+ *  null when the session is refused or now belongs to another account; throws when the server could not be asked, which ends nothing. */
 export function refreshSession(): Promise<User | null> {
-  refreshing ??= request('/api/v1/auth/refresh', { method: 'POST', signal: AbortSignal.timeout(30_000) })
-    .then((r) => (r.status === 401 ? null : parse<TokenOut>(r).then(take)))
+  refreshing ??= inTurn(() => request('/api/v1/auth/refresh', { method: 'POST', signal: AbortSignal.timeout(30_000) })
+    .then((r) => (r.status === 401 ? null : parse<TokenOut>(r))))
+    .then((t) => (t && (!userId || userId === t.user.id) ? take(t) : null))
     .finally(() => { refreshing = null })
   return refreshing
 }
