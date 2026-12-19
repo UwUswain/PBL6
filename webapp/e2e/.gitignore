@@ -1,0 +1,4 @@
+.profile/
+shots/
+.env
+!fixtures/*.nii.gz
