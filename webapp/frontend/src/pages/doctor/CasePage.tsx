@@ -79,6 +79,7 @@ export default function CasePage() {
     })
   }, [load])
 
+  const modelLabel = (id: string | null) => models.find((m) => m.name === id)?.label ?? id ?? ''  // the ID stays in tooltips and the PDF
   const activeJob = c?.jobs.find((j) => ACTIVE.includes(j.state))
   useEffect(() => {  // poll while the worker has the job
     if (!activeJob) return
@@ -167,7 +168,7 @@ export default function CasePage() {
 
       <Panel side="l" title={t('panelData')} state={eff.l} chosen={layout.l.mode} front={front === 'l'} onFront={() => setFront('l')}
         onMode={(mode) => setPanel('l', { mode })} onDrag={(patch, done) => dragPanel('l', patch, done)} onClose={() => togglePanel('l')}>
-        <DataPanel c={c} models={models} model={model} onModel={setModel} locked={locked} busy={busy} onAct={act} />
+        <DataPanel c={c} models={models} modelLabel={modelLabel} model={model} onModel={setModel} locked={locked} busy={busy} onAct={act} />
       </Panel>
 
       {c.volumes.length > 0 && user ? (
@@ -184,11 +185,11 @@ export default function CasePage() {
 
       <Panel side="r" title={t('panelResults')} state={eff.r} chosen={layout.r.mode} front={front === 'r'} onFront={() => setFront('r')}
         onMode={(mode) => setPanel('r', { mode })} onDrag={(patch, done) => dragPanel('r', patch, done)} onClose={() => togglePanel('r')}>
-        <ResultPanel c={c} shown={shown} approvedMask={approvedMask} defaultMask={defaultMask} compared={compared} locked={locked} busy={!!busy || !!activeJob}
+        <ResultPanel c={c} modelLabel={modelLabel} shown={shown} approvedMask={approvedMask} defaultMask={defaultMask} compared={compared} locked={locked} busy={!!busy || !!activeJob}
           fresh={!!fresh} onShow={show} onCompare={setCompareMask} onAct={act} lesionSlot={setLesionSlot} pdfSlot={setPdfSlot} />
       </Panel>
       {report && shown && (
-        <StudyReport study={c} mask={shown} patient={report.patient} image={report.image} radiological={report.radiological} onDone={() => setReport(null)} />
+        <StudyReport study={c} modelLabel={modelLabel} mask={shown} patient={report.patient} image={report.image} radiological={report.radiological} onDone={() => setReport(null)} />
       )}
     </section>
   )

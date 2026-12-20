@@ -7,8 +7,9 @@ import { RegionTable, useFormat } from './common'
 const TABS = ['lesions', 'versions', 'atlas'] as const
 
 /** Result of the version on screen: a fixed summary, three tabs, and approval always in reach at the bottom. */
-export default function ResultPanel({ c, shown, approvedMask, defaultMask, compared, locked, busy, fresh, onShow, onCompare, onAct, lesionSlot, pdfSlot }: {
+export default function ResultPanel({ c, modelLabel, shown, approvedMask, defaultMask, compared, locked, busy, fresh, onShow, onCompare, onAct, lesionSlot, pdfSlot }: {
   c: CaseDetail
+  modelLabel: (id: string | null) => string
   shown?: MaskVersion
   approvedMask?: MaskVersion
   defaultMask: string | null
@@ -75,7 +76,7 @@ export default function ResultPanel({ c, shown, approvedMask, defaultMask, compa
         )}
         <ul className="results">
           {c.masks.filter((m, i) => allVersions || i < 4 || m.id === shown?.id).map((m) => (
-            <ResultItem key={m.id} m={m} shown={m.id === shown?.id} approved={m.id === approvedMask?.id}
+            <ResultItem key={m.id} m={m} modelLabel={modelLabel} shown={m.id === shown?.id} approved={m.id === approvedMask?.id}
               others={c.masks.filter((o) => o.id !== m.id)} compared={compared} locked={locked}
               onView={() => onShow(m)} onCompare={onCompare} />
           ))}
@@ -126,8 +127,8 @@ export default function ResultPanel({ c, shown, approvedMask, defaultMask, compa
   )
 }
 
-function ResultItem({ m, shown, approved, others, compared, locked, onView, onCompare }: {
-  m: MaskVersion; shown: boolean; approved: boolean; others: MaskVersion[]; compared: string | null; locked: boolean; onView: () => void; onCompare: (id: string | null) => void
+function ResultItem({ m, modelLabel, shown, approved, others, compared, locked, onView, onCompare }: {
+  m: MaskVersion; modelLabel: (id: string | null) => string; shown: boolean; approved: boolean; others: MaskVersion[]; compared: string | null; locked: boolean; onView: () => void; onCompare: (id: string | null) => void
 }) {
   const { t } = useI18n()
   const f = useFormat()
@@ -146,7 +147,7 @@ function ResultItem({ m, shown, approved, others, compared, locked, onView, onCo
       </button>
       {shown && (
         <div className="result-detail small">
-          <span>{m.source === 'ai' ? `${t('srcAi')} · ${m.model_name}` : t('srcDoctor')} · {f.time(m.created_at)}</span>
+          <span>{m.source === 'ai' ? <>{t('srcAi')} · <span title={m.model_name ?? undefined}>{modelLabel(m.model_name)}</span></> : t('srcDoctor')} · {f.time(m.created_at)}</span>
           {m.note && <span>“{m.note}”</span>}
           {top.length > 0 && <span>{top.map((r) => `${f.region(r)} ${Math.round(r.share * 100)}%`).join(', ')}</span>}
           <div className="row-actions">
