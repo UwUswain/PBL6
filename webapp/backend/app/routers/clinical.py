@@ -3,7 +3,7 @@
 A doctor only sees their own patients; anything else answers 404 so existence is not revealed.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
@@ -24,6 +24,17 @@ router = APIRouter(prefix="/api/v1", tags=["clinical"])
 doctor = require_roles("doctor")
 MODALITIES = ("dwi", "adc", "flair")
 ACTIVE_JOB = ("queued", "running")
+# Dates typed by doctors are Vietnam dates; the server and containers run in UTC (7 h behind).
+# A fixed UTC+7 offset: Vietnam has no daylight saving, and the slim image needs no tzdata for it.
+VN_TZ = timezone(timedelta(hours=7), "Asia/Ho_Chi_Minh")
+
+
+def _utcnow() -> datetime:  # tests patch this to move the server clock
+    return datetime.now(timezone.utc)
+
+
+def today_vn() -> date:
+    return _utcnow().astimezone(VN_TZ).date()
 
 
 # ---------- schemas ----------
@@ -53,7 +64,7 @@ class PatientUpdate(PatientContact):
     @field_validator("date_of_birth")
     @classmethod
     def not_in_future(cls, v: date | None) -> date | None:
-        if v and v > date.today():
+        if v and v > today_vn():
             raise ValueError("date_of_birth is in the future")
         return v
 
@@ -92,7 +103,7 @@ class CaseIn(BaseModel):
     @field_validator("study_date")
     @classmethod
     def not_in_future(cls, v: date | None) -> date | None:
-        if v and v > date.today():
+        if v and v > today_vn():
             raise ValueError("study_date is in the future")
         return v
 

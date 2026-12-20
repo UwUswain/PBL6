@@ -229,6 +229,24 @@ class ClinicalFlowTest(unittest.TestCase):
                    if e["resource_id"] == cid}
         self.assertTrue({"case.create", "case.update", "case.delete", "case.restore"} <= actions, actions)
 
+    def test_dates_follow_vietnam_time(self):
+        """The server runs in UTC: at 23:30 UTC it is already 06:30 the next day in Vietnam (R1)."""
+        from datetime import datetime, timezone
+        from unittest import mock
+
+        server_clock = datetime(2026, 12, 20, 23, 30, tzinfo=timezone.utc)
+        with mock.patch("app.routers.clinical._utcnow", return_value=server_clock):
+            pt = self.c.post("/api/v1/patients", headers=self.doc_a, json={"code": "PT-VNDATE", "date_of_birth": "2026-12-21"})
+            self.assertEqual(pt.status_code, 201, pt.text)  # born "today" in Vietnam
+            self.assertEqual(self.c.post("/api/v1/patients", headers=self.doc_a,
+                                         json={"code": "PT-VNDATE-2", "date_of_birth": "2026-12-22"}).status_code, 422)
+            url = f"/api/v1/patients/{pt.json()['id']}/cases"
+            r = self.c.post(url, headers=self.doc_a, json={"study_date": "2026-12-21"})
+            self.assertEqual(r.status_code, 201, r.text)  # scanned "today" in Vietnam
+            self.assertEqual(self.c.post(url, headers=self.doc_a, json={"study_date": "2026-12-22"}).status_code, 422)
+            self.assertEqual(self.c.patch(f"/api/v1/cases/{r.json()['id']}", headers=self.doc_a,
+                                          json={"study_date": "2026-12-22"}).status_code, 422)
+
     def test_run_blockers_and_delete_guards(self):
         self.add_model("m1")
         pt, case = self.new_case("PT-BLOCK")
