@@ -26,7 +26,7 @@ export default function PatientPage() {
   const [files, setFiles] = useState<PendingVolume[]>([])
   const [resuming, setResuming] = useState(false)  // the case exists, some files still to upload
   const [showDeleted, setShowDeleted] = useState(false)
-  const [editRow, setEditRow] = useState<{ id: string; study_date: string; notes: string } | null>(null)
+  const [editRow, setEditRow] = useState<{ id: string; study_date: string; notes: string; approved: boolean } | null>(null)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
   const [account, setAccount] = useState<{ username: string; temporary_password: string } | null>(null)
@@ -188,7 +188,8 @@ export default function PatientPage() {
                 <tr key={c.id}>
                   <td colSpan={5}>
                     <form className="inline-form case-edit" onSubmit={saveCase}>
-                      <label>{t('studyDate')}<input type="date" max={today} value={editRow.study_date} onChange={(e) => setEditRow({ ...editRow, study_date: e.target.value })} /></label>
+                      <label>{t('studyDate')}<input type="date" max={today} value={editRow.study_date} disabled={editRow.approved} aria-describedby={editRow.approved ? 'date-locked' : undefined} onChange={(e) => setEditRow({ ...editRow, study_date: e.target.value })} />
+                        {editRow.approved && <small id="date-locked" className="muted">{t('dateLockedApproved')}</small>}</label>
                       <label className="span-2">{t('notes')}<input value={editRow.notes} maxLength={2000} onChange={(e) => setEditRow({ ...editRow, notes: e.target.value })} /></label>
                       <div className="row-actions">
                         <button type="button" className="btn-small" onClick={() => setEditRow(null)}>{t('cancel')}</button>
@@ -215,7 +216,7 @@ export default function PatientPage() {
                       ) : (
                         <>
                           <Link className="btn-small" to={`/doctor/cases/${c.id}`}>{t('open')}</Link>
-                          <button type="button" className="btn-small" onClick={() => setEditRow({ id: c.id, study_date: c.study_date?.slice(0, 10) ?? '', notes: c.notes ?? '' })}>{t('editCase')}</button>
+                          <button type="button" className="btn-small" onClick={() => setEditRow({ id: c.id, study_date: c.study_date?.slice(0, 10) ?? '', notes: c.notes ?? '', approved: c.status === 'approved' })}>{t('editCase')}</button>
                           <button type="button" className="btn-small" onClick={() => removeCase(c)}>{t('deleteCase')}</button>
                         </>
                       )}

@@ -268,7 +268,7 @@ class ClinicalFlowTest(unittest.TestCase):
         r = self.c.post(f"/api/v1/cases/{cid}/delete", headers=self.doc_a, json={"reason": "thử"})
         self.assertEqual((r.status_code, r.json()["detail"]), (409, "Withdraw the approval before deleting"))
         r = self.c.patch(f"/api/v1/cases/{cid}", headers=self.doc_a, json={"notes": "sửa sau duyệt"})
-        self.assertEqual(r.status_code, 200)  # date and note may still be corrected
+        self.assertEqual(r.status_code, 200)  # the note may still be corrected; the study date waits for unapprove (R2)
 
     def test_run_blockers_follow_an_available_model(self):
         """The study page lets the doctor pick any model the worker can run, so the lists must not say "no model"

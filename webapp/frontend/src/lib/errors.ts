@@ -32,6 +32,7 @@ const VI: Record<string, string> = {
   'This Idempotency-Key was used for another patient': 'Yêu cầu bị trùng với một bệnh nhân khác. Tải lại trang rồi thử lại.',
   'A job is still queued or running for this case': 'Ca này đang có lượt AI chờ hoặc đang chạy. Đợi xong hoặc hủy lượt chờ rồi xóa.',
   'Withdraw the approval before deleting': 'Ca đã duyệt và bệnh nhân đang xem được. Thu hồi duyệt trước rồi mới xóa.',
+  'Withdraw the approval before changing the study date': 'Ca đã duyệt và bệnh nhân đang xem ngày chụp này. Thu hồi duyệt trước rồi mới đổi ngày chụp.',
   'Image not found': 'Không tìm thấy ảnh.',
   'Job not found': 'Không tìm thấy lượt chạy AI.',
   'Mask not found': 'Không tìm thấy mask.',

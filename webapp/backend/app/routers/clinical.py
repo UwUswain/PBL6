@@ -429,6 +429,10 @@ def _study(d: date | None) -> datetime | None:
     return datetime.combine(d, datetime.min.time(), timezone.utc) if d else None
 
 
+def _same_day(a: datetime | None, b: datetime | None) -> bool:
+    return (a.date() if a else None) == (b.date() if b else None)
+
+
 @router.post("/patients/{patient_id}/cases", response_model=CaseDetail, status_code=201)
 def create_case(patient_id: uuid.UUID, body: CaseIn, request: Request, p: Principal = Depends(doctor),
                 db: Session = Depends(get_db),
@@ -493,12 +497,17 @@ def get_case(case_id: uuid.UUID, p: Principal = Depends(doctor), db: Session = D
 @router.patch("/cases/{case_id}", response_model=CaseDetail)
 def update_case(case_id: uuid.UUID, body: CaseIn, request: Request, p: Principal = Depends(doctor),
                 db: Session = Depends(get_db)):
-    """Fix a wrong study date or note. Allowed after approval: neither changes the images or the result."""
+    """Fix a wrong study date or note. Once approved the patient sees the study date, so changing it needs the
+    approval withdrawn first; the note stays editable (the patient never sees it)."""
     c = _case(db, p, case_id)
     fields = body.model_dump(exclude_unset=True)
     if "study_date" in fields:
         fields["study_date"] = _study(fields["study_date"])
-    changed = sorted(k for k, v in fields.items() if getattr(c, k) != v)
+    # The page always sends both fields: compare values, and study dates by day (SQLite returns them without a zone).
+    changed = sorted(k for k, v in fields.items()
+                     if not (_same_day(c.study_date, v) if k == "study_date" else getattr(c, k) == v))
+    if "study_date" in changed and _active_approval(db, c.id):
+        raise HTTPException(409, "Withdraw the approval before changing the study date")
     for k in changed:
         setattr(c, k, fields[k])
     audit(db, request, "case.update", "case", actor_id=p.user.id, resource_id=str(c.id), detail={"fields": changed})

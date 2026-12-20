@@ -115,6 +115,31 @@ class PatientPortalTest(unittest.TestCase):
         self.c.post(f"/api/v1/cases/{case['id']}/unapprove", headers=self.doc)
         self.assertEqual(self.c.get(f"/api/v1/me/results/{case['id']}", headers=me).status_code, 404)
 
+    def test_study_date_locked_while_approved(self):
+        """R2: the patient sees the study date, so it changes only after the approval is withdrawn; the note stays editable."""
+        pt, case, mask_id = self.study_with_ai_mask("PORTAL-DATE")
+        cid, url = case["id"], f"/api/v1/cases/{case['id']}"
+        _, me = self.patient_login(pt)
+        # (4) not approved yet: the date can change.
+        self.assertEqual(self.c.patch(url, headers=self.doc, json={"study_date": "2026-11-20", "notes": None}).status_code, 200)
+        self.c.post(f"{url}/approve", headers=self.doc, json={"mask_version_id": mask_id})
+        seen = lambda: self.c.get(f"/api/v1/me/results/{cid}", headers=me).json()["study_date"][:10]
+        self.assertEqual(seen(), "2026-11-20")
+
+        # (1) approved: a different date is refused and the patient still sees the old one.
+        r = self.c.patch(url, headers=self.doc, json={"study_date": "2026-11-21", "notes": None})
+        self.assertEqual((r.status_code, r.json()["detail"]), (409, "Withdraw the approval before changing the study date"))
+        self.assertEqual(seen(), "2026-11-20")
+        # (2) approved: the page sends both fields; same date with a new note is fine.
+        r = self.c.patch(url, headers=self.doc, json={"study_date": "2026-11-20", "notes": "ghi chú sau duyệt"})
+        self.assertEqual((r.status_code, r.json()["notes"]), (200, "ghi chú sau duyệt"), r.text)
+        self.assertEqual(self.c.patch(url, headers=self.doc, json={"study_date": None}).status_code, 409)  # clearing is a change too
+
+        # (3) approval withdrawn: the date can change again.
+        self.c.post(f"{url}/unapprove", headers=self.doc)
+        r = self.c.patch(url, headers=self.doc, json={"study_date": "2026-11-21", "notes": "ghi chú sau duyệt"})
+        self.assertEqual((r.status_code, r.json()["study_date"][:10]), (200, "2026-11-21"), r.text)
+
     def test_profile_contact_only(self):
         pt, _, _ = self.study_with_ai_mask("PORTAL-PROF")
         self.c.patch(f"/api/v1/patients/{pt['id']}", headers=self.doc, json={"full_name": "Trần Thị Bình"})
