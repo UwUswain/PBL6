@@ -16,6 +16,9 @@ const Ctx = createContext<Auth | null>(null)
 
 /** How long a locked page may keep unsaved work in memory (#15, agreed 16 Dec). */
 const LOCK_LIMIT_MS = 15 * 60_000
+/** shortcut: M6 option A (Long, 20 Dec): no page lock and no sign-in-again dialog until after the defense; a refused session
+ *  goes to the sign-in page with its notice. The lock code below stays, #15 stays open: set true to bring it back. */
+const PAGE_LOCK = false
 
 /** Why the last session ended, for one line on the sign-in page. A code only: nothing about the patient. */
 export type EndNotice = 'expired' | 'timeout' | 'other-account' | 'case-gone'
@@ -90,7 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     apiClient.setSessionEndHandler((why) => { if (userRef.current) drop(why === 'other-account' ? 'other-account' : 'expired') })
     apiClient.setReauthHandler(async () => {
       const me = userRef.current
-      if (!me) return false
+      if (!me || !PAGE_LOCK) return false
       tell({ type: 'lock', id: me.id })
       return lock()
     })
