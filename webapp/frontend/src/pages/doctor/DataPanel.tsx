@@ -6,9 +6,10 @@ const SEQUENCES = ['dwi', 'adc', 'flair'] as const
 const ACTIVE = ['queued', 'running']
 
 /** Left panel, in working order: are the images there, run the AI, how is it going. Details and history stay folded. */
-export default function DataPanel({ c, models, model, onModel, locked, busy, onAct }: {
+export default function DataPanel({ c, models, modelLabel, model, onModel, locked, busy, onAct }: {
   c: CaseDetail
   models: ModelInfo[]
+  modelLabel: (id: string | null) => string
   model: string
   onModel: (name: string) => void
   /** An edit is open. */
@@ -34,7 +35,7 @@ export default function DataPanel({ c, models, model, onModel, locked, busy, onA
   const jobLine = (j: CaseDetail['jobs'][number]) => (
     <div key={j.id} className={`job job-${j.state}`} role={ACTIVE.includes(j.state) ? 'status' : undefined}>
       <strong>{t(`job_${j.state}` as Key)}</strong>
-      {j.stage && ` · ${t(`stage_${j.stage}` as Key)}`} · {j.model_name} · {f.time(j.created_at)}
+      {j.stage && ` · ${t(`stage_${j.stage}` as Key)}`} · <span title={j.model_name}>{modelLabel(j.model_name)}</span> · {f.time(j.created_at)}
       {j.started_at && j.finished_at && ` · ${f.num((Date.parse(j.finished_at) - Date.parse(j.started_at)) / 1000, 1)} s`}
       {j.error && <span className="form-error"> · {j.error}</span>}
       {j.state === 'queued' && (
@@ -69,7 +70,7 @@ export default function DataPanel({ c, models, model, onModel, locked, busy, onA
         <label>{t('model')}
           <select value={model} onChange={(e) => onModel(e.target.value)} disabled={!!active}>
             {models.map((m) => (
-              <option key={m.name} value={m.name} disabled={!m.available}>{m.label}{m.available ? '' : ` — ${t('modelUnavailable')}`}</option>
+              <option key={m.name} value={m.name} disabled={!m.available}>{m.label}{m.is_default ? ` · ${t('evalDefault')}` : ''}{m.available ? '' : ` — ${t('modelUnavailable')}`}</option>
             ))}
           </select>
         </label>

@@ -70,7 +70,7 @@ python -m uvicorn web.app:app --port 8000
 Open http://127.0.0.1:8000. A CUDA GPU is used when available (about 2–3 s per case on an RTX 4060); CPU works but is slower.
 
 Requirements:
-- A checkpoint at the path listed in `web/config.yaml` (default: `experiments/runs/segresnet_fold0_20260929_003648/best_metric_model.pth`).
+- A checkpoint at the path listed in `web/config.yaml` (default model `dual_segresnet_v3_paired_f0`: `experiments/runs/dual_segresnet_fold0_20261111_132801/weights.pth`, checked against its SHA-256).
 - For the sample-case list: the ISLES-2022 dataset under `ISLES-2022/` (path set by `data_dir` in `web/config.yaml`). Without it, use the "Upload files" tab.
 
 ### Demo walkthrough
