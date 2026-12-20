@@ -53,7 +53,7 @@ Bệnh nhân dùng được web trên điện thoại, và đã thử trên mộ
 - **Giờ duyệt** hiện cho bệnh nhân bỏ phần giây.
 - Đã kiểm tra ở bề ngang 360 px: 4 trang bệnh nhân (kể cả đổi mật khẩu lần đầu), 3 trang bác sĩ, 4 trang admin, không trang nào cuộn ngang.
 
-Cài thành ứng dụng mở toàn màn hình cần HTTPS. Qua địa chỉ `http://192.168.x.x` Android chỉ tạo lối tắt mở bằng Chrome; HTTPS sẽ có khi làm server ở việc 3.
+Cài thành ứng dụng mở toàn màn hình cần HTTPS. Qua địa chỉ `http` trong mạng LAN, Android chỉ tạo lối tắt mở bằng Chrome; HTTPS sẽ có khi có server demo (việc 3, hoãn sau bảo vệ).
 
 ## Ảnh hưởng tới phần của Long và kết quả gộp thử
 
@@ -122,8 +122,8 @@ Việc kế tiếp là viết và chạy ca kiểm thử cho toàn bộ web, tr�
 1. **Ca kiểm thử theo nghiệp vụ.** Đọc lại toàn bộ web, liệt kê từng nghiệp vụ của bệnh nhân, bác sĩ và admin, rồi viết ca kiểm thử cho từng giai đoạn: đăng nhập và phiên, hồ sơ bệnh nhân, ca chụp và tải ảnh, chạy AI, duyệt kết quả, bệnh nhân xem kết quả, quản trị. Mỗi ca ghi điều kiện trước, các bước, kết quả mong đợi, kèm cả các trường hợp sai quyền, bấm hai lần, mất mạng, hai người sửa cùng lúc.
 2. **Kiểm thử theo các ca đó** và báo kết quả từng ca (đạt, không đạt, lỗi tìm thấy). Lỗi nằm trong phần của Long thì ghi lại để Long xử lý.
 3. **Việc 2, phần còn lại:** các việc nhỏ ở mục trên, và lát cắt 2D nếu nhóm chọn.
-4. **Việc 3, server demo cho 5–10 người:** dùng chính máy này (i7-14700, 64 GB RAM, RTX 5060 8 GB) và đường hầm miễn phí có HTTPS. Long đã có `deploy/` và `nginx.conf` trên `web-workspace`, nên dùng lại. Trước khi mở ra Internet phải đổi mọi mật khẩu mặc định.
-5. **Việc 4, dataset ngoài và model top 3 ISLES-2022:** tìm dataset có DWI, ADC và nhãn nhồi máu cấp (không phải ISLES-2022, vì các model này đã học trên đó), chạy thử DeepISLES, chấm chung trên trang Đánh giá model. Không đổi model mặc định mà Long chọn.
+4. **Việc 3, server demo cho 5–10 người** (**Hoãn sau bảo vệ**, chuyển sang phần Long phụ trách (Long quyết 20/12)). Ghi chép cũ: dùng chính máy này (i7-14700, 64 GB RAM, RTX 5060 8 GB) và đường hầm miễn phí có HTTPS. Long đã có `deploy/` và `nginx.conf` trên `web-workspace`, nên dùng lại. Trước khi mở ra Internet phải đổi mọi mật khẩu mặc định.
+5. **Việc 4, dataset ngoài và model top 3 ISLES-2022** (**Hoãn sau bảo vệ**, chuyển sang phần Long phụ trách (Long quyết 20/12)). Ghi chép cũ: tìm dataset có DWI, ADC và nhãn nhồi máu cấp (không phải ISLES-2022, vì các model này đã học trên đó), chạy thử DeepISLES, chấm chung trên trang Đánh giá model. Không đổi model mặc định mà Long chọn.
 
 ## Cần nhóm quyết hoặc phối hợp
 

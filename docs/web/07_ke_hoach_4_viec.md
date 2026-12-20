@@ -23,13 +23,13 @@ Cập nhật: 18/12/2026, sau khi bạn trả lời các câu hỏi lần 1. Kh�
 |---|---|---|
 | 1. Nghiệp vụ cơ bản | **Xong 6/6 đợt**, test trên máy. Còn nhỏ: trạng thái trống có nút hướng dẫn (E3); bấm đúp tạo bệnh nhân báo trùng mã; thẻ đếm trang Ca chụp chưa tự cập nhật | Nhánh `feat/core-workflows` (`609fdd9`), chi tiết ở tài liệu 08 |
 | 2. Trải nghiệm bệnh nhân | **Phần 1 xong, đã thử trên Android thật (19/12)**: menu đáy, nút ≥ 44 px, PWA (manifest, icon; không service worker), API `no-store`. Còn: quyết định thêm lát cắt 2D hay giữ 3D; cài toàn màn hình cần HTTPS (việc 3) | Nhánh `feat/patient-experience` (`81a82d5`), tách từ nhánh việc 1 trên máy |
-| 3. Server demo | Chưa làm. Long đã có `deploy/` và `nginx.conf` trên `web-workspace`, nên dùng lại | |
-| 4. Dataset ngoài, model top 3 | Chưa làm | |
+| 3. Server demo | **Hoãn sau bảo vệ**, chuyển sang phần Long phụ trách (Long quyết 20/12) | |
+| 4. Dataset ngoài, model top 3 | **Hoãn sau bảo vệ**, chuyển sang phần Long phụ trách (Long quyết 20/12) | |
 | **Tiếp theo (bạn giao 19/12)** | Đọc lại toàn bộ web, hiểu từng nghiệp vụ, **viết ca kiểm thử theo từng giai đoạn**, rồi **kiểm thử lại theo các ca đó** | Chưa bắt đầu |
 
 - Tất cả commit chỉ ở máy này, **chưa push**. Gộp thử với `web-workspace` của Long đã qua (ghi ở `03_web_decisions_log.md`, 19/12).
 - Báo Long: viewer trên `web-workspace` báo lỗi `Cannot read properties of null (reading 'style')` khi mở ca (có cả khi chưa gộp).
-- Chạy lại môi trường thử: `tmp/local_dev/start.ps1` (bật cả worker). Thử điện thoại: thêm `--host 0.0.0.0` cho Vite, mở `http://192.168.1.147:5173`.
+- Môi trường thử trên máy chạy thẳng API, worker và Vite (SQLite, không Docker). Thử điện thoại: thêm `--host` cho Vite rồi mở bằng địa chỉ mạng LAN của máy.
 
 ## 1. Tổng quan
 
@@ -40,7 +40,7 @@ Cập nhật: 18/12/2026, sau khi bạn trả lời các câu hỏi lần 1. Kh�
 | 3 | Server demo | 3 | `chore/demo-server` | `web-demo` | Web mở được từ ngoài mạng cho 5–10 người |
 | 4 | Dataset ngoài ISLES và model top 3 ISLES-2022 | 3 | `feat/external-eval` | `web-demo` | Bộ test ngoài và bảng điểm các model |
 
-Việc 3 và 4 làm song song khi việc 1 và 2 đã xong.
+Việc 3 và 4: **Hoãn sau bảo vệ**, chuyển sang phần Long phụ trách (Long quyết 20/12). Mục 5 và 6 bên dưới là ghi chép cũ, giữ để tham khảo.
 
 ## 2. Hiểu nghiệp vụ hwolp: đọc code hay chạy thử?
 
@@ -53,7 +53,7 @@ Việc 3 và 4 làm song song khi việc 1 và 2 đã xong.
 
 Cách làm cụ thể:
 
-1. Clone hwolp vào `G:\PROJECT\pbl6-external\references\` (**ngoài repo của mình**, nên không thể lỡ commit).
+1. Clone hwolp vào một thư mục **ngoài repo của mình**, nên không thể lỡ commit.
 2. Đọc model dữ liệu, các router API, worker, các trang frontend; ghi nghiệp vụ thành bảng (mục 3.2).
 3. Chạy stack của hwolp bằng Docker, **tên project và cổng riêng**, không đụng stack PBL6. Phần AI của họ có thể không chạy được nếu thiếu trọng số; nghiệp vụ và giao diện thì vẫn xem được.
 4. Mình chụp màn hình bằng trình duyệt ẩn để đối chiếu; **bạn tự bấm thử** để đánh giá animation và kéo thả, vì mình chỉ thấy ảnh tĩnh.
@@ -126,6 +126,8 @@ Bắt đầu khi việc 1 đã gộp vào `web-demo`. Mục tiêu: bệnh nhân 
 
 ## 5. Việc 3: server demo
 
+**Hoãn sau bảo vệ**, chuyển sang phần Long phụ trách (Long quyết 20/12).
+
 **Đề xuất: dùng chính máy này làm server, mở ra Internet bằng Tailscale Funnel** (miễn phí, có HTTPS, cấu hình đã có trên nhánh `web-workspace` của Long).
 
 **Máy này đủ sức cho 5–10 người:**
@@ -144,12 +146,14 @@ Hạn chế: máy tắt hoặc mất mạng là web tắt. Nếu cần chạy 24
 |---|---|
 | 3a | Đo trên máy này: thời gian mỗi ca, RAM, VRAM; giả lập 10 người dùng cùng lúc |
 | 3b | So các phương án miễn phí (Tailscale Funnel, Cloudflare Tunnel, gói VPS miễn phí) theo: HTTPS, giới hạn băng thông, có cần thẻ ngân hàng không |
-| 3c | Cấu hình: đổi **mọi** mật khẩu mặc định (mật khẩu trong `webapp/.env` đã lộ qua ảnh chụp), giới hạn tải lên, sao lưu DB |
+| 3c | Cấu hình: đổi **mọi** mật khẩu mặc định trước khi mở ra Internet, giới hạn tải lên, sao lưu DB |
 | 3d | Tài liệu bật và tắt server, kiểm tra sau khi bật |
 
 Phần này dùng cấu hình deploy của Long, nên cần thống nhất với Long.
 
 ## 6. Việc 4: dataset ngoài và model top 3 ISLES-2022
+
+**Hoãn sau bảo vệ**, chuyển sang phần Long phụ trách (Long quyết 20/12).
 
 - Top 3 ISLES-2022 được gộp sẵn trong **DeepISLES** (trọng số trên Zenodo). `.gitignore` đã chặn thư mục `external/` cho đúng việc này. Kế hoạch cũ ước tính khoảng 8,5 GB trọng số. Tên và thứ hạng 3 đội cần xác minh lại từ bài báo gốc trước khi ghi vào báo cáo.
 - Các model này **đã train trên cả 250 ca ISLES-2022**, nên phải chấm trên dataset khác mới có ý nghĩa.
@@ -190,7 +194,7 @@ Việc này chỉ thêm model vào khu đánh giá của admin, **không đổi 
 
 **Đề xuất:**
 
-- Tạo thư mục **`G:\PROJECT\pbl6-external\`** nằm **ngoài repo**, chia 3 thư mục con: `references` (hwolp), `datasets` (dataset ngoài), `weights` (DeepISLES). Ổ G còn 83,5 GB, đủ cho phần này. Để ngoài repo thì không thể lỡ commit.
+- Tạo một thư mục **`pbl6-external/`** nằm **ngoài repo**, chia 3 thư mục con: `references` (hwolp), `datasets` (dataset ngoài), `weights` (DeepISLES). Ổ G còn 83,5 GB, đủ cho phần này. Để ngoài repo thì không thể lỡ commit.
 - Image Docker vẫn để trên D (SSD, Docker đã đặt ở đây). Giữ D trống tối thiểu **30 GB**; dọn image cũ bằng `docker system prune` khi gần chạm mức này.
 - Nếu G xuống dưới 30 GB thì chuyển `datasets` sang F (còn 175 GB). F và G nằm trên cùng ổ vật lý nên tốc độ như nhau.
 - Không để gì mới trên C.
