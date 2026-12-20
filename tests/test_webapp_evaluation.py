@@ -46,11 +46,43 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual([Path(p).parent.name for p in evaluate.unseen_checkpoints(cfg, 0)], ["m_fold0_2026"])
         self.assertEqual(len(evaluate.unseen_checkpoints(cfg, None)), 5)  # external data: the whole ensemble
 
+    def test_lesion_counts_per_case(self):
+        import evaluate
+
+        def mask(*blocks):
+            a = np.zeros((8, 8, 8), np.uint8)
+            for b in blocks:
+                a[b] = 1
+            return a
+
+        A, B = np.s_[1:3, 1:3, 1], np.s_[6, 6, 6]  # two lesions 26-apart
+        big, edge = np.s_[1:6, 1:6, 1:3], np.s_[5:7, 5:7, 2]  # touch at one voxel: IoU 1/53 < 0.2
+        cases = {  # name: (gt, pred, (pred_lesions, gt_lesions, fp_lesions, lcd, precision, recall))
+            "hit": (mask(A), mask(A), (1, 1, 0, 0, 1.0, 1.0)),
+            "extra_fp": (mask(A), mask(A, B), (2, 1, 1, 1, 0.5, 1.0)),
+            "missed_fn": (mask(A, B), mask(A), (1, 2, 0, 1, 1.0, 0.5)),
+            "both_empty": (mask(), mask(), (0, 0, 0, 0, 1.0, 1.0)),
+            "pred_empty": (mask(A), mask(), (0, 1, 0, 1, 0.0, 0.0)),
+            "gt_empty": (mask(), mask(B), (1, 0, 1, 1, 0.0, 0.0)),
+            "same_count_wrong_place": (mask(A), mask(B), (1, 1, 1, 0, 0.0, 0.0)),  # FP is not the count difference
+            "touch_below_iou": (mask(big), mask(edge), (1, 1, 1, 0, 0.0, 0.0)),
+        }
+        root, affine = Path(tempfile.mkdtemp(prefix="pbl6_lesions_")), np.diag([10, 10, 10, 1.0])
+        keys = ("pred_lesions", "gt_lesions", "fp_lesions", "lcd", "lesion_precision", "lesion_recall")
+        for name, (gt, pred, want) in cases.items():
+            path = root / f"{name}.nii.gz"
+            nib.save(nib.Nifti1Image(gt, affine), str(path))
+            with mock.patch.object(evaluate, "predict", lambda paths, cfg: (nib.Nifti1Image(pred, affine), {})):
+                got = evaluate.score_case({"case_id": name, "dwi": str(path), "adc": str(path), "flair": None, "mask": str(path)}, {})
+            self.assertEqual(tuple(got[k] for k in keys), want, name)
+
     def test_run_from_api_to_summary(self):
         import evaluate
 
         from app.db import SessionLocal
-        from app.models import EvaluationSet, ModelEntry
+        from sqlalchemy import select
+
+        from app.models import Evaluation, EvaluationSet, ModelEntry
 
         root = Path(tempfile.mkdtemp(prefix="pbl6_eval_"))
         affine = np.diag([10, 10, 10, 1.0])  # 1 voxel = 1 mL
@@ -90,6 +122,9 @@ class EvaluationTest(unittest.TestCase):
             self.assertEqual((run("ev1")["state"], run("ev1")["done"], run("ev1")["total"]), ("running", 1, 3))
             while evaluate.step(config):
                 pass
+        with SessionLocal() as db:  # per-case rows are what gets exported after a run; the API returns only the summary
+            stored = db.scalar(select(Evaluation).where(Evaluation.model_name == "ev1")).cases
+        self.assertEqual([c.get("fp_lesions") for c in stored], [0, 1, None])  # hit, false alarm on an empty label, bad grid
         s = run("ev1")["summary"]
         self.assertEqual((run("ev1")["state"], s["n"], s["failed"]), ("succeeded", 2, 1))  # the bad grid is counted
         self.assertAlmostEqual(s["dice_mean"], (8 / 9 + 0) / 2)
