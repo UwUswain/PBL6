@@ -367,7 +367,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .patient-cols { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
   .patient-cols .info-grid { grid-template-columns: 1fr 1fr; }
   .patient-cols > div + div .inline-form { grid-template-columns: 1fr 1fr; }
-  .patient-grid .brain { position: sticky; top: 64px; }
+  .result-brain { position: sticky; top: 64px; }
 }
 .account-row p { margin: 0; }
 .account-row > .btn-small { min-height: 36px; }
@@ -376,9 +376,30 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .result-card { display: grid; grid-template-columns: 1fr auto; gap: 4px 20px; align-items: center; padding: 20px 22px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius); color: var(--color-text-primary); text-decoration: none; transition: border-color .15s; }
 .result-card strong { font-size: 18px; }
 .result-card .small { font-size: 14px; }
-.result-card .go { grid-area: 1 / 2 / 3; color: var(--color-primary); font-weight: 600; }
+.result-card .go { grid-area: 1 / 2 / 4; color: var(--color-primary); font-weight: 600; }
+.result-card .tag { justify-self: start; margin: 4px 0 0; }
 .result-card:hover { border-color: var(--color-primary); }
-.patient-grid { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 16px; align-items: start; }
+.patient-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 460px); grid-template-areas: "brain head" "brain summary" "brain more"; gap: 16px; align-items: start; }
+/* Patient result: the doctor's word first, then the summary, the 3D picture and the longer explanations (folded) */
+.result-head { grid-area: head; } .result-summary { grid-area: summary; } .result-brain { grid-area: brain; } .result-more { grid-area: more; }
+.patient-grid > .card { margin: 0; }
+.result-head h1 { margin: 2px 0 10px; } .result-head > p { margin: 0 0 8px; } .result-head h2 { margin-top: 14px; }
+.result-brain h2 { margin: 0 0 2px; } .result-brain > p { margin: 0 0 8px; }
+.patient-result .note { margin: 0 0 8px; overflow-wrap: anywhere; border-left: 3px solid var(--color-primary); background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface)); }
+.patient-result .note.folded { max-height: 12em; overflow: hidden; }
+.patient-result .note.fade { mask-image: linear-gradient(#000 65%, transparent); }
+.patient-grid > .card > h2:first-child { margin-top: 0; }
+.patient-result .notice { margin: 14px 0 0; font-size: 15px; }
+.result-more details { border-top: 1px solid var(--color-border); }
+.result-more summary { display: flex; align-items: center; min-height: 44px; font-weight: 600; cursor: pointer; }
+.result-more details > :not(summary) { margin: 0 0 12px; }
+/* Touch screens: a swipe over the picture scrolls the page until the person taps to rotate (pointer: fine never sees these) */
+.brain-lock { position: absolute; inset: 0; z-index: 5; display: flex; align-items: flex-end; justify-content: center; padding: 12px; }
+.brain-done { position: absolute; top: 10px; right: 10px; z-index: 5; }
+@media (pointer: fine) { .brain-lock, .brain-done { display: none; } }
+.empty-state { display: grid; justify-items: start; gap: 12px; }
+.empty-state h1 { font-size: 20px; margin: 0; } .empty-state p { margin: 0; }
+.empty-state a.btn-primary { text-decoration: none; }
 .brain-canvas { position: relative; height: min(70vh, 640px); background: #000; border-radius: var(--radius); overflow: hidden; }
 .brain-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .brain .views { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -388,7 +409,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .patient-page { max-width: 860px; margin: 0 auto; font-size: 16px; }
 .patient-text ul { margin: 0; padding-left: 20px; }
 .patient-text li + li { margin-top: 4px; }
-@media (max-width: 900px) { .patient-grid { grid-template-columns: 1fr; } .account-row { flex-direction: column; align-items: stretch; } }
+@media (max-width: 900px) { .patient-grid { grid-template-columns: 1fr; grid-template-areas: "head" "summary" "brain" "more"; } .account-row { flex-direction: column; align-items: stretch; } }
 
 @media (max-width: 760px) {
   .study-head, .viewer-tools { flex-wrap: nowrap; overflow: auto hidden; scrollbar-width: none; } .study-head > *, .viewer-tools > * { flex: none; }

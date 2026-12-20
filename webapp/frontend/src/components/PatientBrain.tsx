@@ -14,7 +14,9 @@ export default function PatientBrain({ caseId, side }: { caseId: string; side: s
   const { t } = useI18n()
   const canvas = useRef<HTMLCanvasElement>(null)
   const nvRef = useRef<Niivue | null>(null)
-  const [status, setStatus] = useState(t('loading'))
+  const [status, setStatus] = useState<'loading' | 'error' | ''>('loading')
+  const [attempt, setAttempt] = useState(0)
+  const [rotating, setRotating] = useState(false)  // touch screens: the page scrolls until the person taps to rotate
 
   useEffect(() => {
     let cancelled = false
@@ -36,18 +38,25 @@ export default function PatientBrain({ caseId, side }: { caseId: string; side: s
         const start: View = side === 'left' ? 'left' : side === 'right' ? 'right' : 'top'
         nv.setRenderAzimuthElevation(...(VIEWS[start] as [number, number]))
         setStatus('')
-      } catch (e) {
-        if (!cancelled) setStatus(String((e as Error).message ?? e))
+      } catch {
+        if (!cancelled) setStatus('error')
       }
     })()
-    return () => { cancelled = true; nvRef.current = null }
-  }, [caseId, side])
+    return () => { cancelled = true; nvRef.current = null; nv.cleanup() }
+  }, [caseId, side, attempt])
 
   return (
     <div className="brain">
       <div className="brain-canvas">
         <canvas ref={canvas} aria-label={t('brainAlt')} />
-        {status && <div className="vw-status" role="status">{status}</div>}
+        {!status && (rotating
+          ? <button type="button" className="btn-small brain-done" onClick={() => setRotating(false)}>{t('rotateDone')}</button>
+          : <div className="brain-lock"><button type="button" className="btn-small" onClick={() => setRotating(true)}>{t('rotateStart')}</button></div>)}
+        {status && (
+          <div className="vw-status" role="status">
+            {status === 'loading' ? t('loading') : <>{t('brainError')} <button type="button" className="btn-small" onClick={() => { setStatus('loading'); setAttempt(attempt + 1) }}>{t('retry')}</button></>}
+          </div>
+        )}
       </div>
       <div className="views" role="group" aria-label={t('views')}>
         {(Object.keys(VIEWS) as View[]).map((v) => (

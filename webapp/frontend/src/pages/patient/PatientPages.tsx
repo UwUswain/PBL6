@@ -1,9 +1,9 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import TEXT from '../../content/patient_text.json'
 import PatientForm, { PatientInfo } from '../../components/PatientForm'
-import { api, type Patient, type Region } from '../../lib/api'
+import { api, ApiError, type Patient, type Region } from '../../lib/api'
 import { ErrorState, Loading, useFeedback } from '../../components/Feedback'
 import { useErrorText } from '../../lib/errors'
 import { useI18n } from '../../lib/i18n'
@@ -57,6 +57,9 @@ function regionLines(P: PatientText, r: Result): string[] {
   return lines
 }
 
+/** No answer from the server (offline, timed out): api() reports it as status 0. */
+const offline = (e: unknown) => e instanceof ApiError && e.status === 0
+
 export function PatientHome() {
   const { t } = useI18n()
   const f = useFormat()
@@ -65,7 +68,7 @@ export function PatientHome() {
   const errText = useErrorText()
   const load = () => {
     setError('')
-    api<Result[]>('/me/results').then(setResults).catch((e) => setError(errText(e)))
+    api<Result[]>('/me/results').then(setResults).catch((e) => setError(offline(e) ? t('errNetwork') : errText(e)))
   }
   useEffect(load, [])  // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -73,13 +76,18 @@ export function PatientHome() {
       <h1>{t('patientHome')}</h1>
       <p className="muted">{t('patientHomeHint')}</p>
       {!results ? (error ? <ErrorState message={error} onRetry={load} /> : <Loading />) : results.length === 0 ? (
-        <p className="card">{t('noApprovedResults')}</p>
+        <div className="card empty-state">
+          <p>{t('noApprovedResults')}</p>
+          <div className="row-actions"><button type="button" className="btn-small" onClick={() => { setResults(null); load() }}>{t('reload')}</button></div>
+        </div>
       ) : (
         <div className="result-cards">
           {results.map((r) => (
             <Link key={r.case_id} className="result-card" to={`/patient/results/${r.case_id}`}>
-              <strong>{t('studyOn', { date: f.date(r.study_date ?? r.approved_at) })}</strong>
+              {/* Never show the approval date as the scan date (#45 review): a missing scan date says so. */}
+              <strong>{r.study_date ? t('studyOn', { date: f.date(r.study_date) }) : t('noStudyDate')}</strong>
               <span className="muted small">{t('reviewedBy', { name: r.doctor_name, time: f.when(r.approved_at) })}</span>
+              {r.patient_note && <span className="tag info">{t('hasNote')}</span>}
               <span className="go">{t('openResult')} →</span>
             </Link>
           ))}
@@ -89,41 +97,103 @@ export function PatientHome() {
   )
 }
 
+/** The doctor's note in full; a long one starts folded to a few lines with a button to read all of it. */
+function DoctorNote({ text }: { text: string }) {
+  const { t } = useI18n()
+  const ref = useRef<HTMLParagraphElement>(null)
+  const [open, setOpen] = useState(false)
+  const [long, setLong] = useState(false)
+  useLayoutEffect(() => { const el = ref.current; if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1) }, [text, open])
+  return (
+    <>
+      <p ref={ref} id="doctor-note" className={open ? 'note' : long ? 'note folded fade' : 'note folded'}>{text}</p>
+      {long && <button type="button" className="btn-small" aria-expanded={open} aria-controls="doctor-note" onClick={() => setOpen(!open)}>{t(open ? 'noteLess' : 'noteMore')}</button>}
+    </>
+  )
+}
+
 export function PatientResult() {
   const { id = '' } = useParams()
   const { t, lang } = useI18n()
   const f = useFormat()
   const [r, setResult] = useState<Result | null>(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useState('')  // 'gone': the API says this result is not (or no longer) available to this account
   const errText = useErrorText()
-  useEffect(() => { api<Result>(`/me/results/${id}`).then(setResult).catch((e) => setError(errText(e))) }, [id])  // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useRef<string | null>(null)  // approved_at of what is on screen
+  const load = () => {
+    setError('')
+    api<Result>(`/me/results/${id}`)
+      .then((x) => { shown.current = x.approved_at; setResult(x) })
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 404) { shown.current = null; setResult(null); setError('gone') }  // drop the old note and picture too
+        else setError(offline(e) ? t('errNetwork') : errText(e))
+      })
+  }
+  useEffect(load, [id])  // eslint-disable-line react-hooks/exhaustive-deps
+  // Coming back to the tab: ask the list (no audit entry) whether this approval still stands; reload only if it changed.
+  useEffect(() => {
+    const recheck = () => {
+      if (document.visibilityState !== 'visible' || !shown.current) return
+      api<Result[]>('/me/results')
+        .then((list) => { if (list.find((x) => x.case_id === id)?.approved_at !== shown.current) load() })
+        .catch(() => {})  // no answer: keep what is shown rather than blank the page
+    }
+    document.addEventListener('visibilitychange', recheck)
+    return () => document.removeEventListener('visibilitychange', recheck)
+  }, [id])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!r) return error ? <ErrorState message={error} /> : <Loading rows={5} />
+  const back = <p className="back-link"><Link to="/patient">← {t('patientHome')}</Link></p>
+  if (!r) {
+    if (!error) return <>{back}<Loading rows={5} /></>
+    return (
+      <section className="patient-page">
+        {back}
+        <div className="card empty-state" role="alert">
+          <h1>{error === 'gone' ? t('resultGone') : error}</h1>
+          {error === 'gone' && <p>{t('resultGoneHint')}</p>}
+          <div className="row-actions">
+            <Link className="btn-primary" to="/patient">{t('backToResults')}</Link>
+            <button type="button" className="btn-small" onClick={load}>{t('retry')}</button>
+          </div>
+        </div>
+      </section>
+    )
+  }
   const P = TEXT[lang] as PatientText
   const regions = regionLines(P, r)
   const list = (items: string[]) => <ul>{items.map((x) => <li key={x}>{x}</li>)}</ul>
+  const more = (title: string, body: ReactNode) => <details><summary>{title}</summary>{body}</details>
 
   return (
     <section className="patient-result">
-      <p className="back-link"><Link to="/patient">← {t('patientHome')}</Link></p>
+      {back}
       <div className="patient-grid">
-        <Suspense fallback={<p className="muted">{t('loading')}</p>}>
-          <PatientBrain caseId={r.case_id} side={r.stats.hemisphere} />
-        </Suspense>
-        <article className="card patient-text">
+        <header className="card patient-text result-head">
+          <p className="muted small">{r.study_date ? t('studyOn', { date: f.date(r.study_date) }) : t('noStudyDate')}</p>
           <h1>{P.heading}</h1>
-          <p className="approved">{fill(P.approved, { time: f.when(r.approved_at) })}</p>
-          <h2>{P.what_title}</h2>
-          <p>{P.what}</p>
+          <p className="approved">{t('reviewedBy', { name: r.doctor_name, time: f.when(r.approved_at) })}</p>
+          <h2>{P.note_title}</h2>
+          {r.patient_note ? <DoctorNote text={r.patient_note} /> : <p className="muted">{t('noNote')}</p>}
+        </header>
+        <div className="card patient-text result-summary">
           <h2>{P.summary_title}</h2>
           {list(summary(P, r, f.num))}
           {regions.length > 0 && (<><h2>{P.regions_title}</h2>{list(regions)}</>)}
-          {r.patient_note && (<><h2>{P.note_title}</h2><p className="note">{r.patient_note}</p></>)}
-          <h2>{P.limits_title}</h2>
-          {list(P.limits)}
-          <h2>{P.questions_title}</h2>
-          {list(P.questions)}
-        </article>
+          <p className="notice">{P.limits[0]}</p>
+        </div>
+        <div className="result-brain">
+          <h2>{P.brain_title}</h2>
+          <p className="muted small">{P.brain_hint}</p>
+          <Suspense fallback={<p className="muted">{t('loading')}</p>}>
+            <PatientBrain key={r.approved_at} caseId={r.case_id} side={r.stats.hemisphere} />
+          </Suspense>
+        </div>
+        <div className="card patient-text result-more">
+          <h2>{P.more_title}</h2>
+          {more(P.what_title, <p>{P.what}</p>)}
+          {more(P.limits_title, list(P.limits))}
+          {more(P.questions_title, list(P.questions))}
+        </div>
       </div>
     </section>
   )
