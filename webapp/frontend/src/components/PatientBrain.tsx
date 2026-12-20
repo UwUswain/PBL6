@@ -20,7 +20,7 @@ export default function PatientBrain({ caseId, side }: { caseId: string; side: s
 
   useEffect(() => {
     let cancelled = false
-    const nv = new Niivue({ backColor: [0, 0, 0, 1], show3Dcrosshair: false, isColorbar: false,
+    const nv = new Niivue({ backColor: [0, 0, 0, 1], show3Dcrosshair: false, isColorbar: false, loadingText: '',  // the page shows its own, translated status
                             dragAndDropEnabled: false, multiplanarShowRender: SHOW_RENDER.ALWAYS })
     nvRef.current = nv
     ;(async () => {
