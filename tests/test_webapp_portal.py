@@ -140,6 +140,26 @@ class PatientPortalTest(unittest.TestCase):
         r = self.c.patch(url, headers=self.doc, json={"study_date": "2026-11-21", "notes": "ghi chú sau duyệt"})
         self.assertEqual((r.status_code, r.json()["study_date"][:10]), (200, "2026-11-21"), r.text)
 
+    def test_internal_note_edit_after_approval_hidden_from_patient(self):
+        """Editing the doctor's internal note on an approved case never reaches the patient; the note for the patient stays."""
+        pt, case, mask_id = self.study_with_ai_mask("PORTAL-NOTE")
+        cid, url = case["id"], f"/api/v1/cases/{case['id']}"
+        r = self.c.post(f"{url}/approve", headers=self.doc, json={"mask_version_id": mask_id, "patient_note": "Tái khám sau 2 tuần"})
+        self.assertEqual(r.status_code, 200, r.text)
+        _, me = self.patient_login(pt)
+        secret = "NOI-BO-ChiBacSiDoc"
+        r = self.c.patch(url, headers=self.doc, json={"study_date": case["study_date"], "notes": secret})
+        self.assertEqual((r.status_code, r.json()["notes"]), (200, secret), r.text)
+
+        one = self.c.get(f"/api/v1/me/results/{cid}", headers=me)
+        many = self.c.get("/api/v1/me/results", headers=me)
+        self.assertEqual((one.status_code, many.status_code), (200, 200))
+        self.assertNotIn("notes", one.json())
+        self.assertNotIn(secret, one.text + many.text)
+        self.assertEqual(one.json()["patient_note"], "Tái khám sau 2 tuần")
+        self.assertEqual([x["patient_note"] for x in many.json() if x["case_id"] == cid], ["Tái khám sau 2 tuần"])
+        self.assertEqual(self.c.get(url, headers=me).status_code, 403)  # the doctor's case view stays closed to patients
+
     def test_profile_contact_only(self):
         pt, _, _ = self.study_with_ai_mask("PORTAL-PROF")
         self.c.patch(f"/api/v1/patients/{pt['id']}", headers=self.doc, json={"full_name": "Trần Thị Bình"})
