@@ -18,7 +18,7 @@ from app.db import SessionLocal
 from app.models import Evaluation, EvaluationSet
 from src.dataset.parser import get_kfold_splits, parse_isles_dataset
 from src.metrics.evaluator import evaluate_isles_case
-from src.metrics.lesion import analyze_gt_components
+from src.metrics.lesion import analyze_gt_components, compute_lesion_metrics
 from web.inference import ROOT, checkpoint_paths, predict, required_inputs
 
 log = logging.getLogger("worker.evaluate")
@@ -77,9 +77,13 @@ def score_case(case: dict, model_cfg: dict) -> dict:
     elif gt.any():
         t = [torch.from_numpy(a.astype(np.float32))[None, None] for a in (pred, gt)]
         hd95 = float(compute_hausdorff_distance(*t, percentile=95, spacing=zooms))
+    # Same call as R1 (scripts/evaluate_paired_fold.py): FP = predicted lesions with no GT lesion at IoU >= 0.2.
+    les = compute_lesion_metrics(pred, gt, iou_threshold=0.2, connectivity=26)
     return {
         "case_id": case["case_id"], "dice": m.dsc, "hd95_mm": hd95, "avd_ml": m.avd_ml, "lesion_f1": m.lesion_f1,
         "pred_ml": m.pred_volume_ml, "gt_ml": m.gt_volume_ml, "seconds": round(seconds, 2),
+        "pred_lesions": les["pred_lesion_count"], "gt_lesions": les["gt_lesion_count"], "fp_lesions": les["fp_lesions"],
+        "lcd": les["lcd"], "lesion_precision": les["lesion_precision"], "lesion_recall": les["lesion_recall"],
         "lesions": [[round(c["comp_vol_ml"], 4), c["touched_any"]] for c in analyze_gt_components(pred, gt, zooms)],
     }
 
