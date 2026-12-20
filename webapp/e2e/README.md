@@ -30,13 +30,13 @@ In `webapp/`:
 1. Create `e2e/.env` (ignored by git) with your own values:
    ```
    POSTGRES_PASSWORD=<any>
-   BOOTSTRAP_ADMIN_PASSWORD=<at least 10 characters>
+   BOOTSTRAP_ADMIN_PASSWORD=<at least 12 characters, not containing the username>
    ```
 2. Start it: `docker compose -f docker-compose.yml -f e2e/stub.yml --env-file e2e/.env up -d --build`. It is the project `pbl6-e2e` on http://127.0.0.1:8091, separate from any other stack on the machine.
 3. Sign in once as `admin` at http://127.0.0.1:8091 and change the password when asked. Use the new one as `PBL6_ADMIN_PW` below.
 4. From the repository root, create the doctor accounts and the patient `ISLES0002`:
    ```
-   PBL6_ADMIN_PW=... PBL6_USER=doc.e2e PBL6_USER2=doc2.e2e PBL6_PW=<at least 10 characters> ISLES_DIR=data/raw/ISLES-2022 node webapp/e2e/seed.mjs
+   PBL6_ADMIN_PW=... PBL6_USER=doc.e2e PBL6_USER2=doc2.e2e PBL6_PW=<at least 12 characters, not containing the username> ISLES_DIR=data/raw/ISLES-2022 node webapp/e2e/seed.mjs
    ```
    It is safe to run again.
 

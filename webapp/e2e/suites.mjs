@@ -83,6 +83,8 @@ async function maskVoxels(doc, maskId) { return niiVoxels(await (await doc.get(`
 async function browser() {
   const profile = join(HERE, '.profile', process.env.PROFILE ?? 'default'); mkdirSync(profile, { recursive: true })
   const port = Number(process.env.PORT ?? 9333)
+  // A browser left on this port would be driven instead of ours, with its own profile and pages
+  if (await fetch(`http://127.0.0.1:${port}/json/version`).then(() => true, () => false)) throw new Error(`port ${port} is taken by another browser: close it or set PORT`)
   const proc = spawn(process.env.BROWSER ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', [
     ...(process.env.HEADFUL ? ['--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--window-position=0,0'] : ['--headless=new']), `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
     ...(process.env.SOFT ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []), '--ignore-gpu-blocklist', '--window-size=1600,1100', 'about:blank'], { stdio: 'ignore' })

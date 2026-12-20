@@ -60,8 +60,8 @@ try {
     [a, b] = await fresh(2); S.after = 3000; expire(); await press(a); await sleep(400); await press(b); await sleep(900); S.after = 0; await a.close(); await sleep(4500)
     console.log(`INFO  2b closed after the server renewed, answer never arrived: other tab ${await signedIn(b) ? 'goes on' : 'is signed out'}  -- ${codes()}`); await closeAll([b]) }
   if (want('3')) {
-    let [a, b] = await fresh(2); await b.eval(`[...document.querySelectorAll('button')].find(x=>x.textContent==='Đăng xuất').click()`); await b.until(`location.pathname==='/login'`, 8000); await press(a); const out = await a.until(`location.pathname==='/login'`, 8000)
-    check('3 signed out in one tab: the other follows at its next action', out && (await b.path()) === '/login', codes()); await closeAll([a, b]);
+    let [a, b] = await fresh(2); await b.eval(`[...document.querySelectorAll('button')].find(x=>x.textContent==='Đăng xuất').click()`); await b.until(`location.pathname==='/login'`, 8000); await press(a).catch(() => {}); const out = await a.until(`location.pathname==='/login'`, 8000)  // #45 tells the other tabs at once: nothing left to press
+    check('3 signed out in one tab: the other follows at once or at its next action', out && (await b.path()) === '/login', codes()); await closeAll([a, b]);
     [a, b] = await fresh(2); S.before = 1500; expire(); await press(a); await sleep(300); await b.eval(`[...document.querySelectorAll('button')].find(x=>x.textContent==='Đăng xuất').click()`); await sleep(4000); await press(a).catch(() => {}); const out2 = await a.until(`location.pathname==='/login'`, 8000)
     check('3 signed out while the other tab is renewing: no session comes back', out2 && (await b.path()) === '/login', codes()); await closeAll([a, b]) }
   if (want('4')) {
