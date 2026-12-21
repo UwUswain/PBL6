@@ -49,6 +49,6 @@ jobs:
       - run: pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -r webapp/backend/requirements.txt -r webapp/worker/requirements.txt httpx==0.28.1 -c webapp/worker/constraints.txt
       - run: pip install --no-deps monai==1.6.0
-      - run: python -m unittest tests.test_webapp_api tests.test_webapp_auth tests.test_webapp_clinical tests.test_webapp_portal tests.test_webapp_evaluation
+      - run: python -m unittest tests.test_webapp_api tests.test_webapp_auth tests.test_webapp_clinical tests.test_webapp_portal tests.test_webapp_evaluation tests.test_webapp_admin tests.test_webapp_messages
       - run: python webapp/backend/check_mask_download.py
       - run: python webapp/worker/check_case_status.py

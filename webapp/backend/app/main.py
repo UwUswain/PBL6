@@ -3,7 +3,10 @@
 from contextlib import asynccontextmanager
 import logging
 
-from fastapi import FastAPI, HTTPException
+import shutil
+import uuid
+
+from fastapi import FastAPI, Request, Response
 from sqlalchemy import func, select, text
 
 from app import config
@@ -11,6 +14,7 @@ from app.db import SessionLocal, engine
 from app.models import User
 from app.routers import admin, auth, clinical, portal
 from app.security import hash_password
+from app.storage import DATA_DIR
 
 log = logging.getLogger("pbl6")
 
@@ -36,6 +40,18 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="PBL6 Stroke Platform API", version="0.3.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def no_store(request: Request, call_next):
+    """API answers hold patient data (JSON and NIfTI files): keep them out of the browser's disk cache, which
+    outlives sign-out on a shared or lost phone. FileResponse adds Last-Modified, which alone allows caching."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(clinical.router)
@@ -48,11 +64,25 @@ def live():
 
 
 @app.get("/api/v1/health/ready")
-def ready():
-    """Ready only when the database answers; docker compose healthcheck uses this."""
+def ready(response: Response):
+    """503 with blocking_reasons until the database answers and image storage is writable; docker compose
+    healthcheck uses this. Low disk space is reported as a warning only (reads still work)."""
+    blocking, warnings = [], []
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
     except Exception as e:
-        raise HTTPException(503, f"database unavailable: {type(e).__name__}")
-    return {"status": "ready"}
+        blocking.append(f"database unavailable: {type(e).__name__}")
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        probe = DATA_DIR / f".ready-{uuid.uuid4().hex}"
+        probe.write_bytes(b"")
+        probe.unlink()
+        free = shutil.disk_usage(DATA_DIR).free
+        if free < 2 * 2**30:
+            warnings.append(f"low disk space: {free // 2**20} MB free")
+    except OSError as e:
+        blocking.append(f"image storage not writable: {type(e).__name__}")
+    if blocking:
+        response.status_code = 503
+    return {"status": "not_ready" if blocking else "ready", "blocking_reasons": blocking, "warnings": warnings}

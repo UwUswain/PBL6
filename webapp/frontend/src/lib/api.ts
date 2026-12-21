@@ -32,15 +32,46 @@ export class ApiError extends Error {
 let accessToken: string | null = null
 let userId: string | null = null  // whose session this tab shows
 let refreshing: Promise<User | null> | null = null
-let onSessionEnd: () => void = () => {}
+/** Why a session ended: refused by the server (expired, disabled, password changed, token reuse) or now held by another account. */
+export type SessionEnd = 'refused' | 'other-account'
+let onSessionEnd: (why: SessionEnd) => void = () => {}
+let onReauth: () => Promise<boolean> = async () => false
+let reauthing: Promise<boolean> | null = null
+let otherAccount = false  // the last refresh found this browser's session on another account
 
-export function setSessionEndHandler(fn: () => void) {
+export function setSessionEndHandler(fn: (why: SessionEnd) => void) {
   onSessionEnd = fn
 }
 
 /** fetch, with "no answer" (offline, timed out, cut off) as status 0. The server may still have done the work. */
 const request = (url: string, init?: RequestInit) => fetch(url, init).catch(noAnswer)
 const noAnswer = (e: Error): never => { throw new ApiError(0, e.message) }
+
+/** Asked when the session is gone mid-work: resolve true once the same user has signed in again. */
+export function setReauthHandler(fn: () => Promise<boolean>) {
+  onReauth = fn
+}
+
+/** Forget this tab's session (signed out here or in another tab). */
+export function clearAccessToken() {
+  accessToken = null
+  userId = null
+}
+
+/** After a 401: a silent refresh first, then (one dialog for all waiting requests) the same account's password.
+ *  null when the request can be sent again. Another account never gets the dialog: someone else is at this browser (#15).
+ *  Throws when the server could not be asked, which ends nothing. */
+async function recover(): Promise<SessionEnd | null> {
+  if (await refreshSession()) return null
+  if (otherAccount) return 'other-account'
+  reauthing ??= onReauth().finally(() => { reauthing = null })
+  return (await reauthing) ? null : 'refused'
+}
+
+function end(why: SessionEnd) {
+  clearAccessToken()
+  onSessionEnd(why)
+}
 
 async function parse<T>(res: Response): Promise<T> {
   if (res.ok) return (res.status === 204 ? undefined : await res.json().catch(noAnswer)) as T
@@ -66,22 +97,36 @@ const inTurn = <T,>(ask: () => Promise<T>): Promise<T> =>
 export function refreshSession(): Promise<User | null> {
   refreshing ??= inTurn(() => request('/api/v1/auth/refresh', { method: 'POST', signal: AbortSignal.timeout(30_000) })
     .then((r) => (r.status === 401 ? null : parse<TokenOut>(r))))
-    .then((t) => (t && (!userId || userId === t.user.id) ? take(t) : null))
+    .then((t) => {
+      otherAccount = !!t && !!userId && userId !== t.user.id
+      return t && !otherAccount ? take(t) : null
+    })
     .finally(() => { refreshing = null })
   return refreshing
 }
 
-export async function api<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
+async function send(path: string, init: RequestInit, retried = false): Promise<Response> {
   const headers = new Headers(init.headers)
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   const res = await request(`/api/v1${path}`, { ...init, headers })
   if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
-    if (await refreshSession()) return api<T>(path, init, true)
-    accessToken = null
-    onSessionEnd()
+    const why = await recover()
+    if (!why) return send(path, init, true)
+    end(why)
   }
-  return parse<T>(res)
+  return res
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return parse<T>(await send(path, init))
+}
+
+/** A paged list: call it with ?limit=&offset=; the API sends the full count in X-Total-Count. */
+export async function apiList<T>(path: string): Promise<{ items: T[]; total: number }> {
+  const res = await send(path, {})
+  const items = await parse<T[]>(res)
+  return { items, total: Number(res.headers.get('X-Total-Count') ?? items.length) }
 }
 
 export async function login(username: string, password: string): Promise<User> {
@@ -102,7 +147,7 @@ export async function changePassword(current_password: string, new_password: str
 
 export async function logout(): Promise<void> {
   await fetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => undefined)
-  accessToken = null
+  clearAccessToken()
 }
 
 // ---------- M2 clinical types ----------
@@ -137,6 +182,16 @@ export interface CaseSummary {
   status: CaseStatus
   created_at: string
   updated_at: string
+  deleted_at?: string | null
+  delete_reason?: string | null
+  /** Why the default model cannot run yet: 'missing:ADC', 'no_model', 'job_active', 'approved'. */
+  run_blockers: string[]
+}
+
+/** One key per user action, sent as Idempotency-Key: a resent request (double click, retry) is answered with the first result.
+ * getRandomValues, not randomUUID: the latter is missing on plain-http LAN addresses (phone testing). */
+export function newRequestKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 export interface Region { region: string | null; side: 'left' | 'right' | null; ml: number; share: number }
@@ -192,11 +247,39 @@ export interface ModelInfo {
   info: { metrics?: { source?: string; values?: Record<string, number> } | null; note?: Record<string, string> | null } | null
 }
 
+/** PUT one file as multipart with upload progress (fetch cannot report it); retries once after the session is recovered. */
+export async function uploadFile<T>(path: string, file: File, onProgress: (fraction: number) => void): Promise<T> {
+  const once = () => new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', `/api/v1${path}`)
+    if (accessToken) xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`)
+    xhr.responseType = 'json'
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total) }
+    xhr.onload = () => resolve({ status: xhr.status, body: xhr.response })
+    xhr.onerror = () => reject(new TypeError('network'))
+    const body = new FormData()
+    body.append('file', file, file.name)
+    xhr.send(body)
+  })
+  let res = await once()
+  if (res.status === 401) {
+    const why = await recover()
+    if (!why) { onProgress(0); res = await once() } else end(why)
+  }
+  if (res.status >= 200 && res.status < 300) return res.body as T
+  const detail = (res.body as { detail?: unknown } | null)?.detail
+  throw new ApiError(res.status, typeof detail === 'string' ? detail : `HTTP ${res.status}`)
+}
+
 /** GET with the bearer token, retrying once after a refresh (files cannot go through api(), which parses JSON). */
 export async function fetchAuthed(path: string, signal?: AbortSignal): Promise<Response> {
   const go = () => request(`/api/v1${path}`, { signal, headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} })
   let res = await go()
-  if (res.status === 401 && (await refreshSession())) res = await go()
+  if (res.status === 401) {
+    const why = await recover()
+    if (!why) res = await go()
+    else end(why)
+  }
   if (!res.ok) throw new ApiError(res.status, res.statusText)
   return res
 }

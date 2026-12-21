@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
-import { api, ApiError, type Role, type User } from '../lib/api'
+import { ErrorState, Loading, useFeedback } from '../components/Feedback'
+import Pager, { SearchBox } from '../components/Pager'
+import { api, type Role, type User } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { useErrorText } from '../lib/errors'
 import { useI18n, type Key } from '../lib/i18n'
+import { pageQuery, usePaged, useUrlParams } from '../lib/urlParams'
 
 const ROLE_LABEL: Record<Role, Key> = { admin: 'roleAdmin', doctor: 'roleDoctor', patient: 'rolePatient' }
 
@@ -11,19 +15,22 @@ interface Created { user: User; temporary_password: string }
 export default function AdminUsersPage() {
   const { user: me } = useAuth()
   const { t } = useI18n()
-  const [users, setUsers] = useState<User[] | null>(null)
+  const fb = useFeedback()
+  const errText = useErrorText()
+  const [f, setF] = useUrlParams({ q: '', role: '', active: '', page: '1' })
+  const list = usePaged<User>(`/admin/users?q=${encodeURIComponent(f.q)}${f.role ? `&role=${f.role}` : ''}${f.active ? `&active=${f.active}` : ''}&${pageQuery(f.page)}`)
+  const users = list.data?.items
   const [error, setError] = useState('')
   const [form, setForm] = useState({ username: '', display_name: '', role: 'doctor' as Role })
   const [temp, setTemp] = useState<Created | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
 
-  const load = () => api<User[]>('/admin/users').then(setUsers).catch((e) => setError(String(e.message)))
-  useEffect(() => { load() }, [])
+  const load = async () => list.reload()
   useEffect(() => { if (temp) dialog.current?.showModal() }, [temp])
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<unknown>, done?: string) {
     setError('')
-    try { await action(); await load() } catch (e) { setError(e instanceof ApiError ? e.message : String(e)) }
+    try { await action(); await load(); if (done) fb.toast(done) } catch (e) { setError(errText(e)) }
   }
 
   async function create(e: FormEvent) {
@@ -31,13 +38,18 @@ export default function AdminUsersPage() {
     await run(async () => {
       setTemp(await api<Created>('/admin/users', { method: 'POST', body: JSON.stringify(form) }))
       setForm({ username: '', display_name: '', role: 'doctor' })
-    })
+    }, t('toastUserCreated', { user: form.username.toLowerCase() }))
   }
 
-  const toggle = (u: User) => run(() => api(`/admin/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ is_active: !u.is_active }) }))
-  const reset = (u: User) => {
-    if (!window.confirm(t('confirmReset', { user: u.username }))) return
-    run(async () => setTemp(await api<Created>(`/admin/users/${u.id}/reset-password`, { method: 'POST' })))
+  async function toggle(u: User) {
+    if (u.is_active && await fb.confirm({ title: t('disableUserTitle', { user: u.username }), body: t('disableUserBody'), ok: t('disable'), danger: true }) === null) return
+    run(() => api(`/admin/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ is_active: !u.is_active }) }),
+      t(u.is_active ? 'toastUserDisabled' : 'toastUserEnabled', { user: u.username }))
+  }
+  async function reset(u: User) {
+    if (await fb.confirm({ title: t('resetPasswordTitle'), body: t('confirmReset', { user: u.username }), ok: t('resetPassword') }) === null) return
+    run(async () => setTemp(await api<Created>(`/admin/users/${u.id}/reset-password`, { method: 'POST' })),
+      t('toastPasswordReset', { user: u.username }))
   }
 
   return (
@@ -54,7 +66,7 @@ export default function AdminUsersPage() {
         </label>
         <label>{t('role')}
           <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>
-            {(['doctor', 'patient', 'admin'] as Role[]).map((r) => <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>)}
+            {(['doctor', 'admin'] as Role[]).map((r) => <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>)}
           </select>
         </label>
         <button className="btn-primary" disabled={!form.username || !form.display_name}>{t('createUser')}</button>
@@ -62,8 +74,25 @@ export default function AdminUsersPage() {
 
       {error && <p className="form-error" role="alert">{error}</p>}
 
+      <div className="toolbar">
+        <SearchBox value={f.q} label={t('search')} placeholder={t('searchUsers')} onSearch={(q) => setF({ q, page: '1' })} />
+        <label>{t('role')}
+          <select value={f.role} onChange={(e) => setF({ role: e.target.value, page: '1' }, true)}>
+            <option value="">{t('allRoles')}</option>
+            {(['doctor', 'admin', 'patient'] as Role[]).map((r) => <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>)}
+          </select>
+        </label>
+        <label>{t('status')}
+          <select value={f.active} onChange={(e) => setF({ active: e.target.value, page: '1' }, true)}>
+            <option value="">{t('allStatuses')}</option>
+            <option value="true">{t('active')}</option>
+            <option value="false">{t('disabled')}</option>
+          </select>
+        </label>
+      </div>
+
       <div className="card table-wrap">
-        {!users ? <p className="muted">{t('loading')}</p> : (
+        {!users ? (list.error ? <ErrorState message={list.error} onRetry={list.reload} /> : <Loading />) : users.length === 0 ? <p className="muted pad">{t('noMatch')}</p> : (
           <table>
             <thead>
               <tr><th>{t('username')}</th><th>{t('displayName')}</th><th>{t('role')}</th><th>{t('status')}</th><th>{t('actions')}</th></tr>
@@ -88,6 +117,7 @@ export default function AdminUsersPage() {
           </table>
         )}
       </div>
+      {list.data && <Pager page={Number(f.page) || 1} total={list.data.total} onPage={(n) => setF({ page: String(n) }, true)} />}
 
       <dialog ref={dialog} onClose={() => setTemp(null)} aria-labelledby="temp-title">
         {temp && (

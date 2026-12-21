@@ -3,18 +3,19 @@
 A doctor only sees their own patients; anything else answers 404 so existence is not revealed.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 import nibabel as nib
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.deps import Principal, audit, get_db, require_roles
+from app.deps import Page, Principal, audit, get_db, require_roles, system_settings
 from app.models import Approval, AuthSession, Case, Job, MaskVersion, ModelEntry, Patient, User, Volume
 from app.security import hash_password, temporary_password
 from app.storage import case_dir, save_nifti_upload, send_mask
@@ -23,6 +24,17 @@ router = APIRouter(prefix="/api/v1", tags=["clinical"])
 doctor = require_roles("doctor")
 MODALITIES = ("dwi", "adc", "flair")
 ACTIVE_JOB = ("queued", "running")
+# Dates typed by doctors are Vietnam dates; the server and containers run in UTC (7 h behind).
+# A fixed UTC+7 offset: Vietnam has no daylight saving, and the slim image needs no tzdata for it.
+VN_TZ = timezone(timedelta(hours=7), "Asia/Ho_Chi_Minh")
+
+
+def _utcnow() -> datetime:  # tests patch this to move the server clock
+    return datetime.now(timezone.utc)
+
+
+def today_vn() -> date:
+    return _utcnow().astimezone(VN_TZ).date()
 
 
 # ---------- schemas ----------
@@ -52,7 +64,7 @@ class PatientUpdate(PatientContact):
     @field_validator("date_of_birth")
     @classmethod
     def not_in_future(cls, v: date | None) -> date | None:
-        if v and v > date.today():
+        if v and v > today_vn():
             raise ValueError("date_of_birth is in the future")
         return v
 
@@ -87,6 +99,17 @@ class PatientOut(Orm):
 class CaseIn(BaseModel):
     study_date: date | None = None
     notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("study_date")
+    @classmethod
+    def not_in_future(cls, v: date | None) -> date | None:
+        if v and v > today_vn():
+            raise ValueError("study_date is in the future")
+        return v
+
+
+class CaseDeleteIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class VolumeOut(Orm):
@@ -137,6 +160,10 @@ class CaseOut(Orm):
     status: str
     created_at: datetime
     updated_at: datetime
+    deleted_at: datetime | None = None
+    delete_reason: str | None = None
+    # Why the default model cannot run yet: "missing:ADC", "no_model", "jobs_paused", "job_active", "approved". Empty = can run.
+    run_blockers: list[str] = []
 
 
 class CaseDetail(CaseOut):
@@ -193,11 +220,55 @@ def _inputs_locked(db: Session, c: Case) -> bool:
                 or db.scalar(select(func.count()).select_from(Job).where(Job.case_id == c.id, Job.state.in_(ACTIVE_JOB))))
 
 
+def _run_blockers(db: Session, cases: list[Case]) -> dict[uuid.UUID, list[str]]:
+    """What stops the AI from running on each case, read before the doctor presses Run (C3).
+    Judged on the default model when the worker can run it; otherwise, per case, on the runnable model that needs the
+    fewest uploads (the study page lets the doctor pick any available model). "no_model" only when none can run.
+    shortcut: start_job re-checks the model actually chosen."""
+    ids = [c.id for c in cases]
+    if not ids:
+        return {}
+    entries = db.scalars(select(ModelEntry).order_by(ModelEntry.is_default.desc(), ModelEntry.name)).all()
+    runnable = [m for m in entries if m.available]
+    if runnable and runnable[0].is_default:
+        runnable = runnable[:1]  # the default can run: lists follow it, as the study page preselects it
+    have: dict[uuid.UUID, set[str]] = {}
+    for case_id, modality in db.execute(select(Volume.case_id, Volume.modality).where(Volume.case_id.in_(ids))):
+        have.setdefault(case_id, set()).add(modality)
+    busy = set(db.scalars(select(Job.case_id).where(Job.case_id.in_(ids), Job.state.in_(ACTIVE_JOB))))
+    approved = set(db.scalars(select(Approval.case_id).where(Approval.case_id.in_(ids), Approval.revoked_at.is_(None))))
+    paused = not system_settings(db).accept_jobs
+    out = {}
+    for c in cases:
+        got = have.get(c.id, set())
+        if runnable:
+            need = min(([m for m in mo.required if m not in got] for mo in runnable), key=len)
+            reasons = [f"missing:{m.upper()}" for m in need]
+        else:
+            fallback = entries[0].required if entries else ["dwi", "adc"]
+            reasons = [f"missing:{m.upper()}" for m in fallback if m not in got] + ["no_model"]
+        if paused:
+            reasons.append("jobs_paused")
+        if c.id in busy:
+            reasons.append("job_active")
+        if c.id in approved:
+            reasons.append("approved")
+        out[c.id] = reasons
+    return out
+
+
+def _case_outs(db: Session, rows: list[tuple[Case, str]]) -> list[CaseOut]:
+    blockers = _run_blockers(db, [c for c, _ in rows])
+    return [CaseOut(**CaseOut.model_validate(c).model_dump(exclude={"patient_code", "run_blockers"}),
+                    patient_code=code, run_blockers=blockers[c.id]) for c, code in rows]
+
+
 def _case_detail(db: Session, c: Case) -> CaseDetail:
     pt = db.get(Patient, c.patient_id)
     return CaseDetail(
-        **CaseOut.model_validate(c).model_dump(exclude={"patient_code"}),
+        **CaseOut.model_validate(c).model_dump(exclude={"patient_code", "run_blockers"}),
         patient_code=pt.code,
+        run_blockers=_run_blockers(db, [c])[c.id],
         volumes=db.scalars(select(Volume).where(Volume.case_id == c.id).order_by(Volume.modality)).all(),
         jobs=db.scalars(select(Job).where(Job.case_id == c.id).order_by(Job.created_at.desc())).all(),
         masks=db.scalars(select(MaskVersion).where(MaskVersion.case_id == c.id, MaskVersion.deleted_at.is_(None))
@@ -216,19 +287,19 @@ def _with_birth_year(fields: dict) -> dict:
 
 
 @router.get("/patients", response_model=list[PatientOut])
-def list_patients(q: str = "", deleted: bool = False, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
+def list_patients(response: Response, q: str = "", deleted: bool = False, page: Page = Depends(),
+                  p: Principal = Depends(doctor), db: Session = Depends(get_db)):
     """Search by code, name or phone. deleted=true lists the doctor's deleted patients (to restore)."""
     counts = (select(Case.patient_id, func.count().label("n")).where(Case.deleted_at.is_(None))
               .group_by(Case.patient_id).subquery())
     like = f"%{q.strip()}%"
-    rows = db.execute(
-        select(Patient, func.coalesce(counts.c.n, 0))
-        .outerjoin(counts, counts.c.patient_id == Patient.id)
-        .where(Patient.owner_id == p.user.id,
-               Patient.deleted_at.is_not(None) if deleted else Patient.deleted_at.is_(None),
-               or_(Patient.code.ilike(like), Patient.full_name.ilike(like), Patient.phone.ilike(like)))
-        .order_by(Patient.created_at.desc())
-    ).all()
+    stmt = (select(Patient, func.coalesce(counts.c.n, 0))
+            .outerjoin(counts, counts.c.patient_id == Patient.id)
+            .where(Patient.owner_id == p.user.id,
+                   Patient.deleted_at.is_not(None) if deleted else Patient.deleted_at.is_(None),
+                   or_(Patient.code.ilike(like), Patient.full_name.ilike(like), Patient.phone.ilike(like)))
+            .order_by(Patient.created_at.desc(), Patient.id))  # id: a stable order, so pages never overlap
+    rows = db.execute(page.apply(db, stmt, response)).all()
     return [PatientOut(**PatientOut.model_validate(pt).model_dump(exclude={"has_account", "case_count"}),
                        has_account=pt.user_id is not None, case_count=n) for pt, n in rows]
 
@@ -239,7 +310,11 @@ def create_patient(body: PatientIn, request: Request, p: Principal = Depends(doc
         raise HTTPException(409, "Patient code already exists")
     pt = Patient(owner_id=p.user.id, **_with_birth_year(body.model_dump()))
     db.add(pt)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:  # a twin request (double click) took the code between our check and insert
+        db.rollback()
+        raise HTTPException(409, "Patient code already exists")
     audit(db, request, "patient.create", "patient", actor_id=p.user.id, resource_id=str(pt.id))
     db.commit()
     return pt
@@ -341,21 +416,46 @@ def reset_patient_password(patient_id: uuid.UUID, request: Request, p: Principal
 
 
 @router.get("/patients/{patient_id}/cases", response_model=list[CaseOut])
-def list_cases(patient_id: uuid.UUID, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
+def list_cases(patient_id: uuid.UUID, deleted: bool = False, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
+    """deleted=true lists this patient's deleted cases (to restore)."""
     pt = _patient(db, p, patient_id)
-    cases = db.scalars(select(Case).where(Case.patient_id == pt.id, Case.deleted_at.is_(None))
+    cases = db.scalars(select(Case).where(Case.patient_id == pt.id,
+                                          Case.deleted_at.is_not(None) if deleted else Case.deleted_at.is_(None))
                        .order_by(Case.created_at.desc())).all()
-    return [CaseOut(**CaseOut.model_validate(c).model_dump(exclude={"patient_code"}), patient_code=pt.code) for c in cases]
+    return _case_outs(db, [(c, pt.code) for c in cases])
+
+
+def _study(d: date | None) -> datetime | None:
+    return datetime.combine(d, datetime.min.time(), timezone.utc) if d else None
+
+
+def _same_day(a: datetime | None, b: datetime | None) -> bool:
+    return (a.date() if a else None) == (b.date() if b else None)
 
 
 @router.post("/patients/{patient_id}/cases", response_model=CaseDetail, status_code=201)
 def create_case(patient_id: uuid.UUID, body: CaseIn, request: Request, p: Principal = Depends(doctor),
-                db: Session = Depends(get_db)):
+                db: Session = Depends(get_db),
+                idempotency_key: str | None = Header(default=None, max_length=64)):
+    """A resent request with the same Idempotency-Key (double click, retry after a lost reply) returns the first case."""
     pt = _patient(db, p, patient_id)
-    study = datetime.combine(body.study_date, datetime.min.time(), timezone.utc) if body.study_date else None
-    c = Case(patient_id=pt.id, owner_id=p.user.id, study_date=study, notes=body.notes)
+
+    def earlier() -> Case | None:
+        c = db.scalar(select(Case).where(Case.owner_id == p.user.id, Case.idempotency_key == idempotency_key))
+        if c is not None and c.patient_id != pt.id:
+            raise HTTPException(409, "This Idempotency-Key was used for another patient")
+        return c
+
+    if idempotency_key and (c := earlier()):
+        return _case_detail(db, c)
+    c = Case(patient_id=pt.id, owner_id=p.user.id, study_date=_study(body.study_date), notes=body.notes,
+             idempotency_key=idempotency_key)
     db.add(c)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:  # the twin request committed between our check and insert
+        db.rollback()
+        return _case_detail(db, earlier())
     audit(db, request, "case.create", "case", actor_id=p.user.id, resource_id=str(c.id))
     db.commit()
     return _case_detail(db, c)
@@ -363,21 +463,83 @@ def create_case(patient_id: uuid.UUID, body: CaseIn, request: Request, p: Princi
 
 # ---------- cases ----------
 
+def _my_cases(p: Principal):
+    return (select(Case, Patient.code).join(Patient, Patient.id == Case.patient_id)
+            .where(Case.owner_id == p.user.id, Case.deleted_at.is_(None), Patient.deleted_at.is_(None)))
+
+
 @router.get("/cases", response_model=list[CaseOut])
-def list_my_cases(status: str | None = None, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
-    """All my cases, newest first; ?status=awaiting_review is the review queue."""
-    stmt = (select(Case, Patient.code).join(Patient, Patient.id == Case.patient_id)
-            .where(Case.owner_id == p.user.id, Case.deleted_at.is_(None), Patient.deleted_at.is_(None))
-            .order_by(Case.updated_at.desc()))
+def list_my_cases(response: Response, status: str | None = None, q: str = "", page: Page = Depends(),
+                  p: Principal = Depends(doctor), db: Session = Depends(get_db)):
+    """All my cases, last changed first. ?status=awaiting_review is the review queue; several: ?status=queued,running.
+    q searches the patient's code or name."""
+    stmt = _my_cases(p).order_by(Case.updated_at.desc(), Case.id)
     if status:
-        stmt = stmt.where(Case.status == status)
-    return [CaseOut(**CaseOut.model_validate(c).model_dump(exclude={"patient_code"}), patient_code=code)
-            for c, code in db.execute(stmt).all()]
+        stmt = stmt.where(Case.status.in_(status.split(",")))
+    if q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Patient.code.ilike(like), Patient.full_name.ilike(like)))
+    return _case_outs(db, db.execute(page.apply(db, stmt, response)).all())
+
+
+@router.get("/cases/counts", response_model=dict[str, int])
+def case_counts(p: Principal = Depends(doctor), db: Session = Depends(get_db)):
+    """My cases per status, for the overview cards. Declared before /cases/{case_id}, which would take 'counts'."""
+    sub = _my_cases(p).with_only_columns(Case.status).subquery()
+    return {status: n for status, n in db.execute(select(sub.c.status, func.count()).group_by(sub.c.status))}
 
 
 @router.get("/cases/{case_id}", response_model=CaseDetail)
 def get_case(case_id: uuid.UUID, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
     return _case_detail(db, _case(db, p, case_id))
+
+
+@router.patch("/cases/{case_id}", response_model=CaseDetail)
+def update_case(case_id: uuid.UUID, body: CaseIn, request: Request, p: Principal = Depends(doctor),
+                db: Session = Depends(get_db)):
+    """Fix a wrong study date or note. Once approved the patient sees the study date, so changing it needs the
+    approval withdrawn first; the note stays editable (the patient never sees it)."""
+    c = _case(db, p, case_id)
+    fields = body.model_dump(exclude_unset=True)
+    if "study_date" in fields:
+        fields["study_date"] = _study(fields["study_date"])
+    # The page always sends both fields: compare values, and study dates by day (SQLite returns them without a zone).
+    changed = sorted(k for k, v in fields.items()
+                     if not (_same_day(c.study_date, v) if k == "study_date" else getattr(c, k) == v))
+    if "study_date" in changed and _active_approval(db, c.id):
+        raise HTTPException(409, "Withdraw the approval before changing the study date")
+    for k in changed:
+        setattr(c, k, fields[k])
+    audit(db, request, "case.update", "case", actor_id=p.user.id, resource_id=str(c.id), detail={"fields": changed})
+    db.commit()
+    return _case_detail(db, c)
+
+
+@router.post("/cases/{case_id}/delete", response_model=CaseOut)
+def delete_case(case_id: uuid.UUID, body: CaseDeleteIn, request: Request, p: Principal = Depends(doctor),
+                db: Session = Depends(get_db)):
+    """Soft delete, like patients: images, masks and history stay on disk and in the database, and can be restored."""
+    c = _case(db, p, case_id)
+    if db.scalar(select(func.count()).select_from(Job).where(Job.case_id == c.id, Job.state.in_(ACTIVE_JOB))):
+        raise HTTPException(409, "A job is still queued or running for this case")
+    if _active_approval(db, c.id):  # the patient can see it: withdrawing must be a deliberate, separate step
+        raise HTTPException(409, "Withdraw the approval before deleting")
+    c.deleted_at, c.delete_reason = datetime.now(timezone.utc), body.reason
+    audit(db, request, "case.delete", "case", actor_id=p.user.id, resource_id=str(c.id), detail={"reason": body.reason})
+    db.commit()
+    return _case_outs(db, [(c, db.get(Patient, c.patient_id).code)])[0]
+
+
+@router.post("/cases/{case_id}/restore", response_model=CaseOut)
+def restore_case(case_id: uuid.UUID, request: Request, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
+    c = db.get(Case, case_id)
+    pt = db.get(Patient, c.patient_id) if c else None
+    if c is None or c.owner_id != p.user.id or c.deleted_at is None or pt.deleted_at is not None:
+        raise HTTPException(404, "Deleted case not found")
+    c.deleted_at, c.delete_reason = None, None
+    audit(db, request, "case.restore", "case", actor_id=p.user.id, resource_id=str(c.id))
+    db.commit()
+    return _case_outs(db, [(c, pt.code)])[0]
 
 
 @router.put("/cases/{case_id}/volumes/{modality}", response_model=CaseDetail)
@@ -388,6 +550,12 @@ def upload_volume(case_id: uuid.UUID, modality: str, request: Request, file: Upl
     c = _case(db, p, case_id)
     if _inputs_locked(db, c):
         raise HTTPException(409, "Images are locked after the AI ran; create a new case for new images")
+    settings = system_settings(db)
+    if settings.storage_quota_gb:
+        # shortcut: checked before the upload, so the last file may pass the quota by its own size; fine for a soft limit
+        used = db.scalar(select(func.coalesce(func.sum(Volume.size_bytes), 0)))
+        if used >= settings.storage_quota_gb * 2**30:
+            raise HTTPException(507, "Storage quota reached; ask the administrator")
     # DWI and ADC come from the same acquisition: the model needs them on one grid. FLAIR is resampled later.
     partner = {"dwi": "adc", "adc": "dwi"}.get(modality)
     other = db.scalar(select(Volume).where(Volume.case_id == c.id, Volume.modality == partner)) if partner else None
@@ -399,7 +567,8 @@ def upload_volume(case_id: uuid.UUID, modality: str, request: Request, file: Upl
         if list(other_img.shape[:3]) != shape or not np.allclose(other_img.affine, affine, atol=1e-3):
             raise HTTPException(400, f"{modality.upper()} is not on the same grid as {partner.upper()}")
 
-    path, sha, size, shape, spacing, affine = save_nifti_upload(file, case_dir(c.id) / "inputs", modality, same_grid)
+    path, sha, size, shape, spacing, affine = save_nifti_upload(file, case_dir(c.id) / "inputs", modality, same_grid,
+                                                                max_bytes=settings.max_upload_mb * 2**20)
 
     vol = db.scalar(select(Volume).where(Volume.case_id == c.id, Volume.modality == modality))
     if vol is None:
@@ -441,6 +610,8 @@ def list_models(_: Principal = Depends(doctor), db: Session = Depends(get_db)):
 def start_job(case_id: uuid.UUID, body: JobIn, request: Request, p: Principal = Depends(doctor),
               db: Session = Depends(get_db)):
     c = _case(db, p, case_id)
+    if not system_settings(db).accept_jobs:  # running and queued jobs are left alone
+        raise HTTPException(409, "New AI jobs are paused by the administrator")
     model = db.get(ModelEntry, body.model_name)
     if model is None or not model.available:
         raise HTTPException(400, "Model not available on the worker")
