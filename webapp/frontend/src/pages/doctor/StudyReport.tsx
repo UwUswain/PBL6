@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import { PatientInfo } from '../../components/PatientForm'
 import type { CaseDetail, MaskVersion, Patient } from '../../lib/api'
 import { useI18n, type Key } from '../../lib/i18n'
-import { RegionTable, useFormat } from './common'
+import { atlasFitOk, RegionTable, useFormat } from './common'
 
 /** Hidden on screen; opens the print dialog ("Save as PDF") as soon as the picture is decoded. */
 export default function StudyReport({ study, modelLabel, mask, patient, image, radiological, onDone }: {
@@ -48,8 +48,8 @@ export default function StudyReport({ study, modelLabel, mask, patient, image, r
       </table>
       <img ref={img} src={image} alt={t('viewerTitle')} />
       <p className="small">{t(radiological ? 'reportConvention' : 'reportConventionNeuro')}</p>
-      {s.regions && <><h2>{t('regionsTop')}</h2><RegionTable stats={s} /></>}
-      {approved?.patient_note && <><h2>{t('patientNote')}</h2><p>{approved.patient_note}</p></>}
+      {s.regions && <><h2>{t('regionsTop')}</h2>{atlasFitOk(s) ? <RegionTable stats={s} /> : <p className="small">{t('reportRegionsHidden')}</p>}</>}
+      {approved?.patient_note && <><h2>{t('reportPatientNote')}</h2><p>{approved.patient_note}</p></>}
     </article>
   )
 }

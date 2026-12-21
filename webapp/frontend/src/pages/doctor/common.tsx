@@ -33,23 +33,29 @@ export function useFormat() {
   }
 }
 
-/** Lesion volume per lobe-level region, same 5% cut-off as the legacy web. */
+/** Region names need a good atlas fit: project software rule, same as the patient page and portal.py; not a clinical threshold. */
+export const atlasFitOk = (s: MaskStats) => (s.atlas_fit ?? 0) >= 0.8
+
+/** Lesion volume per lobe-level region, same 5% cut-off as the legacy web; the rest summed in one row. */
 export function RegionTable({ stats }: { stats: MaskStats }) {
   const { t } = useI18n()
   const f = useFormat()
+  const regions = stats.regions ?? []
+  const rest = regions.filter((r) => r.share < 0.05)
   return (
     <>
       <table>
         <thead><tr><th>{t('brainRegion')}</th><th>{t('volume')}</th><th>%</th></tr></thead>
         <tbody>
-          {(stats.regions ?? []).filter((r) => r.share >= 0.05).map((r) => (
+          {regions.filter((r) => r.share >= 0.05).map((r) => (
             <tr key={`${r.region}-${r.side}`}><td>{r.region ? f.region(r) : t('regionOutside')}</td><td>{f.num(r.ml)} mL</td><td>{Math.round(r.share * 100)}%</td></tr>
           ))}
+          {rest.length > 0 && (
+            <tr className="muted"><td>{t('regionOthers')}</td><td>{f.num(rest.reduce((a, r) => a + r.ml, 0))} mL</td><td>{Math.round(rest.reduce((a, r) => a + r.share, 0) * 100)}%</td></tr>
+          )}
         </tbody>
       </table>
-      {stats.atlas_fit != null && (
-        <p className="muted small">{t('regionNote', { fit: f.num(stats.atlas_fit) })} {stats.atlas_fit < 0.8 && t('regionLowFit')}</p>
-      )}
+      <p className="muted small">{stats.atlas_fit != null && t('regionNote', { fit: f.num(stats.atlas_fit) })} {!atlasFitOk(stats) && t('regionLowFit')}</p>
     </>
   )
 }

@@ -28,9 +28,10 @@ class PatientPortalTest(unittest.TestCase):
     @classmethod
     def signin(cls, user, password, new_password):
         c = cls.TestClient(cls.app)
-        r = c.post("/api/v1/auth/login", json={"username": user, "password": new_password})
+        # Temporary password first: new accounts then add no failed login to the per-IP limit shared by all test modules.
+        r = c.post("/api/v1/auth/login", json={"username": user, "password": password})
         if r.status_code != 200:
-            r = c.post("/api/v1/auth/login", json={"username": user, "password": password})
+            r = c.post("/api/v1/auth/login", json={"username": user, "password": new_password})
         assert r.status_code == 200, r.text
         tok = r.json()["access_token"]
         if r.json()["user"]["must_change_password"]:
@@ -114,6 +115,28 @@ class PatientPortalTest(unittest.TestCase):
         # Withdrawn approval hides it again at once.
         self.c.post(f"/api/v1/cases/{case['id']}/unapprove", headers=self.doc)
         self.assertEqual(self.c.get(f"/api/v1/me/results/{case['id']}", headers=me).status_code, 404)
+
+    def test_regions_only_with_good_atlas_fit(self):
+        """Region names reach the patient only when the atlas fit is at least 0.8, in the list and the detail."""
+        from app.db import SessionLocal
+        from app.models import MaskVersion
+
+        pt, case, mask_id = self.study_with_ai_mask("PORTAL-FIT")
+        self.c.post(f"/api/v1/cases/{case['id']}/approve", headers=self.doc, json={"mask_version_id": mask_id})
+        _, me = self.patient_login(pt)
+        regions = [{"region": "frontal", "side": "right", "ml": 4.6, "share": 1.0}]
+        for fit, shown in ((None, False), (0.79, False), (0.8, True), (0.95, True)):
+            with SessionLocal() as db:
+                stats = {"volume_ml": 4.6, "lesion_count": 2, "hemisphere": "right", "regions": regions}
+                if fit is not None:
+                    stats["atlas_fit"] = fit
+                db.get(MaskVersion, uuid.UUID(mask_id)).stats = stats
+                db.commit()
+            one = self.c.get(f"/api/v1/me/results/{case['id']}", headers=me).json()["stats"]
+            many = self.c.get("/api/v1/me/results", headers=me).json()[0]["stats"]
+            for s in (one, many):
+                self.assertEqual("regions" in s, shown, (fit, s))
+                self.assertEqual((s["volume_ml"], s["lesion_count"], s["hemisphere"]), (4.6, 2, "right"))
 
     def test_study_date_locked_while_approved(self):
         """R2: the patient sees the study date, so it changes only after the approval is withdrawn; the note stays editable."""
