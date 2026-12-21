@@ -1,0 +1,11 @@
+# Stub stack for the browser checks: own project, own database and volumes, port 8091, no GPU, no model.
+# docker compose -f docker-compose.yml -f e2e/stub.yml --env-file e2e/.env up -d --build   (run in webapp/)
+name: pbl6-e2e
+services:
+  web:
+    ports: !override ["127.0.0.1:8091:80"]
+  worker:
+    command: ["python", "/srv/stub_worker.py"]
+    deploy: !reset null
+    volumes:
+      - ./e2e/stub_worker.py:/srv/stub_worker.py:ro
