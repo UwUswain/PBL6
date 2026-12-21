@@ -4,6 +4,7 @@ import { Navigate, useLocation } from 'react-router-dom'
 import type { Role, User } from './lib/api'
 import { useAuth } from './lib/auth'
 import { useI18n } from './lib/i18n'
+import LandingPage from './pages/LandingPage'
 
 const HOME: Record<Role, string> = { admin: '/admin/overview', doctor: '/doctor', patient: '/patient' }
 
@@ -31,8 +32,9 @@ export function SignedIn({ children }: { children: ReactNode }) {
   return user ? children : <Navigate to="/login" replace />
 }
 
+/** /: signed-in users go to their own page; visitors get the landing page. */
 export function HomeRedirect() {
   const { user, ready } = useAuth()
   if (!ready) return null
-  return <Navigate to={user ? homeFor(user) : '/login'} replace />
+  return user ? <Navigate to={homeFor(user)} replace /> : <LandingPage />
 }

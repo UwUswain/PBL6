@@ -3,7 +3,7 @@
   "short_name": "Stroke MRI",
   "description": "Kết quả MRI não đã được bác sĩ duyệt",
   "lang": "vi",
-  "start_url": "/",
+  "start_url": "/login",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f8fafc",
