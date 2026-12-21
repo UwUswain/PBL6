@@ -130,14 +130,14 @@ export function PatientResult() {
       })
   }
   useEffect(load, [id])  // eslint-disable-line react-hooks/exhaustive-deps
-  // Coming back to the tab: ask the list (no audit entry) whether this approval still stands; reload only if it changed.
+  // Ask the list (no audit entry) whether this approval still stands; reload only if it changed.
+  const recheck = () => {
+    if (document.visibilityState !== 'visible' || !shown.current) return
+    api<Result[]>('/me/results')
+      .then((list) => { setError(''); if (list.find((x) => x.case_id === id)?.approved_at !== shown.current) load() })
+      .catch((e) => setError(offline(e) ? t('errNetwork') : errText(e)))  // keep what is shown, but say it may be out of date
+  }
   useEffect(() => {
-    const recheck = () => {
-      if (document.visibilityState !== 'visible' || !shown.current) return
-      api<Result[]>('/me/results')
-        .then((list) => { if (list.find((x) => x.case_id === id)?.approved_at !== shown.current) load() })
-        .catch(() => {})  // no answer: keep what is shown rather than blank the page
-    }
     document.addEventListener('visibilitychange', recheck)
     return () => document.removeEventListener('visibilitychange', recheck)
   }, [id])  // eslint-disable-line react-hooks/exhaustive-deps
@@ -167,6 +167,12 @@ export function PatientResult() {
   return (
     <section className="patient-result">
       {back}
+      {error && (
+        <p className="notice result-stale" role="status">
+          {t('notLatest')} {error}{' '}
+          <button type="button" className="btn-small" onClick={recheck}>{t('retry')}</button>
+        </p>
+      )}
       <div className="patient-grid">
         <header className="card patient-text result-head">
           <p className="muted small">{r.study_date ? t('studyOn', { date: f.date(r.study_date) }) : t('noStudyDate')}</p>
