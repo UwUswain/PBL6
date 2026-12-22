@@ -44,7 +44,7 @@ export default function StudyReport({ study, modelLabel, mask, patient, image, r
       <h2>{t('reportResults')}</h2>
       <table className="report-facts">
         <tbody>
-          <tr><td>{t('reportMethod')}</td><td>{mask.source === 'ai' ? t('reportMethodAi', { model: modelLabel(mask.model_name) }) : t('reportMethodDoctor')}</td></tr>
+          <tr><td>{t('reportMethod')}</td><td>{mask.source === 'ai' ? t('reportMethodAi', { model: modelLabel(mask.model_name) }) : `${t('reportMethodDoctor')}${mask.note ? ` · ${mask.note}` : ''}`}</td></tr>
           <tr><td>{t('reportVersion')}</td><td>{t(approved ? 'reportVersionApproved' : 'reportVersionDraft', { v })}</td></tr>
           <tr><td>{t('volume')}</td><td>{f.num(s.volume_ml)} mL</td></tr>
           <tr><td>{t('lesions')}</td><td>{s.lesion_count}{s.lesion_count === 0 && ` · ${t('noLesion')}`}</td></tr>
