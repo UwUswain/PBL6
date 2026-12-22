@@ -49,7 +49,7 @@ export default function ResultPanel({ c, modelLabel, shown, approvedMask, defaul
             <dl className="summary-nums">
               <div><dd>{f.num(s.volume_ml)} mL</dd><dt>{t('volumeTotal')}</dt></div>
               <div><dd>{s.lesion_count}</dd><dt>{t('lesions')}</dt></div>
-              <div><dd>{t(`hemi_${s.hemisphere}` as Key)}</dd><dt>{t('hemisphere')}</dt></div>
+              <div><dd>{t(`hemi_${s.hemisphere}` as Key)}</dd><dt title={t('hemisphereTip')}>{t('hemisphere')}</dt></div>
             </dl>
           )}
           {!s.pending && s.lesion_count === 0 && <p className="notice small" role="status">{t('noLesion')}</p>}
@@ -149,7 +149,7 @@ function ResultItem({ m, modelLabel, shown, approved, others, compared, locked, 
         <div className="result-detail small">
           <span>{m.source === 'ai' ? <>{t('srcAi')} · <span title={m.model_name ?? undefined}>{modelLabel(m.model_name)}</span></> : t('srcDoctor')} · {f.time(m.created_at)}</span>
           {m.note && <span>“{m.note}”</span>}
-          {top.length > 0 && <span>{top.map((r) => `${f.region(r)} ${Math.round(r.share * 100)}%`).join(', ')}</span>}
+          {top.length > 0 && <span title={t('topRegionsTip')}>{top.map((r) => `${f.region(r)} ${Math.round(r.share * 100)}%`).join(', ')}</span>}
           <div className="row-actions">
             {others.length > 0 && (
               <label>{t('compareWith')}

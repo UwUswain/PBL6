@@ -210,6 +210,8 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .job-failed strong::before { background: var(--color-error); }
 .job progress { margin-top: 8px; }
 .job .btn-small { margin-left: 8px; }
+/* The worker's message can be one long word (a path or a hash): wrap it and keep three lines, the rest is in the tooltip. */
+.job-error { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 
 .results { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .result { border: 1px solid var(--color-border); border-radius: var(--radius); transition: border-color .15s; }

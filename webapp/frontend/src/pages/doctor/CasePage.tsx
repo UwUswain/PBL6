@@ -141,6 +141,9 @@ export default function CasePage() {
   const fresh = newest && seenNo && newest.version_no > seenNo ? newest : null
   const failed = !activeJob && c.jobs[0]?.state === 'failed'
   const show = (m: MaskVersion) => { setViewMask(m.id); setSeenNo((n) => Math.max(n, m.version_no)); setFirstResult(false) }
+  // "View" on a new result (#39): end the comparison and bring the results up, in the panel's saved mode, size and place.
+  const showNew = (m: MaskVersion) => { show(m); setCompareMask(null); setFront('r'); if (!layout.r.open) setPanel('r', { open: true }) }
+  const versionName = (m?: MaskVersion) => (m ? `v${m.version_no} · ${m.source === 'ai' ? modelLabel(m.model_name) : t('srcDoctorShort')}` : '')
 
   return (
     <section className="case-page study" style={{ '--l': eff.l.open && eff.l.mode === 'push' ? `${eff.l.w}px` : '0px', '--r': eff.r.open && eff.r.mode === 'push' ? `${eff.r.w}px` : '0px' } as React.CSSProperties}>
@@ -153,7 +156,7 @@ export default function CasePage() {
         {shown && <span className={`tag ${approvedMask?.id === shown.id ? 'ok' : 'warn'}`}>{t('showingV', { v: shown.version_no })} · {t(approvedMask?.id === shown.id ? 'st_approved' : 'notApproved')}</span>}
         <span role="status" className="ai-chip">
           {activeJob ? <button type="button" className="btn-small" onClick={() => { if (!eff.l.open) togglePanel('l') }}><span className="dot pulse" />{t('aiRunning')}{activeJob.stage ? `: ${t(`stage_${activeJob.stage}` as Key)}` : ''}</button>
-            : fresh ? <button type="button" className="btn-small new" disabled={locked} title={locked ? t('aiNewLocked') : undefined} onClick={() => show(fresh)}><span className="dot" />{t('aiNew', { v: fresh.version_no })}</button>
+            : fresh ? <button type="button" className="btn-small new" disabled={locked} title={locked ? t('aiNewLocked') : undefined} onClick={() => showNew(fresh)}><span className="dot" />{t('aiNew', { v: fresh.version_no })}</button>
               : failed ? <button type="button" className="btn-small bad" onClick={() => { if (!eff.l.open) togglePanel('l') }}><span className="dot" />{t('aiFailed')}</button>
                 : firstResult && shown ? <span className="tag ok">{t('aiFirst', { v: shown.version_no })}</span> : null}
         </span>
@@ -175,7 +178,7 @@ export default function CasePage() {
         <Suspense fallback={<p className="study-empty muted" role="status">{t('loading')}</p>}>
           {/* The key changes only when an image is uploaded or replaced (impossible once the AI has run): the viewer caches images. */}
           <Viewer key={c.volumes.map((v) => v.uploaded_at).join()} caseId={c.id} userId={user.id} lesionSlot={lesionSlot} pdfSlot={pdfSlot}
-            modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} lesionCount={shown?.stats.pending ? undefined : shown?.stats.lesion_count} compareId={compared}
+            modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} lesionCount={shown?.stats.pending ? undefined : shown?.stats.lesion_count} compareId={compared} compareNames={[versionName(shown), versionName(c.masks.find((m) => m.id === compared))]}
             editable={!c.approval && !activeJob && c.masks.length > 0}
             onEditSaved={(saved) => { show(saved); setCompareMask(null); load() }}
             onEditStateChange={onEditState} maskLabel={shown ? `v${shown.version_no}` : undefined} lastVersion={c.masks[0]?.version_no}
