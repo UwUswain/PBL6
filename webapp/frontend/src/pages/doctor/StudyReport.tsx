@@ -1,9 +1,34 @@
 import { useEffect, useRef } from 'react'
+import qrcode from 'qrcode-generator'
 
 import { PatientInfo } from '../../components/PatientForm'
 import type { CaseDetail, MaskVersion, Patient } from '../../lib/api'
 import { useI18n, type Key } from '../../lib/i18n'
 import { atlasFitOk, RegionTable, useFormat } from './common'
+
+/** Sign-in page for the QR code. Set at build time (PUBLIC_URL in deploy/.env.public); a local build has none,
+ *  and a plain-http, IP or single-label address is refused, so a printed report never sends a patient to localhost. */
+const LOGIN_URL = (() => {
+  try {
+    const u = new URL('/login', import.meta.env.VITE_PUBLIC_URL)
+    return u.protocol === 'https:' && u.hostname.includes('.') && !/^[\d.]+$|^\[/.test(u.hostname) ? u.href : null
+  } catch { return null }
+})()
+
+/** Black on white with the 4-module quiet zone the standard asks for. */
+function Qr({ text }: { text: string }) {
+  const q = qrcode(0, 'M')
+  q.addData(text)
+  q.make()
+  const n = q.getModuleCount()
+  let d = ''
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + 4} ${r + 4}h1v1h-1z`
+  return (
+    <svg viewBox={`0 0 ${n + 8} ${n + 8}`} shapeRendering="crispEdges" aria-hidden="true">
+      <rect width={n + 8} height={n + 8} fill="#fff" /><path d={d} fill="#000" />
+    </svg>
+  )
+}
 
 /** Hidden on screen; opens the print dialog ("Save as PDF") as soon as the picture is decoded. */
 export default function StudyReport({ study, modelLabel, mask, patient, image, radiological, onDone }: {
@@ -71,6 +96,16 @@ export default function StudyReport({ study, modelLabel, mask, patient, image, r
           </dl>
         ) : <p>{t('reportSignDraft')}</p>}
       </section>
+      {approved && LOGIN_URL && (
+        <section className="report-qr">
+          <Qr text={LOGIN_URL} />
+          <div>
+            <h2>{t('reportQrTitle')}</h2>
+            <p>{t('reportQrText')}</p>
+            <p className="report-qr-url">{LOGIN_URL}</p>
+          </div>
+        </section>
+      )}
       <p className="small muted report-tech">{t('reportTechId', { model: mask.model_name ?? '–', id: mask.id })}</p>
     </article>
   )

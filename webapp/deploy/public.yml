@@ -14,6 +14,10 @@ services:
       COOKIE_SECURE: "true"  # the public address is HTTPS only
   web:
     <<: *log
+    build:
+      context: ./frontend
+      args:
+        VITE_PUBLIC_URL: ${PUBLIC_URL:-}  # QR code on the PDF report; empty = none
     ports: !override
       - "127.0.0.1:8081:8081"  # PROXY protocol: only the tunnel on this machine can talk to it
   worker:

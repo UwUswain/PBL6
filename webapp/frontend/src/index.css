@@ -481,6 +481,11 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .report-signature dd { margin: 2pt 0 0; }
   .report-sign-box { grid-column: 1 / -1; }
   .report-sign-box dd { height: 22mm; border-bottom: 1px solid #888; }
+  .report-qr { display: flex; align-items: center; gap: 10pt; margin-top: 10pt; padding: 4pt 8pt 4pt 4pt; border: 1px solid #888; break-inside: avoid; }
+  .report-qr svg { flex: none; width: 28mm; height: 28mm; }
+  .print-report .report-qr h2 { margin: 0 0 3pt; font-size: 11pt; }
+  .report-qr p { margin: 0 0 3pt; }
+  .report-qr-url { font-weight: 600; overflow-wrap: anywhere; }
   .report-tech { margin-top: 10pt; font-size: 8pt; overflow-wrap: anywhere; }
 }
 
