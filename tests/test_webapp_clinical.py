@@ -3,6 +3,9 @@
 import os
 from pathlib import Path
 import unittest
+import uuid
+
+from sqlalchemy import select
 
 from tests.webapp_env import ADC, ADMIN_PASS, ADMIN_USER, DWI, FLAIR
 
@@ -184,6 +187,15 @@ class ClinicalFlowTest(unittest.TestCase):
                         json={"mask_version_id": mask_id, "patient_note": "Tái khám sau 1 tuần", "show_functions": False})
         self.assertEqual((r.status_code, r.json()["status"]), (200, "approved"), r.text)
         self.assertEqual(r.json()["approval"]["patient_note"], "Tái khám sau 1 tuần")
+        self.assertEqual(r.json()["approval"]["approved_by_name"], "doc.a")
+        # The report names whoever approved, not whoever opens the study: give the approval to doc.b in the DB.
+        from app.db import SessionLocal
+        from app.models import Approval, User
+        with SessionLocal() as db:
+            a = db.get(Approval, uuid.UUID(r.json()["approval"]["id"]))
+            a.approved_by = db.scalar(select(User.id).where(User.username == "doc.b"))
+            db.commit()
+        self.assertEqual(self.c.get(f"/api/v1/cases/{cid}", headers=self.doc_a).json()["approval"]["approved_by_name"], "doc.b")
         self.assertEqual(self.c.post(f"/api/v1/cases/{cid}/jobs", headers=self.doc_a, json={"model_name": "m1"}).status_code, 409)
         self.assertEqual(self.c.get(f"/api/v1/masks/{mask_id}/file", headers=self.doc_a).status_code, 200)
         self.assertEqual(self.c.get(f"/api/v1/masks/{mask_id}/file", headers=self.doc_b).status_code, 404)

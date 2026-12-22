@@ -149,6 +149,7 @@ class ApprovalOut(Orm):
     approved_at: datetime
     patient_note: str | None
     show_functions: bool
+    approved_by_name: str = ""  # of the doctor who approved, not of whoever prints the report
 
 
 class CaseOut(Orm):
@@ -214,6 +215,13 @@ def _active_approval(db: Session, case_id: uuid.UUID) -> Approval | None:
     return db.scalar(select(Approval).where(Approval.case_id == case_id, Approval.revoked_at.is_(None)))
 
 
+def _approval_out(db: Session, a: Approval | None) -> ApprovalOut | None:
+    if a is None:
+        return None
+    doctor = db.get(User, a.approved_by)
+    return ApprovalOut.model_validate(a).model_copy(update={"approved_by_name": doctor.display_name if doctor else ""})
+
+
 def _inputs_locked(db: Session, c: Case) -> bool:
     """Inputs are frozen once AI ran (results must match the images they came from) or a job is pending."""
     return bool(db.scalar(select(func.count()).select_from(MaskVersion).where(MaskVersion.case_id == c.id))
@@ -273,7 +281,7 @@ def _case_detail(db: Session, c: Case) -> CaseDetail:
         jobs=db.scalars(select(Job).where(Job.case_id == c.id).order_by(Job.created_at.desc())).all(),
         masks=db.scalars(select(MaskVersion).where(MaskVersion.case_id == c.id, MaskVersion.deleted_at.is_(None))
                          .order_by(MaskVersion.version_no.desc())).all(),
-        approval=_active_approval(db, c.id),
+        approval=_approval_out(db, _active_approval(db, c.id)),
         inputs_locked=_inputs_locked(db, c),
     )
 

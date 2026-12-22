@@ -233,7 +233,7 @@ export interface CaseDetail extends CaseSummary {
   volumes: { modality: 'dwi' | 'adc' | 'flair'; shape: number[]; spacing_mm: number[]; size_bytes: number; uploaded_at: string }[]
   jobs: Job[]
   masks: MaskVersion[]
-  approval: { id: string; mask_version_id: string; approved_at: string; patient_note: string | null; show_functions: boolean } | null
+  approval: { id: string; mask_version_id: string; approved_at: string; patient_note: string | null; show_functions: boolean; approved_by_name: string } | null
   inputs_locked: boolean
 }
 
