@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 
 const vi = {
   appName: 'Stroke MRI',
@@ -945,9 +945,9 @@ const Ctx = createContext<I18n | null>(null)
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(initialLang)
+  useEffect(() => { document.documentElement.lang = lang }, [lang])  // also on start, when the saved language is not the page's default
   const setLang = (l: Lang) => {
     setLangState(l)
-    document.documentElement.lang = l
     try { localStorage.setItem('pbl6-lang', l) } catch { /* not persisted */ }
   }
   const t = (key: Key, vars: Record<string, string | number> = {}) =>
