@@ -23,7 +23,7 @@ export default function SliceScroller() {
       <label>{t('loginSlice', { i: i + 1, n: COUNT })}
         <input type="range" min={0} max={COUNT - 1} value={i} onChange={(e) => { setPlaying(false); setI(Number(e.target.value)) }} />
       </label>
-      <figcaption>{t('loginArtCredit')}</figcaption>
+      <figcaption>{t('loginArtCredit')} <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a> · <a href="https://doi.org/10.5281/zenodo.7153326" target="_blank" rel="noreferrer">Zenodo</a></figcaption>
     </figure>
   )
 }

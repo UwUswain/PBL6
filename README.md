@@ -93,6 +93,15 @@ All patient explanation text (Vietnamese and English) lives in `web/static/patie
 
 `web/regions.py` registers the MNI152 brain mask to the DWI brain mask (affine, SimpleITK) and reports lesion volume per lobe-level region, shown in the clinician panel and in patient mode. Atlases in `web/atlas/` are from FSL (MNI Structural Atlas, Harvard-Oxford subcortical) and are licensed for non-commercial use only. Accuracy is lobe level and has not been measured: ISLES has no region labels.
 
+### Data and image credits
+ISLES-2022 training data: Hernandez Petzsche, M. R. et al. *ISLES 2022: A multi-center magnetic resonance imaging stroke lesion segmentation dataset.* Scientific Data 9, 762 (2022), https://doi.org/10.1038/s41597-022-01875-5. Released on Zenodo (https://doi.org/10.5281/zenodo.7153326) under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). No MRI volumes are stored in this repository. These pictures are derived from it; the changes are listed:
+
+| File | Case | Changes |
+|---|---|---|
+| `webapp/frontend/public/brain-slices.webp` (login page) | 0039, DWI + expert label | 24 axial slices on one sheet, label in red |
+| `experiments/results/edwi_comparison_demo.png` | 0001, DWI, ADC + expert label | one slice, contrast enhanced (CLAHE), label in red |
+| `docs/slicer_scenes/2026-09-09-Scene.png` | 0144, FLAIR | 3D Slicer screenshot with a surface rendering |
+
 ## Clinical Platform (`webapp/`)
 
 The multi-user version of the web demo: accounts and roles, patient records, a GPU job queue and approved results for patients. It reuses `web/inference.py`, `web/regions.py` and `web/config.yaml`, so both apps run the same models.
