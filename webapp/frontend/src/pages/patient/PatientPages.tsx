@@ -137,10 +137,11 @@ export function PatientResult() {
       .then((list) => { setError(''); if (list.find((x) => x.case_id === id)?.approved_at !== shown.current) load() })
       .catch((e) => setError(offline(e) ? t('errNetwork') : errText(e)))  // keep what is shown, but say it may be out of date
   }
+  // lang: re-register on a language switch, or the message keeps the old language
   useEffect(() => {
     document.addEventListener('visibilitychange', recheck)
     return () => document.removeEventListener('visibilitychange', recheck)
-  }, [id])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, lang])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const back = <p className="back-link"><Link to="/patient">← {t('patientHome')}</Link></p>
   if (!r) {
