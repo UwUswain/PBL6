@@ -53,7 +53,7 @@ export default function StudyReport({ study, modelLabel, mask, patient, image, r
       </table>
       <figure className="report-figure">
         <img ref={img} src={image} alt={t('viewerTitle')} />
-        <figcaption className="small">{t('reportImageNote')} {t(radiological ? 'reportConvention' : 'reportConventionNeuro')}</figcaption>
+        <figcaption className="small">{t('reportImageNote', { v })} {t(radiological ? 'reportConvention' : 'reportConventionNeuro')}</figcaption>
       </figure>
       {s.regions && <><h2>{t('regionsTop')}</h2>{atlasFitOk(s)
         ? <><RegionTable stats={s} /><p className="small">{t('reportRounding')}</p></>
