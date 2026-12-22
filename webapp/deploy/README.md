@@ -21,7 +21,7 @@ Người xem ──HTTPS──> Tailscale ──đường nối do máy mình t�
 ## 1. Phải xong trước khi mở
 
 - [ ] Mật khẩu mới hoàn toàn cho DB, admin và bác sĩ. Không dùng lại mật khẩu của bản phát triển.
-- [ ] Chỉ đưa lên ảnh được phép dùng. ISLES-2022 ghi **không phân phối lại khi chưa có văn bản đồng ý**: phải đăng nhập mới xem được, trích dẫn bộ dữ liệu, và xin phép nhóm ISLES nếu cho người lạ xem.
+- [ ] Chỉ đưa lên ảnh được phép dùng. Ảnh ISLES-2022 lấy từ bản mở trên Zenodo (v2.3, https://doi.org/10.5281/zenodo.7153326), giấy phép CC BY 4.0: được hiển thị khi ghi nguồn (tác giả, link giấy phép, nêu thay đổi), xem mục "Data and image credits" trong README gốc. File `LICENSE` đi kèm bộ dữ liệu còn câu "không phân phối lại khi chưa có văn bản đồng ý": không đưa file MRI gốc lên repo, và chỉ mở ảnh cho người đã đăng nhập.
 - [ ] Không chép DB hay bản sao lưu của bản phát triển sang (có ca `ZZTEST` và dữ liệu cũ).
 - [ ] Chạy thử mục 4 trên máy, mọi dòng đều đúng.
 
