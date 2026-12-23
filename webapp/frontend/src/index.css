@@ -486,6 +486,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .print-report .report-qr h2 { margin: 0 0 3pt; font-size: 11pt; }
   .report-qr p { margin: 0 0 3pt; }
   .report-qr-url { font-weight: 600; overflow-wrap: anywhere; }
+  .report-qr-url a { color: inherit; text-decoration: none; }  /* clickable in the PDF, looks the same printed */
   .report-tech { margin-top: 10pt; font-size: 8pt; overflow-wrap: anywhere; }
 }
 

@@ -102,7 +102,7 @@ export default function StudyReport({ study, modelLabel, mask, patient, image, r
           <div>
             <h2>{t('reportQrTitle')}</h2>
             <p>{t('reportQrText')}</p>
-            <p className="report-qr-url">{LOGIN_URL}</p>
+            <p className="report-qr-url"><a href={LOGIN_URL}>{LOGIN_URL}</a></p>
           </div>
         </section>
       )}
