@@ -93,6 +93,15 @@ All patient explanation text (Vietnamese and English) lives in `web/static/patie
 
 `web/regions.py` registers the MNI152 brain mask to the DWI brain mask (affine, SimpleITK) and reports lesion volume per lobe-level region, shown in the clinician panel and in patient mode. Atlases in `web/atlas/` are from FSL (MNI Structural Atlas, Harvard-Oxford subcortical) and are licensed for non-commercial use only. Accuracy is lobe level and has not been measured: ISLES has no region labels.
 
+### Data and image credits
+ISLES-2022 training data: Hernandez Petzsche, M. R. et al. *ISLES 2022: A multi-center magnetic resonance imaging stroke lesion segmentation dataset.* Scientific Data 9, 762 (2022), https://doi.org/10.1038/s41597-022-01875-5. Released on Zenodo (https://doi.org/10.5281/zenodo.7153326) under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). No MRI volumes are stored in this repository. These pictures are derived from it; the changes are listed. Their source files (cases 0001, 0039, 0144) have the same size and CRC32 checksum as the files listed in the open v2.3 archive (checked against the archive's file index, not byte by byte). The Zenodo record gives CC BY 4.0, but the dataset's own `LICENSE` file, which ships inside that same archive, still says not to redistribute the data without the ISLES'22 team's written agreement, so the MRI files themselves are not shared here:
+
+| File | Case | Changes |
+|---|---|---|
+| `webapp/frontend/public/brain-slices.webp` (login page) | 0039, DWI + expert label | 24 axial slices on one sheet, label in red |
+| `experiments/results/edwi_comparison_demo.png` | 0001, DWI, ADC + expert label | one slice, contrast enhanced (CLAHE), label in red |
+| `docs/slicer_scenes/2026-09-09-Scene.png` | 0144, FLAIR | 3D Slicer screenshot with a surface rendering |
+
 ## Clinical Platform (`webapp/`)
 
 The multi-user version of the web demo: accounts and roles, patient records, a GPU job queue and approved results for patients. It reuses `web/inference.py`, `web/regions.py` and `web/config.yaml`, so both apps run the same models.
@@ -131,6 +140,6 @@ Current plan: [docs/web/04_product_scope_v2.md](docs/web/04_product_scope_v2.md)
 ## Documentation & Decisions
 
 - **[ISLES-2022 Knowledge Vault](notes/00_ISLES2022_Knowledge_Vault.md):** Medical domain context, ischemic cascade, multi-modal MRI signals, and challenge guidelines.
-- **[Model Benchmark Report](docs/Benchmark.md):** Early literature benchmark, which picked MedNeXt. The group's best model since then is **Dual-Encoder SegResNet v4** ([history](experiments/results/dual_segresnet_v4_5fold_summary.md); its 5-fold Dice of 0.7477 is not valid, see [#34](https://github.com/UwUswain/PBL6/issues/34)); MedNeXt reached 0.512.
+- **[Model Benchmark Report](docs/Benchmark.md):** Early literature benchmark, which picked MedNeXt. MedNeXt reached 0.512. The web app's default model is now **Dual-Encoder SegResNet V3 Pos/Neg, fold 0**; **V4 (historical)** stays deployed for comparison. V3 was chosen from the paired fold-0 comparison with V4-Fixed ([report](experiments/results/paired_fold0_comparison_report.md), 50 validation cases); it is not claimed to be the best model overall. The old v4 5-fold Dice of 0.7477 is not valid ([history](experiments/results/dual_segresnet_v4_5fold_summary.md), see [#34](https://github.com/UwUswain/PBL6/issues/34)).
 - **[Cloud GPU Pricing & Training Guide](docs/infra_budget.md):** GPU server rental analysis (RunPod / Vast.ai), budget estimation (~$10 USD), and remote training workflow.
 
