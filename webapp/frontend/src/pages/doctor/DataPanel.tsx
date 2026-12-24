@@ -35,9 +35,9 @@ export default function DataPanel({ c, models, modelLabel, model, onModel, locke
   const jobLine = (j: CaseDetail['jobs'][number]) => (
     <div key={j.id} className={`job job-${j.state}`} role={ACTIVE.includes(j.state) ? 'status' : undefined}>
       <strong>{t(`job_${j.state}` as Key)}</strong>
-      {j.stage && ` · ${t(`stage_${j.stage}` as Key)}`} · <span title={j.model_name}>{modelLabel(j.model_name)}</span> · {f.time(j.created_at)}
+      {j.stage && ` · ${t(`stage_${j.stage}` as Key)}`} · {j.kind === 'recompute' ? t('jobRecompute', { v: j.model_name }) : <span title={j.model_name}>{modelLabel(j.model_name)}</span>} · {f.time(j.created_at)}
       {j.started_at && j.finished_at && ` · ${f.num((Date.parse(j.finished_at) - Date.parse(j.started_at)) / 1000, 1)} s`}
-      {j.error && <span className="form-error"> · {j.error}</span>}
+      {j.error && <span className="form-error job-error" title={j.error}> · {j.error}</span>}
       {j.state === 'queued' && (
         <button className="btn-small" onClick={() => onAct('cancel', () => api(`/jobs/${j.id}/cancel`, { method: 'POST' }))}>{t('cancel')}</button>
       )}

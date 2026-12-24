@@ -425,6 +425,7 @@ class ClinicalFlowTest(unittest.TestCase):
         self.assertEqual((r.json()["version_no"], r.json()["source"], r.json()["stats"]), (2, "doctor", {"pending": True}))
         detail = self.c.get(f"/api/v1/cases/{cid}", headers=self.doc_a).json()
         job = next(j for j in detail["jobs"] if j["state"] == "queued")
+        self.assertEqual((job["kind"], job["model_name"]), ("recompute", "v2"))  # the page tells it apart from an AI run
         self.assertEqual(post(nifti(edit, dwi.affine)).status_code, 409)  # recompute still queued
         # A version whose numbers are not computed yet cannot be approved.
         from app.db import SessionLocal

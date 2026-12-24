@@ -220,6 +220,7 @@ export interface MaskVersion {
 
 export interface Job {
   id: string
+  kind: 'segment' | 'recompute'
   model_name: string
   state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
   stage: string | null

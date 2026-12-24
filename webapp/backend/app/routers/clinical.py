@@ -123,6 +123,7 @@ class VolumeOut(Orm):
 class JobOut(Orm):
     id: uuid.UUID
     case_id: uuid.UUID
+    kind: str  # "segment" (an AI run) or "recompute" (volume and regions of a doctor's edit; model_name is then "vN")
     model_name: str
     state: str
     stage: str | None

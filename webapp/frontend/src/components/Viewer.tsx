@@ -48,6 +48,8 @@ interface Props {
   onEditStateChange?: (state: EditState) => void
   /** Label of the shown version (e.g. "v2"), written into the new version's note as its source. */
   maskLabel?: string
+  /** Shown and compared version with their source, for the comparison legend (e.g. "v3 · V3 Pos/Neg"). */
+  compareNames?: [string, string]
   /** Newest version number of the case, to tell a version saved during an edit from older ones. */
   lastVersion?: number
 }
@@ -204,7 +206,7 @@ function agreement(a: NVImage, b: NVImage): Agreement | null {
   return { dice: sum ? (2 * both) / sum : 1, both: both * ml, onlyA: onlyA * ml, onlyB: onlyB * ml }
 }
 
-export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel, lastVersion = 0 }: Props) {
+export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel, compareNames, lastVersion = 0 }: Props) {
   const { t, lang } = useI18n()
   const host = useRef<HTMLDivElement>(null)
   const fits = useRef(new WeakMap<Niivue, number[]>())  // the last brain-fit pan and zoom of each instance, for this case
@@ -919,8 +921,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
         {maskId && !showMask && <div className="vw-hidden" role="status">{t('maskHidden')}</div>}
         {agree && !editing && (
           <p className="compare-legend small" role="status">
-            <span className="sw a" /> {t('onlyShown')} {num(agree.onlyA)} mL
-            <span className="sw b" /> {t('onlyCompared')} {num(agree.onlyB)} mL
+            <span className="sw a" /> {t('onlyShown', { v: compareNames?.[0] ?? '' })} {num(agree.onlyA)} mL
+            <span className="sw b" /> {t('onlyCompared', { v: compareNames?.[1] ?? '' })} {num(agree.onlyB)} mL
             <span className="sw ab" /> {t('inBoth')} {num(agree.both)} mL
             <strong>{t('agreementDice', { d: num(agree.dice, 3) })}</strong>
           </p>
@@ -954,7 +956,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           )}
           <div className="table-wrap">
             <table>
-              <thead><tr><th>#</th><th>mL</th><th>{t('hemisphere')}</th><th /></tr></thead>
+              <thead><tr><th>#</th><th>mL</th><th>{t('lesionSide')}</th><th /></tr></thead>
               <tbody>
                 {(allLesions ? lesions : lesions.slice(0, 10)).map((l, i) => (
                   <tr key={i} className={i === activeLesion ? 'active' : ''}>
