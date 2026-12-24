@@ -464,6 +464,30 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .print-report table { break-inside: avoid; }
   .print-report h2 { break-after: avoid; margin-top: 12pt; }
   .print-warn { border: 1px solid #8a5a00; padding: 6pt 8pt; }
+  @page { size: A4; margin: 14mm; }
+  .print-report h1 { font-size: 16pt; margin: 0 0 4pt; }
+  .print-report .info-grid { grid-template-columns: 1fr 1fr; gap: 3pt 16pt; }
+  .print-report .info-grid > div { display: grid; grid-template-columns: 34mm 1fr; gap: 4pt; }
+  .print-report .info-grid dd { margin: 0; }
+  .print-report dd { overflow-wrap: anywhere; }
+  .report-facts td:first-child { width: 34%; color: #444; }
+  .report-figure { margin: 8pt 0 0; break-inside: avoid; }
+  .print-report .report-figure img { max-height: 95mm; margin-top: 0; }
+  .report-figure figcaption { margin-top: 3pt; }
+  .report-sign { break-inside: avoid; }
+  .report-lines span { display: block; height: 9mm; border-bottom: 1px solid #888; }
+  .report-signature { display: grid; grid-template-columns: 1fr 1fr; gap: 6pt 16pt; margin: 0; }
+  .report-signature dt { color: #444; font-size: 9pt; }
+  .report-signature dd { margin: 2pt 0 0; }
+  .report-sign-box { grid-column: 1 / -1; }
+  .report-sign-box dd { height: 22mm; border-bottom: 1px solid #888; }
+  .report-qr { display: flex; align-items: center; gap: 10pt; margin-top: 10pt; padding: 4pt 8pt 4pt 4pt; border: 1px solid #888; break-inside: avoid; }
+  .report-qr svg { flex: none; width: 28mm; height: 28mm; }
+  .print-report .report-qr h2 { margin: 0 0 3pt; font-size: 11pt; }
+  .report-qr p { margin: 0 0 3pt; }
+  .report-qr-url { font-weight: 600; overflow-wrap: anywhere; }
+  .report-qr-url a { color: inherit; text-decoration: none; }  /* clickable in the PDF, looks the same printed */
+  .report-tech { margin-top: 10pt; font-size: 8pt; overflow-wrap: anywhere; }
 }
 
 /* Session lock (#15): the wrapper adds no box; while locked, toasts and any other dialog are hidden like the page. */

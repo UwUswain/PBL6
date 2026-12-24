@@ -945,7 +945,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
         <span className="status-hint">{t(editing ? 'editHelp' : 'viewerHint')}</span>
       </footer>
 
-      {pdfSlot && maskId && onReport && !editing && createPortal(
+      {pdfSlot && maskId && onReport && !editing && !compareId && createPortal(  // compare draws two versions; the report describes one
         <button type="button" className="btn-small" onClick={report} disabled={!!status} title={t('exportPdfTip')}>{t('exportPdf')}</button>, pdfSlot)}
       {lesionSlot && maskId && !editing && lesions.length > 0 && createPortal(
         <section className="lesion-list" aria-label={t('lesionList')}>

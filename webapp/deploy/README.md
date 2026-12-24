@@ -29,7 +29,7 @@ Người xem ──HTTPS──> Tailscale ──đường nối do máy mình t�
 
 Tất cả lệnh chạy trong thư mục `webapp/`.
 
-1. `cp deploy/.env.public.example deploy/.env.public` rồi điền hai mật khẩu bằng `openssl rand -hex 24`. DB chỉ đọc hai mật khẩu này ở **lần chạy đầu tiên**.
+1. `cp deploy/.env.public.example deploy/.env.public` rồi điền hai mật khẩu bằng `openssl rand -hex 24`. DB chỉ đọc hai mật khẩu này ở **lần chạy đầu tiên**. Điền thêm `PUBLIC_URL` (địa chỉ https Funnel in ra ở mục 3, không có `/login`) để phiếu PDF đã duyệt có mã QR dẫn tới trang đăng nhập; để trống thì phiếu không có QR. Đổi giá trị này phải build lại `web`.
 2. Chép file model bản nhẹ (147 MB, không có trong git) vào `deploy/weights/dual_segresnet_v4_fold0_weights.pth`. Worker tự kiểm tra SHA-256 theo `weights.sha256`; thiếu hoặc sai file thì worker không chạy.
 3. Cài Tailscale, đăng nhập, bật HTTPS và Funnel cho máy này khi lệnh ở mục 3 hỏi.
 
