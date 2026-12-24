@@ -105,6 +105,31 @@ class AuthFlowTest(unittest.TestCase):
         self.assertEqual(c.get("/api/v1/auth/me", headers=self.bearer(tok)).status_code, 401)
         self.assertEqual(c.post("/api/v1/auth/refresh").status_code, 401)
 
+    def test_sessions_on_two_devices(self):
+        """Several sessions are allowed; logout ends only its own; a password change ends all the others at once."""
+        admin = self.bearer(self.admin_token())
+        temp = self.client().post("/api/v1/admin/users", headers=admin, json={
+            "username": "two.devices", "display_name": "Two", "role": "doctor"}).json()["temporary_password"]
+        first = self.client()
+        tok = self.login(first, "two.devices", temp)["access_token"]
+        first.post("/api/v1/auth/change-password", headers=self.bearer(tok),
+                   json={"current_password": temp, "new_password": "First-Pass-1234"})
+        a, b, c = self.client(), self.client(), self.client()
+        ta, tb, tc = (self.login(x, "two.devices", "First-Pass-1234")["access_token"] for x in (a, b, c))
+
+        self.assertEqual(c.post("/api/v1/auth/logout").status_code, 204)
+        self.assertEqual(c.get("/api/v1/auth/me", headers=self.bearer(tc)).status_code, 401)
+        self.assertEqual(b.get("/api/v1/auth/me", headers=self.bearer(tb)).status_code, 200)  # untouched by c's logout
+
+        r = a.post("/api/v1/auth/change-password", headers=self.bearer(ta),
+                   json={"current_password": "First-Pass-1234", "new_password": "Second-Pass-1234"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(b.get("/api/v1/auth/me", headers=self.bearer(tb)).status_code, 401)  # access token, before it expires
+        self.assertEqual(b.post("/api/v1/auth/refresh").status_code, 401)
+        self.assertEqual(a.get("/api/v1/auth/me", headers=self.bearer(r.json()["access_token"])).status_code, 200)
+        self.assertEqual(a.post("/api/v1/auth/refresh").status_code, 200)  # the device that changed it stays signed in
+        self.login(self.client(), "two.devices", "First-Pass-1234", status=401)
+
     def test_wrong_password_and_rate_limit(self):
         c = self.client()
         r = c.post("/api/v1/auth/login", json={"username": "ghost-user", "password": "nope"})
