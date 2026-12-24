@@ -833,7 +833,7 @@ const en: Dict = {
   regionFitMissing: 'No atlas fit',
   regionNote: 'Estimated by fitting the MNI atlas (FSL) to the DWI. Region names are at the level of lobes and large nuclei only and have not been checked against outlines drawn by experts. Atlas fit to the brain outline: {fit} (overlap of the brain outlines after fitting, not lesion accuracy).',
   regionLowFit: 'Low or missing fit (< 0.8): brain regions are not shown to the patient and not printed in the PDF.',
-  reportRegionsHidden: 'Brain regions not printed: the atlas fit to the brain outline is under 0.8 or missing, so region names could be wrong. The volume, lesion count and hemisphere above do not use the atlas.',
+  reportRegionsHidden: 'Brain regions not printed: the atlas fit to the brain outline is under 0.8 or missing, so region names could be wrong. The volume, lesion count and main side above do not use the atlas.',
   exportPdf: 'Export PDF',
   reportTitle: 'MRI lesion segmentation report (AI-assisted)',
   reportPrinted: 'Printed {time}',
