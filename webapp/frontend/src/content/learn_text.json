@@ -1,0 +1,63 @@
+{
+  "_ghi_chu": "Trang Khám phá não bộ (bệnh nhân). Kiến thức chung, không đọc dữ liệu ca. Sơ đồ não do nhóm tự vẽ (pages/patient/brainDiagram.ts), không dựng từ atlas. Mỗi câu trong region_text chỉ giữ ý có trong ít nhất một nguồn ở mục sources, mở và đọc ngày 25/12/2026.",
+  "vi": {
+    "title": "Khám phá não bộ",
+    "intro": "Kiến thức chung về các vùng lớn của não. Trang này dùng sơ đồ minh họa, không phải ảnh của bạn.",
+    "view_lateral": "Nhìn bên",
+    "view_medial": "Mặt trong",
+    "title_lateral": "Não nhìn từ bên trái",
+    "title_medial": "Mặt trong của não (như khi cắt đôi não theo chiều trước – sau)",
+    "alt_lateral": "Sơ đồ não nhìn từ bên trái, phía trước ở bên trái hình, chia thành các vùng có đánh số.",
+    "alt_medial": "Sơ đồ mặt trong của não, phía trước ở bên trái hình, chia thành các vùng có đánh số.",
+    "front": "Trước",
+    "back_side": "Sau",
+    "explorer_hint": "Chọn một vùng trên hình hoặc trong danh sách.",
+    "explorer_pick": "Chọn vùng não",
+    "explorer_deep": "Một số vùng như thùy đảo, nhân nền và đồi thị nằm sâu bên trong nên không vẽ ở đây.",
+    "explorer_source": "Sơ đồ minh họa do nhóm tự vẽ, ranh giới giữa các vùng chỉ là ước lượng, không đúng tỉ lệ giải phẫu và không dùng để đọc ảnh MRI.",
+    "region_text": {
+      "frontal": "Thùy trán liên quan đến cử động theo ý muốn, việc lập kế hoạch, suy nghĩ và điều chỉnh cảm xúc.",
+      "parietal": "Thùy đỉnh xử lý cảm giác của cơ thể như chạm, áp lực, nóng lạnh và đau, giúp bạn biết trạng thái cơ thể và môi trường xung quanh.",
+      "temporal": "Thùy thái dương giúp nghe, nhận biết ngôn ngữ và ghi nhớ.",
+      "occipital": "Thùy chẩm xử lý và diễn giải hình ảnh mà mắt nhìn thấy.",
+      "cerebellum": "Tiểu não giữ thăng bằng, tư thế và giúp phối hợp cử động.",
+      "brainstem": "Thân não điều hòa các hoạt động tự động như nhịp tim, nhịp thở, giấc ngủ và nuốt, đồng thời nối não với tủy sống."
+    },
+    "sources_label": "Nguồn",
+    "sources": [
+      { "label": "Cleveland Clinic · Brain (cập nhật 25/01/2025)", "url": "https://my.clevelandclinic.org/health/body/22638-brain" },
+      { "label": "Queensland Brain Institute · Lobes of the brain", "url": "https://qbi.uq.edu.au/brain/brain-anatomy/lobes-brain" }
+    ],
+    "back": "Quay lại kết quả"
+  },
+  "en": {
+    "title": "Explore the brain",
+    "intro": "General knowledge about the main areas of the brain. This page uses a diagram, not your scan.",
+    "view_lateral": "Side view",
+    "view_medial": "Inner side",
+    "title_lateral": "The brain seen from the left",
+    "title_medial": "The inner side of the brain (as if cut in half from front to back)",
+    "alt_lateral": "Diagram of the brain seen from the left, front on the left of the picture, divided into numbered areas.",
+    "alt_medial": "Diagram of the inner side of the brain, front on the left of the picture, divided into numbered areas.",
+    "front": "Front",
+    "back_side": "Back",
+    "explorer_hint": "Pick an area on the picture or in the list.",
+    "explorer_pick": "Pick a brain area",
+    "explorer_deep": "Some areas, such as the insula, basal ganglia and thalamus, lie deep inside, so they are not drawn here.",
+    "explorer_source": "Diagram drawn by the team. The borders between areas are rough, not to anatomical scale, and not for reading an MRI.",
+    "region_text": {
+      "frontal": "The frontal lobe is involved in voluntary movement, planning, thinking and regulating emotions.",
+      "parietal": "The parietal lobe handles body sensations such as touch, pressure, temperature and pain, and helps you understand the state of your body and your surroundings.",
+      "temporal": "The temporal lobe helps with hearing, recognising language and memory.",
+      "occipital": "The occipital lobe processes and interprets what the eyes see.",
+      "cerebellum": "The cerebellum keeps balance and posture and helps coordinate movement.",
+      "brainstem": "The brainstem regulates automatic functions such as heart rate, breathing, sleep and swallowing, and connects the brain to the spinal cord."
+    },
+    "sources_label": "Sources",
+    "sources": [
+      { "label": "Cleveland Clinic · Brain (updated 25 Jan 2025)", "url": "https://my.clevelandclinic.org/health/body/22638-brain" },
+      { "label": "Queensland Brain Institute · Lobes of the brain", "url": "https://qbi.uq.edu.au/brain/brain-anatomy/lobes-brain" }
+    ],
+    "back": "Back to the result"
+  }
+}

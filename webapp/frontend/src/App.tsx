@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { createBrowserRouter, createRoutesFromElements, Outlet, Route, RouterProvider, useLocation } from 'react-router-dom'
 
 import AppShell from './components/AppShell'
@@ -21,6 +22,8 @@ import ReviewPage from './pages/doctor/ReviewPage'
 import { PatientHome, PatientProfile, PatientResult } from './pages/patient/PatientPages'
 import { Guard, HomeRedirect, SignedIn } from './routes'
 
+const LearnPage = lazy(() => import('./pages/patient/LearnPage'))  // patients only; keeps the brain outline out of everyone else's bundle
+
 // A data router: only this kind can hold back a navigation (useBlocker in Viewer.tsx).
 const router = createBrowserRouter(createRoutesFromElements(
   <Route element={<PageBoundary />}>
@@ -40,6 +43,7 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="/doctor/cases/:id" element={<Guard roles={['doctor']}><CasePage /></Guard>} />
       <Route path="/doctor/review" element={<Guard roles={['doctor']}><ReviewPage /></Guard>} />
       <Route path="/patient" element={<Guard roles={['patient']}><PatientHome /></Guard>} />
+      <Route path="/patient/learn" element={<Guard roles={['patient']}><Suspense fallback={null}><LearnPage /></Suspense></Guard>} />
       <Route path="/patient/profile" element={<Guard roles={['patient']}><PatientProfile /></Guard>} />
       <Route path="/patient/results/:id" element={<Guard roles={['patient']}><PatientResult /></Guard>} />
     </Route>
