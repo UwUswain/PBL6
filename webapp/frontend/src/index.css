@@ -78,6 +78,9 @@ button:active:not(:disabled) { transform: translateY(1px); }
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .page-head h1 { margin: 0; }
+.patient-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.patient-head h1 { margin: 0; } .patient-head p { margin: 2px 0 0; } .patient-head > div { min-width: 0; overflow-wrap: anywhere; }
+.avatar { flex: none; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--color-primary); color: var(--color-on-primary); font-size: 19px; font-weight: 600; letter-spacing: .02em; }
 .card { box-shadow: var(--shadow); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius); padding: 18px; margin-bottom: 16px; }
 .notice { --tone: var(--color-warning); color: color-mix(in srgb, var(--tone) 60%, var(--color-text-primary)); background: color-mix(in srgb, var(--tone) 12%, var(--color-surface)); padding: 10px 14px; border-radius: var(--radius); }
 .form-error { color: var(--color-error); font-weight: 500; }

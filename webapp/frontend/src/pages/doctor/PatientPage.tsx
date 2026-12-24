@@ -7,6 +7,7 @@ import VolumeDrop, { volumeProblem, type PendingVolume } from '../../components/
 import { api, newRequestKey, uploadFile, type CaseDetail, type CaseSummary, type Patient } from '../../lib/api'
 import { useErrorText } from '../../lib/errors'
 import { useI18n } from '../../lib/i18n'
+import { ageOn, initials } from '../../lib/patient'
 import { StatusTag, useBlockerHint, useFormat } from './common'
 
 export default function PatientPage() {
@@ -19,6 +20,7 @@ export default function PatientPage() {
   const errText = useErrorText()
   const [loadError, setLoadError] = useState('')
   const [patient, setPatient] = useState<Patient | null>(null)
+  const age = ageOn(patient?.date_of_birth ?? null, today)
   const [cases, setCases] = useState<CaseSummary[] | null>(null)
   const [form, setForm] = useState({ study_date: '', notes: '' })
   const createKey = useRef('')  // kept until the case exists, so a resend cannot make a second one
@@ -142,7 +144,14 @@ export default function PatientPage() {
   return (
     <section>
       <p><Link to="/doctor">← {t('navPatients')}</Link></p>
-      <h1>{patient?.full_name ? `${patient.full_name} (${patient.code})` : t('patientTitle', { code: patient?.code ?? '…' })}</h1>
+      <div className="patient-head">
+        {patient && <span className="avatar" aria-hidden="true">{initials(patient.full_name) || (
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0z" /></svg>)}</span>}
+        <div>
+          <h1>{patient?.full_name ? `${patient.full_name} (${patient.code})` : t('patientTitle', { code: patient?.code ?? '…' })}</h1>
+          {age != null ? <p className="muted">{t('ageYears', { n: age })}</p> : patient?.birth_year != null && <p className="muted">{t('bornIn', { y: patient.birth_year })}</p>}
+        </div>
+      </div>
       {error && <p className="form-error" role="alert">{error}</p>}
       {loadError && <ErrorState message={loadError} onRetry={load} />}
       <dialog ref={dialog} onClose={() => setAccount(null)} aria-labelledby="acc-title">
