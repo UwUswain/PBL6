@@ -410,7 +410,7 @@ async function dualSuite(doc) {
     await page.clickText('.viewer-tools button', 'L⇄R'); await sleep(600); v2 = await look(page)
     check('D7 L⇄R mirrors both', sameCross(v2) && Math.abs(v2[0].cx + v[0].cx - v[0].w) < 12, `${cs(v)} -> ${cs(v2)}`)
     await page.clickText('.viewer-tools button', 'L⇄R'); await sleep(400)
-    await page.clickText('.lesion-list button', 'Xem'); await sleep(600); v = await look(page); check('D8 lesion list moves both', sameCross(v), cs(v))
+    await page.clickText('.lesion-list button', 'Định vị'); await sleep(600); v = await look(page); check('D8 lesion list moves both', sameCross(v), cs(v))
     await press(page, 'm'); v2 = await look(page); check('D8 M hides the mask in both', v2.every((p, i) => p.red < 0.35 * v[i].red), `${cs(v)} -> ${cs(v2)}`); await press(page, 'm')
     // FLAIR is one click away and comes back
     const f0 = await probeMm(page)
