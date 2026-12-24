@@ -4,7 +4,7 @@
 **Project:** PBL6 - Acute Ischemic Stroke Lesion Segmentation (ISLES 2022)  
 **Author:** AI Architect & Pair Programmer (for Lê Đình Hoài Long)  
 **Date:** November 2026  
-**Reference Corpus:** `docs/reference_papers/` (`1.pdf` to `32.pdf`)  
+**Reference Corpus:** `1.pdf` to `32.pdf`, listed with verified identifiers in [reference_papers.md](reference_papers.md) (venues and years in this file were not verified)  
 **Target Architecture:** Dual-Encoder SegResNet V3 (PBL6 Baseline)
 
 ---
