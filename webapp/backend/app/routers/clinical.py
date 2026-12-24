@@ -203,8 +203,9 @@ def _patient(db: Session, p: Principal, patient_id: uuid.UUID) -> Patient:
     return pt
 
 
-def _case(db: Session, p: Principal, case_id: uuid.UUID) -> Case:
-    c = db.get(Case, case_id)
+def _case(db: Session, p: Principal, case_id: uuid.UUID, lock: bool = False) -> Case:
+    # lock: a write that checks the approval or the jobs first holds the case row, so two requests cannot both pass the check
+    c = db.get(Case, case_id, with_for_update=lock)
     if c is None or c.deleted_at is not None or c.owner_id != p.user.id or db.get(Patient, c.patient_id).deleted_at:
         raise HTTPException(404, "Case not found")
     return c
@@ -499,7 +500,7 @@ def update_case(case_id: uuid.UUID, body: CaseIn, request: Request, p: Principal
                 db: Session = Depends(get_db)):
     """Fix a wrong study date or note. Once approved the patient sees the study date, so changing it needs the
     approval withdrawn first; the note stays editable (the patient never sees it)."""
-    c = _case(db, p, case_id)
+    c = _case(db, p, case_id, lock=True)
     fields = body.model_dump(exclude_unset=True)
     if "study_date" in fields:
         fields["study_date"] = _study(fields["study_date"])
@@ -519,7 +520,7 @@ def update_case(case_id: uuid.UUID, body: CaseIn, request: Request, p: Principal
 def delete_case(case_id: uuid.UUID, body: CaseDeleteIn, request: Request, p: Principal = Depends(doctor),
                 db: Session = Depends(get_db)):
     """Soft delete, like patients: images, masks and history stay on disk and in the database, and can be restored."""
-    c = _case(db, p, case_id)
+    c = _case(db, p, case_id, lock=True)
     if db.scalar(select(func.count()).select_from(Job).where(Job.case_id == c.id, Job.state.in_(ACTIVE_JOB))):
         raise HTTPException(409, "A job is still queued or running for this case")
     if _active_approval(db, c.id):  # the patient can see it: withdrawing must be a deliberate, separate step
@@ -547,7 +548,7 @@ def upload_volume(case_id: uuid.UUID, modality: str, request: Request, file: Upl
                   p: Principal = Depends(doctor), db: Session = Depends(get_db)):
     if modality not in MODALITIES:
         raise HTTPException(404, "Unknown sequence")
-    c = _case(db, p, case_id)
+    c = _case(db, p, case_id, lock=True)
     if _inputs_locked(db, c):
         raise HTTPException(409, "Images are locked after the AI ran; create a new case for new images")
     settings = system_settings(db)
@@ -609,7 +610,7 @@ def list_models(_: Principal = Depends(doctor), db: Session = Depends(get_db)):
 @router.post("/cases/{case_id}/jobs", response_model=JobOut, status_code=202)
 def start_job(case_id: uuid.UUID, body: JobIn, request: Request, p: Principal = Depends(doctor),
               db: Session = Depends(get_db)):
-    c = _case(db, p, case_id)
+    c = _case(db, p, case_id, lock=True)
     if not system_settings(db).accept_jobs:  # running and queued jobs are left alone
         raise HTTPException(409, "New AI jobs are paused by the administrator")
     model = db.get(ModelEntry, body.model_name)
@@ -672,7 +673,7 @@ def mask_file(mask_id: uuid.UUID, p: Principal = Depends(doctor), db: Session = 
 def save_edited_mask(case_id: uuid.UUID, request: Request, file: UploadFile = File(...), note: str | None = Form(None),
                      p: Principal = Depends(doctor), db: Session = Depends(get_db)):
     """A doctor's edit becomes a new version; the worker recomputes its volume and brain regions (job 'recompute')."""
-    c = _case(db, p, case_id)
+    c = _case(db, p, case_id, lock=True)
     if _active_approval(db, c.id):
         raise HTTPException(409, "Withdraw the approval before editing")
     if db.scalar(select(func.count()).select_from(Job).where(Job.case_id == c.id, Job.state.in_(ACTIVE_JOB))):
@@ -701,7 +702,7 @@ def save_edited_mask(case_id: uuid.UUID, request: Request, file: UploadFile = Fi
 @router.post("/cases/{case_id}/approve", response_model=CaseDetail)
 def approve(case_id: uuid.UUID, body: ApproveIn, request: Request, p: Principal = Depends(doctor),
             db: Session = Depends(get_db)):
-    c = _case(db, p, case_id)
+    c = _case(db, p, case_id, lock=True)
     m = db.get(MaskVersion, body.mask_version_id)
     if m is None or m.case_id != c.id or m.deleted_at is not None:
         raise HTTPException(400, "Mask version does not belong to this case")
@@ -722,7 +723,7 @@ def approve(case_id: uuid.UUID, body: ApproveIn, request: Request, p: Principal 
 
 @router.post("/cases/{case_id}/unapprove", response_model=CaseDetail)
 def unapprove(case_id: uuid.UUID, request: Request, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
-    c = _case(db, p, case_id)
+    c = _case(db, p, case_id, lock=True)
     a = _active_approval(db, c.id)
     if a is None:
         raise HTTPException(409, "Not approved")
