@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 
 const NOTICE = { expired: 'endedExpired', timeout: 'endedTimeout', 'other-account': 'endedOtherAccount', 'case-gone': 'endedCaseGone' } as const satisfies Record<EndNotice, string>
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 
 import { Brand, LangSwitch, ThemeSwitch } from '../components/AppShell'
 import SliceScroller from '../components/SliceScroller'
@@ -43,7 +43,7 @@ export default function LoginPage() {
 
   return (
     <div className="auth-screen">
-      <header className="topbar"><Brand /><div className="topbar-right"><ThemeSwitch /><LangSwitch /></div></header>
+      <header className="topbar"><Brand /><div className="topbar-right"><Link className="btn-ghost" to="/">{t('landAbout')}</Link><ThemeSwitch /><LangSwitch /></div></header>
       <div className="login-split">
       <section className="login-art">
         <h2>{t('loginHeadline')}</h2>
