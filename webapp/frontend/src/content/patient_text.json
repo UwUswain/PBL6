@@ -2,6 +2,9 @@
   "_ghi_chu": "Nội dung hiển thị ở chế độ bệnh nhân và trong báo cáo PDF. Sửa câu chữ tại đây, không cần sửa code. Giữ nguyên các chỗ {volume}, {count}, {time}: chúng được thay bằng số liệu thật. Bản nháp này CHƯA được người có chuyên môn y khoa duyệt.",
   "vi": {
     "heading": "Giải thích kết quả",
+    "brain_title": "Hình não 3D",
+    "brain_hint": "Não được làm trong suốt, vùng màu đỏ là vùng được tô trên ảnh của bạn. Kéo hoặc vuốt để xoay, hoặc chọn một góc nhìn.",
+    "more_title": "Tìm hiểu thêm",
     "approved": "Bác sĩ đã xem xét kết quả này lúc {time}.",
     "what_title": "Hình ảnh này cho thấy gì?",
     "what": "Ảnh chụp cộng hưởng từ (MRI) não của bạn đã được một chương trình máy tính phân tích. Chương trình tô màu đỏ những vùng não có dấu hiệu bị thiếu máu nuôi (nhồi máu não). Mô hình não được làm trong suốt để bạn thấy vùng đỏ nằm ở đâu; bạn có thể kéo chuột hoặc vuốt để xoay.",
@@ -14,7 +17,7 @@
     "side_both": "Vùng tô đỏ nằm ở cả hai nửa não.",
     "edited": "Bác sĩ đã kiểm tra và chỉnh sửa lại vùng tô đỏ do chương trình tạo ra.",
     "none": "Chương trình không tô đỏ vùng nào. Điều này không có nghĩa là chắc chắn không có tổn thương; hãy hỏi bác sĩ về kết quả của bạn.",
-    "note_title": "Ghi chú của bác sĩ",
+    "note_title": "Lời nhắn của bác sĩ",
     "limits_title": "Những điều cần biết",
     "limits": [
       "Đây là kết quả do máy tính tạo ra để tham khảo. Chẩn đoán và điều trị do bác sĩ quyết định.",
@@ -62,6 +65,9 @@
   },
   "en": {
     "heading": "Understanding your result",
+    "brain_title": "3D brain view",
+    "brain_hint": "The brain is see-through; the red area is what was marked on your scan. Drag or swipe to rotate, or pick a view.",
+    "more_title": "Learn more",
     "approved": "A doctor reviewed this result at {time}.",
     "what_title": "What does this image show?",
     "what": "Your brain MRI scan was analysed by a computer program. The program colours in red the areas of the brain that show signs of losing their blood supply (ischemic stroke). The brain model is see-through so you can see where the red areas are; drag or swipe to rotate it.",
