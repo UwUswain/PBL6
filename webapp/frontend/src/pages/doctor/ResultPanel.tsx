@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import { api, downloadFile, type CaseDetail, type MaskVersion } from '../../lib/api'
+import { topRegions } from '../../lib/atlas'
 import { useI18n, type Key } from '../../lib/i18n'
 import { RegionTable, useFormat } from './common'
 
@@ -48,7 +49,7 @@ export default function ResultPanel({ c, modelLabel, shown, approvedMask, defaul
           {s.pending ? <p className="muted">{t('pendingStats')}</p> : (
             <dl className="summary-nums">
               <div><dd>{f.num(s.volume_ml)} mL</dd><dt>{t('volumeTotal')}</dt></div>
-              <div><dd>{s.lesion_count}</dd><dt>{t('lesions')}</dt></div>
+              <div><dd>{s.lesion_count}</dd><dt title={t('lesionsTip')}>{t('lesions')}</dt></div>
               <div><dd>{t(`hemi_${s.hemisphere}` as Key)}</dd><dt title={t('hemisphereTip')}>{t('hemisphere')}</dt></div>
             </dl>
           )}
@@ -132,7 +133,7 @@ function ResultItem({ m, modelLabel, shown, approved, others, compared, locked, 
 }) {
   const { t } = useI18n()
   const f = useFormat()
-  const top = (m.stats.regions ?? []).filter((r) => r.region && r.share >= 0.15).slice(0, 3)
+  const { top, fit } = topRegions(m.stats)
   const src = (x: MaskVersion) => (x.source === 'ai' ? t('srcAi') : t('srcDoctorShort'))
   return (
     <li className={`result ${shown ? 'shown' : ''}`}>
@@ -149,7 +150,8 @@ function ResultItem({ m, modelLabel, shown, approved, others, compared, locked, 
         <div className="result-detail small">
           <span>{m.source === 'ai' ? <>{t('srcAi')} · <span title={m.model_name ?? undefined}>{modelLabel(m.model_name)}</span></> : t('srcDoctor')} · {f.time(m.created_at)}</span>
           {m.note && <span>“{m.note}”</span>}
-          {top.length > 0 && <span title={t('topRegionsTip')}>{top.map((r) => `${f.region(r)} ${Math.round(r.share * 100)}%`).join(', ')}</span>}
+          {top.length > 0 && <span title={t('topRegionsTip')}>{top.map((r) => `${f.region(r)} ${Math.round(r.share * 100)}%`).join(', ')}
+            {fit !== 'ok' && <> <span className="tag warn">{t(fit === 'low' ? 'regionFitLow' : 'regionFitMissing')}</span></>}</span>}
           <div className="row-actions">
             {others.length > 0 && (
               <label>{t('compareWith')}

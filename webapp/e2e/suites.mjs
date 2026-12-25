@@ -410,7 +410,11 @@ async function dualSuite(doc) {
     await page.clickText('.viewer-tools button', 'L⇄R'); await sleep(600); v2 = await look(page)
     check('D7 L⇄R mirrors both', sameCross(v2) && Math.abs(v2[0].cx + v[0].cx - v[0].w) < 12, `${cs(v)} -> ${cs(v2)}`)
     await page.clickText('.viewer-tools button', 'L⇄R'); await sleep(400)
-    await page.clickText('.lesion-list button', 'Xem'); await sleep(600); v = await look(page); check('D8 lesion list moves both', sameCross(v), cs(v))
+    // D8 must fail if the button is missing or does nothing: move the crosshair off the mask first, then expect it back on it.
+    const onMask = () => page.eval(`/: (có|yes)$/.test(document.querySelector('.vw-loc')?.textContent?.trim() ?? '')`)
+    const [d8] = await paneRects(page); await page.click(d8.x + d8.w * 0.25, d8.y + d8.h * 0.25); await sleep(600); const off = !(await onMask())
+    const went = await page.clickText('.lesion-list button', 'Định vị'); await sleep(600); v = await look(page)
+    check('D8 lesion list moves both onto the lesion', went && off && await onMask() && sameCross(v), `button ${went}, off the mask before ${off}, ${cs(v)}`)
     await press(page, 'm'); v2 = await look(page); check('D8 M hides the mask in both', v2.every((p, i) => p.red < 0.35 * v[i].red), `${cs(v)} -> ${cs(v2)}`); await press(page, 'm')
     // FLAIR is one click away and comes back
     const f0 = await probeMm(page)
