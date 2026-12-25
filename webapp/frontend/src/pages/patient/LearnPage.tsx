@@ -38,7 +38,7 @@ export default function LearnPage() {
         <div className="explorer-grid">
           <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={view === 'lateral' ? L.alt_lateral : L.alt_medial}>
             <path className="decor" d={V.other} />
-            {REGIONS.map((r) => (
+            {[...REGIONS.filter((r) => r !== picked), picked].map((r) => (  // picked area last: its border and glow are not hidden
               <path key={r} d={V.areas[r]} data-region={r} className={r === picked ? 'on' : undefined} onClick={() => setPicked(r)} />
             ))}
             {REGIONS.map((r, i) => (
