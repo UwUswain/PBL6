@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 
 import { Brand, LangSwitch, ThemeSwitch } from '../components/AppShell'
@@ -27,6 +28,30 @@ const STEPS: [keyof typeof ICON, Key, Key][] = [
   ['pen', 'landStep3Title', 'landStep3Body'],
   ['phone', 'landStep4Title', 'landStep4Body'],
 ]
+
+/** Workflow sketches for the four steps, drawn in HTML/CSS and marked "Illustration": not the history of a real case. Step 2
+ *  fades in the saved V3 mask on two real crops of case 0201's DWI (the same slice without and with the mask). */
+function StepDemo({ step }: { step: number }) {
+  const { t, lang } = useI18n()
+  return (
+    <div className={`land-demo land-demo-${step}`} aria-hidden="true">
+      <span className="land-demo-tag">{t('landDemoTag')}</span>
+      {step === 0 && ['DWI', 'ADC'].map((m, n) => (
+        <div key={m} className="land-file" style={{ '--n': n } as CSSProperties}><span>{m}.nii.gz</span><i /><b>✓ {t('landDemoUploaded')}</b></div>
+      ))}
+      {step === 1 && <>
+        <img src="/landing/step-ai-off.webp" alt="" width={312} height={336} loading="lazy" decoding="async" />
+        <img className="land-demo-mask" src="/landing/step-ai-on.webp" alt="" width={312} height={336} loading="lazy" decoding="async" />
+        <b className="land-chip">{t('landDemoDraft')}</b>
+      </>}
+      {step === 2 && [t('landDemoV1'), t('landDemoV2'), `✓ ${t('landDemoApproved')}`].map((x) => <b key={x} className="land-chip">{x}</b>)}
+      {step === 3 && <>
+        <div className="land-mini-phone"><img src={`/landing/result-${lang}.webp`} alt="" width={780} height={1688} loading="lazy" decoding="async" /></div>
+        <b className="land-chip">{t('hasNote')}</b>
+      </>}
+    </div>
+  )
+}
 
 const ROLES: [keyof typeof ICON, Key, Key[]][] = [
   ['doctor', 'landRoleDoctor', ['landDoctor1', 'landDoctor2', 'landDoctor3', 'landDoctor4']],
@@ -62,6 +87,24 @@ const MODEL: [Key, Key][] = [
 
 export default function LandingPage() {
   const { t, lang } = useI18n()
+  const [zoom, setZoom] = useState<{ src: string; alt: string; wide: boolean } | null>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => { if (zoom && !dialog.current?.open) dialog.current?.showModal() }, [zoom])
+  // Blocks marked data-reveal get .is-in once their top is on screen (CSS plays the entrance); all at once when motion is
+  // reduced. A scroll check, not IntersectionObserver: a fast fling or a jump to an anchor must never leave a block hidden.
+  useEffect(() => {
+    const els = [...document.querySelectorAll('.landing [data-reveal]:not(.is-in)')]
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    let frame = 0
+    const check = () => {
+      frame = 0
+      els.forEach((e) => { if (reduced || e.getBoundingClientRect().top < innerHeight * 0.9) e.classList.add('is-in') })
+    }
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(check) }
+    check()
+    addEventListener('scroll', onScroll, { passive: true }); addEventListener('resize', onScroll)
+    return () => { removeEventListener('scroll', onScroll); removeEventListener('resize', onScroll); cancelAnimationFrame(frame) }
+  }, [])
   return (
     <div className="landing">
       <a className="skip-link" href="#land-main">{t('landSkip')}</a>
@@ -92,7 +135,7 @@ export default function LandingPage() {
                 <a className="btn-ghost" href="#how">{t('landCtaHow')}</a>
               </div>
             </div>
-            <div className="land-art"><SliceScroller /></div>
+            <div className="land-art"><SliceScroller note={<p className="land-legend">{t('landHeroLegend')}</p>} /></div>
           </div>
         </section>
 
@@ -100,16 +143,18 @@ export default function LandingPage() {
           <div className="land-wrap">
             <h2 id="how-title" className="land-h2">{t('landHowTitle')}</h2>
             <p className="land-sub">{t('landHowLead')}</p>
-            <ol className="land-steps">
+            <ol className="land-steps" data-reveal>
               {STEPS.map(([icon, title, body], i) => (
-                <li key={title} className="land-card">
+                <li key={title} className="land-card" style={{ '--i': i } as CSSProperties}>
                   <span className="land-step-no">{String(i + 1).padStart(2, '0')}</span>
+                  <StepDemo step={i} />
                   <Icon d={ICON[icon]} />
                   <h3>{t(title)}</h3>
                   <p>{t(body)}</p>
                 </li>
               ))}
             </ol>
+            <p className="land-note">{t('landStepsNote')}</p>
           </div>
         </section>
 
@@ -118,7 +163,7 @@ export default function LandingPage() {
             <h2 id="screens-title" className="land-h2">{t('landShowTitle')}</h2>
             <p className="land-sub">{t('landShowLead')}</p>
             {SHOWS.map((f) => (
-              <article key={f.id} className="land-feature" aria-labelledby={`show-${f.id}`}>
+              <article key={f.id} className="land-feature" aria-labelledby={`show-${f.id}`} data-reveal>
                 <div className="land-feature-copy">
                   <p className="land-eyebrow">{t(f.eyebrow)}</p>
                   <h3 id={`show-${f.id}`}>{t(f.title)}</h3>
@@ -127,10 +172,15 @@ export default function LandingPage() {
                 </div>
                 <figure className="land-shots">
                   <div className={f.shots[0].phone ? 'land-phones' : undefined}>
-                    {f.shots.map((s) => (
-                      <img key={s.file} className={s.phone ? 'land-phone' : 'land-screen'} src={`/landing/${s.file}-${lang}.webp`} alt={t(s.alt)}
-                        width={s.phone ? 780 : 1440} height={s.phone ? 1688 : 900} loading="lazy" decoding="async" />
-                    ))}
+                    {f.shots.map((s) => {
+                      const src = `/landing/${s.file}-${lang}.webp`
+                      return (
+                        <button key={s.file} type="button" className={`land-zoom ${s.phone ? 'land-phone' : 'land-screen'}`} aria-label={`${t('landZoom')}: ${t(s.alt)}`}
+                          onClick={() => setZoom({ src, alt: t(s.alt), wide: !s.phone })}>
+                          <img src={src} alt={t(s.alt)} width={s.phone ? 780 : 1440} height={s.phone ? 1688 : 900} loading="lazy" decoding="async" />
+                        </button>
+                      )
+                    })}
                   </div>
                   <figcaption>{t(f.caption)}</figcaption>
                 </figure>
@@ -143,9 +193,9 @@ export default function LandingPage() {
           <div className="land-wrap">
             <h2 id="roles-title" className="land-h2">{t('landRolesTitle')}</h2>
             <p className="land-sub">{t('landRolesLead')}</p>
-            <div className="land-roles">
-              {ROLES.map(([icon, title, items]) => (
-                <div key={title} className="land-card">
+            <div className="land-roles" data-reveal>
+              {ROLES.map(([icon, title, items], i) => (
+                <div key={title} className="land-card" style={{ '--i': i } as CSSProperties}>
                   <Icon d={ICON[icon]} />
                   <h3>{t(title)}</h3>
                   <ul className="land-list">{items.map((k) => <li key={k}>{t(k)}</li>)}</ul>
@@ -199,6 +249,14 @@ export default function LandingPage() {
           </div>
         </section>
       </main>
+
+      <dialog ref={dialog} className="land-lightbox" aria-label={zoom?.alt} onClose={() => setZoom(null)}
+        onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close() }}>
+        {zoom && <>
+          <form method="dialog"><button type="submit" className="btn-small land-lightbox-close" aria-label={t('close')}>✕</button></form>
+          <img className={zoom.wide ? 'wide' : undefined} src={zoom.src} alt={zoom.alt} />
+        </>}
+      </dialog>
 
       <footer className="land-footer">
         <div className="land-wrap">{t('landFooter')}</div>

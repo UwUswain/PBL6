@@ -101,7 +101,7 @@ ISLES-2022 training data: Hernandez Petzsche, M. R. et al. *ISLES 2022: A multi-
 | `webapp/frontend/public/brain-slices.webp` (login page) | 0039, DWI + expert label | 24 axial slices on one sheet, label in red |
 | `experiments/results/edwi_comparison_demo.png` | 0001, DWI, ADC + expert label | one slice, contrast enhanced (CLAHE), label in red |
 | `docs/slicer_scenes/2026-09-09-Scene.png` | 0144, FLAIR | 3D Slicer screenshot with a surface rendering |
-| `webapp/frontend/public/landing/{workspace,result,brain3d}-{vi,en}.webp` (landing page) | 0201, DWI + ADC | screenshots of the app showing the saved result of the default V3 model (made 16/12/2026 by `web.inference.predict`, loaded again for the screenshots, not re-run); patient and doctor are demo accounts |
+| `webapp/frontend/public/landing/{workspace,result,brain3d}-{vi,en}.webp`, `step-ai-{off,on}.webp` (landing page) | 0201, DWI + ADC | screenshots of the app (anonymised patient MRI) showing the saved result of the default V3 model (made 16/12/2026 by `web.inference.predict`, loaded again for the screenshots, not re-run); `step-ai-*` is one DWI slice without and with that mask; the doctor and patient accounts and the approval are for illustration only |
 
 ## Clinical Platform (`webapp/`)
 
