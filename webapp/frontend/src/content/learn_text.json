@@ -13,8 +13,8 @@
     "back_side": "Sau",
     "explorer_hint": "Chọn một vùng trên hình hoặc trong danh sách.",
     "explorer_pick": "Chọn vùng não",
-    "explorer_deep": "Một số vùng như thùy đảo, nhân nền và đồi thị nằm sâu bên trong nên không vẽ ở đây.",
-    "explorer_source": "Sơ đồ minh họa do nhóm tự vẽ, ranh giới giữa các vùng chỉ là ước lượng, không đúng tỉ lệ giải phẫu và không dùng để đọc ảnh MRI.",
+    "explorer_deep": "Phần màu xám là những vùng không thuộc sáu vùng trên, ví dụ hồi đai, thùy đảo, nhân nền và đồi thị; trang này không giải thích các vùng đó.",
+    "explorer_source": "Hình được dựng từ bản đồ não chuẩn CerebrA (Manera và cộng sự, 2020), vốn làm từ nhãn Mindboggle-101 (Klein và Tourville). Nhóm đã gom các nhãn thành sáu vùng và chuyển thành hình 2D. Đây là não chuẩn, không phải não của bạn; ranh giới chỉ gần đúng và không dùng để đọc ảnh MRI.",
     "region_text": {
       "frontal": "Thùy trán liên quan đến cử động theo ý muốn, việc lập kế hoạch, suy nghĩ và điều chỉnh cảm xúc.",
       "parietal": "Thùy đỉnh xử lý cảm giác của cơ thể như chạm, áp lực, nóng lạnh và đau, giúp bạn biết trạng thái cơ thể và môi trường xung quanh.",
@@ -27,6 +27,12 @@
     "sources": [
       { "label": "Cleveland Clinic · Brain (cập nhật 25/01/2025)", "url": "https://my.clevelandclinic.org/health/body/22638-brain" },
       { "label": "Queensland Brain Institute · Lobes of the brain", "url": "https://qbi.uq.edu.au/brain/brain-anatomy/lobes-brain" }
+    ],
+    "figure_label": "Hình",
+    "figure_sources": [
+      { "label": "CerebrA atlas · CC0 1.0", "url": "https://doi.org/10.12751/g-node.be5e62" },
+      { "label": "Mindboggle-101 · CC BY 4.0", "url": "https://zenodo.org/records/22070005" },
+      { "label": "Giấy phép CC BY 4.0", "url": "https://creativecommons.org/licenses/by/4.0/" }
     ],
     "back": "Quay lại kết quả"
   },
@@ -43,8 +49,8 @@
     "back_side": "Back",
     "explorer_hint": "Pick an area on the picture or in the list.",
     "explorer_pick": "Pick a brain area",
-    "explorer_deep": "Some areas, such as the insula, basal ganglia and thalamus, lie deep inside, so they are not drawn here.",
-    "explorer_source": "Diagram drawn by the team. The borders between areas are rough, not to anatomical scale, and not for reading an MRI.",
+    "explorer_deep": "Grey parts are areas outside these six, such as the cingulate gyrus, insula, basal ganglia and thalamus; this page does not explain them.",
+    "explorer_source": "The picture is built from the CerebrA standard brain atlas (Manera et al., 2020), itself made from the Mindboggle-101 labels (Klein and Tourville). The team grouped the labels into six areas and turned them into a 2D picture. It is a standard brain, not yours; the borders are approximate and not for reading an MRI.",
     "region_text": {
       "frontal": "The frontal lobe is involved in voluntary movement, planning, thinking and regulating emotions.",
       "parietal": "The parietal lobe handles body sensations such as touch, pressure, temperature and pain, and helps you understand the state of your body and your surroundings.",
@@ -57,6 +63,12 @@
     "sources": [
       { "label": "Cleveland Clinic · Brain (updated 25 Jan 2025)", "url": "https://my.clevelandclinic.org/health/body/22638-brain" },
       { "label": "Queensland Brain Institute · Lobes of the brain", "url": "https://qbi.uq.edu.au/brain/brain-anatomy/lobes-brain" }
+    ],
+    "figure_label": "Picture",
+    "figure_sources": [
+      { "label": "CerebrA atlas · CC0 1.0", "url": "https://doi.org/10.12751/g-node.be5e62" },
+      { "label": "Mindboggle-101 · CC BY 4.0", "url": "https://zenodo.org/records/22070005" },
+      { "label": "CC BY 4.0 licence", "url": "https://creativecommons.org/licenses/by/4.0/" }
     ],
     "back": "Back to the result"
   }

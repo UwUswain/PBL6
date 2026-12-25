@@ -18,10 +18,6 @@ export default function LearnPage() {
   const [view, setView] = useState<BrainView>('lateral')
   const V = VIEWS[view]
   const name = (r: BrainRegion) => cap(P.region_names[r])
-  const area = (r: BrainRegion, d: string) => (
-    <path key={r} d={d} data-region={r} className={r === picked ? 'on' : undefined} onClick={() => setPicked(r)} />
-  )
-  const below = Object.entries(V.below).map(([r, d]) => area(r as BrainRegion, d))
 
   return (
     <section className="patient-page learn-page">
@@ -41,14 +37,10 @@ export default function LearnPage() {
         <p className="muted small">{L.explorer_hint}</p>
         <div className="explorer-grid">
           <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={view === 'lateral' ? L.alt_lateral : L.alt_medial}>
-            <defs><clipPath id={`cerebrum-${view}`}><path d={V.cerebrum} /></clipPath></defs>
-            {V.belowFirst && below}
-            <path className="decor" d={V.cerebrum} />
-            <g clipPath={`url(#cerebrum-${view})`}>{Object.entries(V.lobes).map(([r, d]) => area(r as BrainRegion, d))}</g>
-            <path className="outline" d={V.cerebrum} />
-            {V.lines.map((d) => <path key={d} className="groove" d={d} />)}
-            {V.decor.map((d) => <path key={d} className="decor" d={d} />)}
-            {!V.belowFirst && below}
+            <path className="decor" d={V.other} />
+            {REGIONS.map((r) => (
+              <path key={r} d={V.areas[r]} data-region={r} className={r === picked ? 'on' : undefined} onClick={() => setPicked(r)} />
+            ))}
             {REGIONS.map((r, i) => (
               <text key={r} x={V.labels[r][0]} y={V.labels[r][1]} className={r === picked ? 'on' : undefined} aria-hidden="true">{i + 1}</text>
             ))}
@@ -71,9 +63,11 @@ export default function LearnPage() {
         </div>
         <p className="muted small">{L.explorer_deep}</p>
         <p className="muted small">{L.explorer_source}</p>
-        <p className="muted small">{L.sources_label}: {L.sources.map((s, i) => (
-          <span key={s.url}>{i > 0 && ' · '}<a href={s.url} target="_blank" rel="noreferrer">{s.label}</a></span>
-        ))}</p>
+        {([[L.sources_label, L.sources], [L.figure_label, L.figure_sources]] as const).map(([label, list]) => (
+          <p key={label} className="muted small">{label}: {list.map((s, i) => (
+            <span key={s.url}>{i > 0 && ' · '}<a href={s.url} target="_blank" rel="noreferrer">{s.label}</a></span>
+          ))}</p>
+        ))}
       </div>
 
       <div className="card patient-text">
