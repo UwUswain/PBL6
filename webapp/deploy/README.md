@@ -30,7 +30,17 @@ Người xem ──HTTPS──> Tailscale ──đường nối do máy mình t�
 Tất cả lệnh chạy trong thư mục `webapp/`.
 
 1. `cp deploy/.env.public.example deploy/.env.public` rồi điền hai mật khẩu bằng `openssl rand -hex 24`. DB chỉ đọc hai mật khẩu này ở **lần chạy đầu tiên**. Điền thêm `PUBLIC_URL` (địa chỉ https Funnel in ra ở mục 3, không có `/login`) để phiếu PDF đã duyệt có mã QR dẫn tới trang đăng nhập; để trống thì phiếu không có QR. Đổi giá trị này phải build lại `web`.
-2. Chép file model bản nhẹ (147 MB, không có trong git) vào `deploy/weights/dual_segresnet_v4_fold0_weights.pth`. Worker tự kiểm tra SHA-256 theo `weights.sha256`; thiếu hoặc sai file thì worker không chạy.
+2. Chép hai file model (không có trong git) vào `deploy/weights/`, rồi kiểm SHA-256 **trước khi** chạy hay restart worker:
+   - `dual_segresnet_v4_fold0_weights.pth` (147 MB, V4): worker kiểm theo `weights.sha256`; thiếu hoặc sai file thì **cả worker không chạy**.
+   - `dual_segresnet_v3_paired_f0_weights.pth` (147 MB, V3, model mặc định): chép từ `experiments/runs/dual_segresnet_fold0_20261111_132801/weights.pth`. App so file này với `sha256` trong `web/config.yaml` khi nạp; thiếu file thì V3 báo không có sẵn, sai file thì job V3 báo lỗi. V4 vẫn chạy trong cả hai trường hợp.
+
+   ```bash
+   cd deploy/weights
+   echo "96fcd7bfba2ada228d2d7f186ab78de8e40570e853f01a4111266b5fda59bc30  dual_segresnet_v4_fold0_weights.pth" | sha256sum -c
+   echo "c3ff90b091faee0e37c2c0034f63884b2d6bf1372939f0f8d2ae6dcec9b4f31d  dual_segresnet_v3_paired_f0_weights.pth" | sha256sum -c
+   ```
+
+   Cả hai dòng phải in `OK`. Nếu chạy `up` khi chưa có file V3, Docker sẽ tạo một **thư mục** trống cùng tên: xóa thư mục đó, chép đúng file rồi `up -d worker`.
 3. Cài Tailscale, đăng nhập, bật HTTPS và Funnel cho máy này khi lệnh ở mục 3 hỏi.
 
 ### Riêng cách B: kiểm tra Azure trước khi tạo máy
@@ -78,6 +88,8 @@ python deploy/check_public.py
 | DB và API không mở cổng ra ngoài | |
 
 Sau khi mở Funnel: thử lại bằng điện thoại dùng 4G, đi hết luồng đăng nhập → upload → chạy AI → sửa → duyệt → tài khoản bệnh nhân.
+
+Container healthy chưa chứng minh AI chạy được. Log worker phải có `model dual_segresnet_v3_paired_f0 available=True` và `model dual_segresnet_v4 available=True`; sau đó chạy thật một ca bằng V3, đến khi có mask và thể tích.
 
 ## 5. Sao lưu và khôi phục
 
