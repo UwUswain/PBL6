@@ -78,7 +78,10 @@ export function PatientHome() {
       {!results ? (error ? <ErrorState message={error} onRetry={load} /> : <Loading />) : results.length === 0 ? (
         <div className="card empty-state">
           <p>{t('noApprovedResults')}</p>
-          <div className="row-actions"><button type="button" className="btn-small" onClick={() => { setResults(null); load() }}>{t('reload')}</button></div>
+          <div className="row-actions">
+            <button type="button" className="btn-small" onClick={() => { setResults(null); load() }}>{t('reload')}</button>
+            <Link className="btn-small" to="/patient/learn">{t('navLearn')} →</Link>
+          </div>
         </div>
       ) : (
         <div className="result-cards">
@@ -200,6 +203,7 @@ export function PatientResult() {
           {more(P.what_title, <p>{P.what}</p>)}
           {more(P.limits_title, list(P.limits))}
           {more(P.questions_title, list(P.questions))}
+          <p><Link to="/patient/learn" state={{ from: `/patient/results/${r.case_id}` }}>{t('navLearn')} →</Link></p>
         </div>
       </div>
     </section>

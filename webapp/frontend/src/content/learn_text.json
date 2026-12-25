@@ -1,0 +1,75 @@
+{
+  "_ghi_chu": "Trang Khám phá não bộ (bệnh nhân). Kiến thức chung, không đọc dữ liệu ca. Sơ đồ não do nhóm tự vẽ (pages/patient/brainDiagram.ts), không dựng từ atlas. Mỗi câu trong region_text chỉ giữ ý có trong ít nhất một nguồn ở mục sources, mở và đọc ngày 25/12/2026.",
+  "vi": {
+    "title": "Khám phá não bộ",
+    "intro": "Kiến thức chung về các vùng lớn của não. Trang này dùng sơ đồ minh họa, không phải ảnh của bạn.",
+    "view_lateral": "Nhìn bên",
+    "view_medial": "Mặt trong",
+    "title_lateral": "Não nhìn từ bên trái",
+    "title_medial": "Mặt trong của não (như khi cắt đôi não theo chiều trước – sau)",
+    "alt_lateral": "Sơ đồ não nhìn từ bên trái, phía trước ở bên trái hình, chia thành các vùng có đánh số.",
+    "alt_medial": "Sơ đồ mặt trong của não, phía trước ở bên trái hình, chia thành các vùng có đánh số.",
+    "front": "Trước",
+    "back_side": "Sau",
+    "explorer_hint": "Chọn một vùng trên hình hoặc trong danh sách.",
+    "explorer_pick": "Chọn vùng não",
+    "explorer_deep": "Phần màu xám là những vùng không thuộc sáu vùng trên, ví dụ hồi đai, thùy đảo, nhân nền và đồi thị; trang này không giải thích các vùng đó.",
+    "explorer_source": "Hình được dựng từ bản đồ não chuẩn CerebrA (Manera và cộng sự, 2020), vốn làm từ nhãn Mindboggle-101 (Klein và Tourville). Nhóm đã gom các nhãn thành sáu vùng và chuyển thành hình 2D. Đây là não chuẩn, không phải não của bạn; ranh giới chỉ gần đúng và không dùng để đọc ảnh MRI.",
+    "region_text": {
+      "frontal": "Thùy trán liên quan đến cử động theo ý muốn, việc lập kế hoạch, suy nghĩ và điều chỉnh cảm xúc.",
+      "parietal": "Thùy đỉnh xử lý cảm giác của cơ thể như chạm, áp lực, nóng lạnh và đau, giúp bạn biết trạng thái cơ thể và môi trường xung quanh.",
+      "temporal": "Thùy thái dương giúp nghe, nhận biết ngôn ngữ và ghi nhớ.",
+      "occipital": "Thùy chẩm xử lý và diễn giải hình ảnh mà mắt nhìn thấy.",
+      "cerebellum": "Tiểu não giữ thăng bằng, tư thế và giúp phối hợp cử động.",
+      "brainstem": "Thân não điều hòa các hoạt động tự động như nhịp tim, nhịp thở, giấc ngủ và nuốt, đồng thời nối não với tủy sống."
+    },
+    "sources_label": "Nguồn",
+    "sources": [
+      { "label": "Cleveland Clinic · Brain (cập nhật 25/01/2025)", "url": "https://my.clevelandclinic.org/health/body/22638-brain" },
+      { "label": "Queensland Brain Institute · Lobes of the brain", "url": "https://qbi.uq.edu.au/brain/brain-anatomy/lobes-brain" }
+    ],
+    "figure_label": "Hình",
+    "figure_sources": [
+      { "label": "CerebrA atlas · CC0 1.0", "url": "https://doi.org/10.12751/g-node.be5e62" },
+      { "label": "Mindboggle-101 · CC BY 4.0", "url": "https://zenodo.org/records/22070005" },
+      { "label": "Giấy phép CC BY 4.0", "url": "https://creativecommons.org/licenses/by/4.0/" }
+    ],
+    "back": "Quay lại kết quả"
+  },
+  "en": {
+    "title": "Explore the brain",
+    "intro": "General knowledge about the main areas of the brain. This page uses a diagram, not your scan.",
+    "view_lateral": "Side view",
+    "view_medial": "Inner side",
+    "title_lateral": "The brain seen from the left",
+    "title_medial": "The inner side of the brain (as if cut in half from front to back)",
+    "alt_lateral": "Diagram of the brain seen from the left, front on the left of the picture, divided into numbered areas.",
+    "alt_medial": "Diagram of the inner side of the brain, front on the left of the picture, divided into numbered areas.",
+    "front": "Front",
+    "back_side": "Back",
+    "explorer_hint": "Pick an area on the picture or in the list.",
+    "explorer_pick": "Pick a brain area",
+    "explorer_deep": "Grey parts are areas outside these six, such as the cingulate gyrus, insula, basal ganglia and thalamus; this page does not explain them.",
+    "explorer_source": "The picture is built from the CerebrA standard brain atlas (Manera et al., 2020), itself made from the Mindboggle-101 labels (Klein and Tourville). The team grouped the labels into six areas and turned them into a 2D picture. It is a standard brain, not yours; the borders are approximate and not for reading an MRI.",
+    "region_text": {
+      "frontal": "The frontal lobe is involved in voluntary movement, planning, thinking and regulating emotions.",
+      "parietal": "The parietal lobe handles body sensations such as touch, pressure, temperature and pain, and helps you understand the state of your body and your surroundings.",
+      "temporal": "The temporal lobe helps with hearing, recognising language and memory.",
+      "occipital": "The occipital lobe processes and interprets what the eyes see.",
+      "cerebellum": "The cerebellum keeps balance and posture and helps coordinate movement.",
+      "brainstem": "The brainstem regulates automatic functions such as heart rate, breathing, sleep and swallowing, and connects the brain to the spinal cord."
+    },
+    "sources_label": "Sources",
+    "sources": [
+      { "label": "Cleveland Clinic · Brain (updated 25 Jan 2025)", "url": "https://my.clevelandclinic.org/health/body/22638-brain" },
+      { "label": "Queensland Brain Institute · Lobes of the brain", "url": "https://qbi.uq.edu.au/brain/brain-anatomy/lobes-brain" }
+    ],
+    "figure_label": "Picture",
+    "figure_sources": [
+      { "label": "CerebrA atlas · CC0 1.0", "url": "https://doi.org/10.12751/g-node.be5e62" },
+      { "label": "Mindboggle-101 · CC BY 4.0", "url": "https://zenodo.org/records/22070005" },
+      { "label": "CC BY 4.0 licence", "url": "https://creativecommons.org/licenses/by/4.0/" }
+    ],
+    "back": "Back to the result"
+  }
+}
