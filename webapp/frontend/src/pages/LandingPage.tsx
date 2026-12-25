@@ -74,6 +74,9 @@ const CREDITS: [Key, Key, (readonly [string, string])[]][] = [
   ['landCreditName4', 'landCredit4', [['CerebrA · CC0 1.0', 'https://doi.org/10.12751/g-node.be5e62'], ['Mindboggle-101', 'https://zenodo.org/records/22070005'], CC_BY]],
 ]
 
+// Sections in the top menu; the one being read gets aria-current.
+const SECTIONS: [string, Key][] = [['how', 'landNavHow'], ['screens', 'landNavScreens'], ['roles', 'landNavRoles'], ['model', 'landNavModel'], ['credits', 'landNavCredits']]
+
 const MODEL: [Key, Key][] = [
   ['landModelArchLabel', 'landModelArch'],
   ['landModelInputLabel', 'landModelInput'],
@@ -83,6 +86,8 @@ const MODEL: [Key, Key][] = [
 
 export default function LandingPage() {
   const { t, lang } = useI18n()
+  const [at, setAt] = useState('')
+  const [top, setTop] = useState(false)
   const [zoom, setZoom] = useState<{ src: string; alt: string; wide: boolean } | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { if (zoom && !dialog.current?.open) dialog.current?.showModal() }, [zoom])
@@ -94,30 +99,51 @@ export default function LandingPage() {
     let frame = 0
     const check = () => {
       frame = 0
+      if (!document.querySelector('.land-close')) return  // left the page: React removes the DOM before this effect's cleanup runs
       els.forEach((e) => { if (reduced || e.getBoundingClientRect().top < innerHeight * 0.9) e.classList.add('is-in') })
+      setAt(SECTIONS.map(([id]) => id).filter((id) => document.getElementById(id)!.getBoundingClientRect().top < innerHeight * 0.4).pop() ?? '')
+      // Back-to-top only once well down the page, and not over the closing call to action or the footer and their links.
+      // shortcut: the 60 px corner ignores the safe-area inset, enough for phones without a home bar overlay.
+      const overShot = [...document.querySelectorAll('.land-zoom')].some((e) => { const r = e.getBoundingClientRect(); return r.right > innerWidth - 60 && r.bottom > innerHeight - 60 && r.top < innerHeight })
+      setTop(scrollY > innerHeight * 1.5 && !overShot && document.querySelector('.land-close')!.getBoundingClientRect().top > innerHeight)
     }
     const onScroll = () => { if (!frame) frame = requestAnimationFrame(check) }
+    // A link with #section opened from outside: the browser looked for the section before React drew it.
+    if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView()
     check()
-    addEventListener('scroll', onScroll, { passive: true }); addEventListener('resize', onScroll)
-    return () => { removeEventListener('scroll', onScroll); removeEventListener('resize', onScroll); cancelAnimationFrame(frame) }
+    // Also on load and transitionend (captured): a late picture or a block sliding in moves what lies under the ↑ button.
+    const again = ['scroll', 'resize', 'load', 'transitionend'] as const
+    again.forEach((e) => addEventListener(e, onScroll, { capture: true, passive: true }))
+    return () => { again.forEach((e) => removeEventListener(e, onScroll, { capture: true })); cancelAnimationFrame(frame) }
   }, [])
+  useEffect(() => {
+    document.title = `${t('appName')} · ${t('landHeroTitle')}`
+    return () => { document.title = t('appName') }
+  }, [t, lang])
+  const nav = SECTIONS.map(([id, k]) => <a key={id} href={`#${id}`} aria-current={at === id ? 'true' : undefined}>{t(k)}</a>)
   return (
     <div className="landing">
       <a className="skip-link" href="#land-main">{t('landSkip')}</a>
       <header className="topbar">
         <Brand />
-        <nav className="land-nav" aria-label={t('landNavLabel')}>
-          <a href="#how">{t('landNavHow')}</a>
-          <a href="#screens">{t('landNavScreens')}</a>
-          <a href="#roles">{t('landNavRoles')}</a>
-          <a href="#model">{t('landNavModel')}</a>
-        </nav>
+        <nav className="land-nav" aria-label={t('landNavLabel')}>{nav}</nav>
         <div className="topbar-right">
           <ThemeSwitch />
           <LangSwitch />
           <Link className="btn-primary land-signin" to="/login">{t('signIn')}</Link>
+          <button type="button" className="btn-ghost land-burger" popoverTarget="land-menu" aria-label={t('landMenu')}>
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          </button>
         </div>
       </header>
+      {/* Small screens: the section links, language and theme behind ☰. The theme button opens the one theme menu. */}
+      <div id="land-menu" className="land-menu" popover="auto" onClick={(e) => { if ((e.target as Element).closest('a')) e.currentTarget.hidePopover() }}>
+        <nav aria-label={t('landNavLabel')}>{nav}</nav>
+        <div className="land-menu-extra">
+          <LangSwitch />
+          <button type="button" className="btn-ghost land-menu-theme" popoverTarget="theme-menu"><span className="dot" />{t('theme')}</button>
+        </div>
+      </div>
 
       <main id="land-main">
         <section className="land-section land-hero" aria-labelledby="land-title">
@@ -266,8 +292,20 @@ export default function LandingPage() {
         </>}
       </dialog>
 
+      {top && <a className="land-top" href="#land-main" aria-label={t('landTop')}>
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+      </a>}
+
       <footer className="land-footer">
-        <div className="land-wrap">{t('landFooter')}</div>
+        <div className="land-wrap land-footer-grid">
+          <div><Brand /><p>{t('landFooterAbout')}</p></div>
+          <ul>
+            <li><a href="https://github.com/UwUswain/PBL6" target="_blank" rel="noreferrer">GitHub</a></li>
+            <li><a href="#credits">{t('landNavCredits')}</a></li>
+            <li><a href="#model">{t('landModelTitle')}</a></li>
+          </ul>
+          <p>{t('landFooterLimit')}</p>
+        </div>
       </footer>
     </div>
   )

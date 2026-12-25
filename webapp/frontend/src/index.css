@@ -564,6 +564,17 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   background: linear-gradient(currentColor, currentColor) no-repeat 12px calc(100% - 11px) / 0 1px; transition: color .15s, background-size .2s var(--ease); }
 .land-nav a:hover { color: var(--color-text-primary); background-size: calc(100% - 24px) 1px; }
 .land-signin { min-height: 34px; padding: 5px 14px; text-decoration: none; }
+.land-nav a[aria-current] { color: var(--color-text-primary); background-image: linear-gradient(var(--color-primary), var(--color-primary)); background-size: calc(100% - 24px) 2px; }
+.land-burger { display: none; padding: 4px 8px; }
+.land-burger svg, .land-top svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.land-menu { position: fixed; inset: 48px 0 auto; width: auto; height: auto; max-height: calc(100dvh - 48px); margin: 0; padding: 4px var(--land-pad) 16px; border: 0; border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface); color: var(--color-text-primary); box-shadow: 0 12px 24px rgb(15 23 42 / .14); }
+.land-menu nav { display: grid; }
+.land-menu nav a { display: flex; align-items: center; min-height: 48px; border-bottom: 1px solid var(--color-border); color: var(--color-text-primary); text-decoration: none; }
+.land-menu nav a[aria-current] { color: var(--color-primary); font-weight: 600; }
+.land-menu-extra { display: none; align-items: center; gap: 12px; padding-top: 16px; }
+.land-top { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 15; display: grid; place-items: center; width: 44px; height: 44px;
+  border: 1px solid var(--color-border); border-radius: 50%; background: var(--color-surface); color: var(--color-text-primary); box-shadow: 0 4px 14px rgb(15 23 42 / .18); }
 .land-section { display: grid; align-content: center; padding: 104px 0; scroll-margin-top: 48px; }
 .land-hero { min-height: calc(100svh - 48px); padding: 64px 0; }
 .land-hero { color-scheme: dark; background: radial-gradient(55% 65% at 80% 45%, color-mix(in srgb, var(--color-primary) 14%, transparent), transparent 70%), var(--color-background); color: var(--color-text-primary); }
@@ -626,7 +637,14 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .land-close { color-scheme: dark; padding: 96px 0; background: radial-gradient(70% 120% at 50% 0%, color-mix(in srgb, var(--color-primary) 16%, transparent), transparent 70%), var(--color-background); color: var(--color-text-primary); text-align: center; }
 .land-close h2 { margin: 0 0 12px; font-size: clamp(26px, 2.8vw, 36px); font-weight: 600; }
 .land-close p { margin: 0 auto 28px; max-width: 56ch; color: var(--color-text-secondary); font-size: 16px; }
-.land-footer { padding: 20px 0; border-top: 1px solid var(--color-border); color: var(--color-text-secondary); font-size: 13px; }
+/* The footer continues the dark closing band: one navy block at the end of the page */
+.land-footer { color-scheme: dark; padding: 32px 0; border-top: 1px solid var(--color-border); background: var(--color-background); color: var(--color-text-secondary); font-size: 13px; line-height: 1.6; }
+.land-footer-grid { display: grid; grid-template-columns: 1fr auto minmax(0, 1.4fr); gap: 16px 48px; align-items: start; }
+.land-footer .brand { color: var(--color-text-primary); font-size: 15px; gap: 10px; }  /* the name stays in the footer; only the top bar drops it on phones */
+.land-footer p { margin: 8px 0 0; }
+.land-footer-grid > p { margin: 0; }
+.land-footer ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.land-footer a { color: var(--color-text-primary); }
 /* Screens from the app: always dark like the hero, because the screenshots are dark */
 .land-show { color-scheme: dark; background: var(--color-background); color: var(--color-text-primary); }
 .land-feature { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-items: center; gap: 56px; margin-top: 56px; }
@@ -712,6 +730,8 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .land-credit-list li { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px 24px; padding: 14px 0; border-top: 1px solid var(--color-border); color: var(--color-text-secondary); font-size: 15px; line-height: 1.6; }
 .land-credit-list b { color: var(--color-text-primary); font-weight: 600; }
 @media (max-width: 1000px) {
+  .land-nav { display: none; }
+  .land-burger { display: inline-flex; }
   .land-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .land-hero-grid, .land-model { grid-template-columns: 1fr; gap: 32px; }
   .land-section, .land-hero { min-height: 0; padding: 64px 0; }
@@ -723,7 +743,9 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .land-steps::before, .land-steps::after, .land-steps > li::before { display: none; }
 }
 @media (max-width: 760px) {
-  .land-nav, .landing .theme-btn { display: none; }
+  .landing .theme-btn, .landing .topbar-right .lang { display: none; }
+  .land-menu-extra { display: flex; }
+  .land-footer-grid { grid-template-columns: 1fr; }
   .land-roles { grid-template-columns: 1fr; gap: 16px; }
   .land-role { padding-top: 14px; }
   .land-actions > * { flex: 1 1 100%; }
