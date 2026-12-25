@@ -61,7 +61,42 @@
       "brainstem": "Thân não thường điều khiển các hoạt động tự động như thở, nhịp tim, nuốt, và là đường dẫn tín hiệu giữa não với cơ thể."
     },
     "region_unclear": "Vùng tô đỏ nhỏ hoặc nằm rải ở nhiều vùng, nên chương trình không nêu chức năng liên quan. Hãy hỏi bác sĩ để biết thêm.",
-    "region_note": "Vị trí được ước lượng bằng cách so ảnh của bạn với một bộ não mẫu, nên chỉ gần đúng. Mỗi vùng não có nhiều chức năng; ảnh hưởng thật sự với bạn cần bác sĩ đánh giá."
+    "region_note": "Vị trí được ước lượng bằng cách so ảnh của bạn với một bộ não mẫu, nên chỉ gần đúng. Mỗi vùng não có nhiều chức năng; ảnh hưởng thật sự với bạn cần bác sĩ đánh giá.",
+    "guide": {
+      "button": "Hướng dẫn đọc kết quả",
+      "title": "Hướng dẫn đọc kết quả MRI",
+      "lead": "Chọn một mục để xem giải thích. Hướng dẫn này không thay đổi kết quả của bạn.",
+      "figure_dwi": "DWI",
+      "figure_adc": "ADC",
+      "figure_alt": "Một lát cắt ngang của não trên ảnh {kind}, ảnh minh họa",
+      "credit": "Ảnh minh họa từ bộ dữ liệu công khai ISLES-2022 (ca 0201), không phải ảnh của bạn. Ảnh không có vùng tô của AI. Giấy phép:",
+      "topics": {
+        "mri": [
+          "Ảnh MRI",
+          "DWI và ADC là hai loại ảnh MRI cho biết nước di chuyển trong mô não như thế nào. Vùng não vừa bị thiếu máu nuôi thường sáng trên DWI và tối trên ADC, như phía bên trái của hai ảnh minh họa. Bác sĩ đọc hai ảnh này cùng các ảnh và thông tin khác."
+        ],
+        "brain": [
+          "Hình não 3D",
+          "Hình não 3D được dựng từ ảnh DWI của chính bạn và làm trong suốt, để bạn thấy vùng được đánh dấu nằm ở đâu. Bạn có thể xoay hình hoặc chọn một góc nhìn."
+        ],
+        "color": [
+          "Vùng màu đỏ",
+          "Vùng màu đỏ là vùng được đánh dấu trên ảnh của bạn để bác sĩ xem xét. Màu đỏ chỉ giúp dễ nhìn, không phải thang đo bệnh nặng hay nhẹ. Nếu bác sĩ đã chỉnh sửa vùng này, phần Tóm tắt sẽ ghi rõ."
+        ],
+        "volume": [
+          "Thể tích",
+          "Thể tích (mL) là kích thước ước tính của vùng được đánh dấu; 1 mL bằng 1 cm³. Chỉ riêng con số này không cho biết bệnh nặng hay nhẹ."
+        ],
+        "count": [
+          "Số vùng",
+          "Số vùng là số chỗ được đánh dấu tách rời nhau, theo cách chương trình đếm. Con số này không phải số lần bạn bị đột quỵ."
+        ]
+      },
+      "yours_volume": "Trên kết quả của bạn: khoảng {volume} mL.",
+      "yours_count": "Trên kết quả của bạn: {count} vùng.",
+      "learn": "Khám phá não bộ",
+      "close": "Đóng"
+    }
   },
   "en": {
     "heading": "Understanding your result",
@@ -124,7 +159,42 @@
       "brainstem": "The brainstem usually controls automatic functions such as breathing, heart rate and swallowing, and carries signals between the brain and the body."
     },
     "region_unclear": "The red area is small or spread over several areas, so the program does not name a related function. Please ask your doctor.",
-    "region_note": "The location is estimated by comparing your scan with a standard brain, so it is approximate. Each brain area has many roles; how this affects you needs your doctor's assessment."
+    "region_note": "The location is estimated by comparing your scan with a standard brain, so it is approximate. Each brain area has many roles; how this affects you needs your doctor's assessment.",
+    "guide": {
+      "button": "How to read your result",
+      "title": "How to read your MRI result",
+      "lead": "Pick a topic to see what it means. This guide does not change your result.",
+      "figure_dwi": "DWI",
+      "figure_adc": "ADC",
+      "figure_alt": "One cross-section of a brain on a {kind} image, for illustration",
+      "credit": "Illustration from the public ISLES-2022 dataset (case 0201), not your scan. It shows no AI marking. Licence:",
+      "topics": {
+        "mri": [
+          "MRI images",
+          "DWI and ADC are two kinds of MRI image that show how water moves in brain tissue. An area that has just lost its blood supply usually looks bright on DWI and dark on ADC, like the left part of both pictures. Your doctor reads them together with other images and information."
+        ],
+        "brain": [
+          "3D brain",
+          "The 3D brain is built from your own DWI scan and made see-through, so you can see where the marked area is. You can rotate it or pick a view."
+        ],
+        "color": [
+          "Red area",
+          "The red area is what was marked on your scan for your doctor to review. Red only makes it easy to see; it is not a scale of how serious it is. If your doctor edited the area, the Summary says so."
+        ],
+        "volume": [
+          "Volume",
+          "Volume (mL) is an estimate of the size of the marked area; 1 mL is 1 cm³. This number alone does not tell how serious it is."
+        ],
+        "count": [
+          "Number of areas",
+          "The number of areas is how many separate marked spots the program counted. It is not the number of strokes you have had."
+        ]
+      },
+      "yours_volume": "On your result: about {volume} mL.",
+      "yours_count": "On your result: {count} area(s).",
+      "learn": "Explore the brain",
+      "close": "Close"
+    }
   },
   "_nguon_vung_nao": "Câu chức năng vùng não viết theo mức phổ thông, dựa trên NINDS (Viện Quốc gia về Rối loạn Thần kinh và Đột quỵ, Hoa Kỳ), 'Brain Basics: Know Your Brain'. Bản nháp, CẦN người có chuyên môn y khoa duyệt. Giữ nguyên {pct}, {region}, {side}."
 }

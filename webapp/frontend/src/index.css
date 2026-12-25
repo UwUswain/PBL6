@@ -384,6 +384,22 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .result-card .go { grid-area: 1 / 2 / 4; color: var(--color-primary); font-weight: 600; }
 .result-card .tag { justify-self: start; margin: 4px 0 0; }
 .result-card:hover { border-color: var(--color-primary); }
+.result-card.latest { border-left: 4px solid var(--color-primary); }
+.latest-note { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; color: var(--color-text-secondary); margin-top: 4px; }
+.brain-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.brain-head h2 { margin: 0; }
+.reading-guide { max-width: 680px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+.reading-guide h2 { margin: 0 0 4px; }
+.reading-guide figure { margin: 12px 0; }
+.guide-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.guide-pair img { display: block; width: 100%; height: auto; border-radius: var(--radius); background: #000; }
+.guide-pair span { display: block; text-align: center; font-weight: 600; margin-top: 4px; }
+.reading-guide figcaption { margin-top: 8px; }
+.guide-topics { display: flex; flex-wrap: wrap; gap: 6px; }
+.guide-topics [aria-pressed="true"] { border-color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 14%, var(--color-surface)); font-weight: 600; }
+.guide-text { min-height: 6.5em; margin: 10px 0; }
+.guide-text p { margin: 0 0 6px; }
+.reading-guide .row-actions { justify-content: space-between; align-items: center; }
 .patient-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 460px); grid-template-areas: "brain head" "brain summary" "brain more"; gap: 16px; align-items: start; }
 /* Patient result: the doctor's word first, then the summary, the 3D picture and the longer explanations (folded) */
 .result-head { grid-area: head; } .result-summary { grid-area: summary; } .result-brain { grid-area: brain; } .result-more { grid-area: more; }
