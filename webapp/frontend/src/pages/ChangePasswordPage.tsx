@@ -55,6 +55,9 @@ export default function ChangePasswordPage() {
           </label>
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="btn-primary" disabled={busy || !current || !next || !confirm}>{busy ? t('saving') : t('save')}</button>
+          {/* Opened by choice (not forced): a way back to where the user came from, or home on a fresh tab. */}
+          {user && !user.must_change_password && <button type="button" className="btn-ghost"
+            onClick={() => ((history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate(homeFor(user)))}>{t('goBack')}</button>}
           <button type="button" className="btn-ghost" onClick={logout}>{t('signOut')}</button>
         </form>
       </main>
