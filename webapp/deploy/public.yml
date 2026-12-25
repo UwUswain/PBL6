@@ -27,4 +27,7 @@ services:
     volumes: !override
       - casedata:/srv/data
       - ./deploy/weights/dual_segresnet_v4_fold0_weights.pth:/srv/app/experiments/runs/dual_segresnet_fold0_20261108_070024/best_metric_model.pth:ro
+      # Default model (V3). Not in weights.sha256 on purpose: web/inference.py checks it against the sha256 in web/config.yaml when
+      # it loads, so a missing or wrong V3 file only stops V3 (unavailable, or that job fails), never V4.
+      - ./deploy/weights/dual_segresnet_v3_paired_f0_weights.pth:/srv/app/experiments/runs/dual_segresnet_fold0_20261111_132801/weights.pth:ro
       - ./deploy/weights.sha256:/srv/weights.sha256:ro
