@@ -408,6 +408,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .learn-page .card { margin-top: 16px; }
 .explorer-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .region-explorer svg { width: 100%; height: auto; display: block; }
+.region-explorer .account-row h2 { white-space: normal; }  /* the inner-side title is long: let it wrap on phones (.account-row h2 is nowrap) */
 .region-explorer [data-region="frontal"], .region-list button:nth-child(1) { --area: #4f74a8; }
 .region-explorer [data-region="parietal"], .region-list button:nth-child(2) { --area: #357a74; }
 .region-explorer [data-region="temporal"], .region-list button:nth-child(3) { --area: #8f5f4e; }
