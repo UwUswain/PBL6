@@ -9,10 +9,6 @@ import { useI18n, type Key } from '../lib/i18n'
 // (HomeRedirect sends them to their own page). Every fact here is a feature of this app or a line of web/config.yaml.
 
 const ICON = {
-  upload: 'M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
-  ai: 'M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3M7 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm3 4h4v4h-4z',
-  pen: 'm4 20 4-1L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4Zm10-13 3 3',
-  phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm3 15h2',
   doctor: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9a7 7 0 0 1 14 0M12 15v4m-2-2h4',
   patient: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9a7 7 0 0 1 14 0',
   admin: 'M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6l-7-3Zm-3 9 2 2 4-4',
@@ -22,11 +18,11 @@ function Icon({ d }: { d: string }) {
   return <svg className="land-icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>
 }
 
-const STEPS: [keyof typeof ICON, Key, Key][] = [
-  ['upload', 'landStep1Title', 'landStep1Body'],
-  ['ai', 'landStep2Title', 'landStep2Body'],
-  ['pen', 'landStep3Title', 'landStep3Body'],
-  ['phone', 'landStep4Title', 'landStep4Body'],
+const STEPS: [Key, Key][] = [
+  ['landStep1Title', 'landStep1Body'],
+  ['landStep2Title', 'landStep2Body'],
+  ['landStep3Title', 'landStep3Body'],
+  ['landStep4Title', 'landStep4Body'],
 ]
 
 /** Workflow sketches for the four steps, drawn in HTML/CSS and marked "Illustration": not the history of a real case. Step 2
@@ -37,7 +33,7 @@ function StepDemo({ step }: { step: number }) {
     <div className={`land-demo land-demo-${step}`} aria-hidden="true">
       <span className="land-demo-tag">{t('landDemoTag')}</span>
       {step === 0 && ['DWI', 'ADC'].map((m, n) => (
-        <div key={m} className="land-file" style={{ '--n': n } as CSSProperties}><span>{m}.nii.gz</span><i /><b>✓ {t('landDemoUploaded')}</b></div>
+        <div key={m} className="land-file" style={{ '--n': n } as CSSProperties}><span>{m}.nii.gz</span><i /><b>✓<span> {t('landDemoUploaded')}</span></b></div>
       ))}
       {step === 1 && <>
         <img src="/landing/step-ai-off.webp" alt="" width={312} height={336} loading="lazy" decoding="async" />
@@ -62,11 +58,11 @@ const ROLES: [keyof typeof ICON, Key, Key[]][] = [
 // Screenshots of the app on ISLES-2022 case 0201 with its saved V3 result (README "Data and image credits"), one per language.
 interface Shot { file: string; alt: Key; phone?: boolean }
 const SHOWS: { id: string; eyebrow: Key; title: Key; lead: Key; points: Key[]; shots: Shot[]; caption: Key }[] = [
-  { id: 'workspace', eyebrow: 'landWsEyebrow', title: 'landWsTitle', lead: 'landWsLead', points: ['landWs1', 'landWs2', 'landWs3', 'landWs4'],
+  { id: 'workspace', eyebrow: 'landWsEyebrow', title: 'landWsTitle', lead: 'landWsLead', points: ['landWs1', 'landWs2', 'landWs3'],
     shots: [{ file: 'workspace', alt: 'landWsAlt' }], caption: 'landWsCaption' },
-  { id: 'patient', eyebrow: 'landPtEyebrow', title: 'landPtTitle', lead: 'landPtLead', points: ['landPt1', 'landPt2', 'landPt3', 'landPt4'],
+  { id: 'patient', eyebrow: 'landPtEyebrow', title: 'landPtTitle', lead: 'landPtLead', points: ['landPt1', 'landPt2', 'landPt3'],
     shots: [{ file: 'result', alt: 'landPtAlt1', phone: true }, { file: 'brain3d', alt: 'landPtAlt2', phone: true }], caption: 'landPtCaption' },
-  { id: 'learn', eyebrow: 'landBrEyebrow', title: 'landBrTitle', lead: 'landBrLead', points: ['landBr1', 'landBr2', 'landBr3', 'landBr4'],
+  { id: 'learn', eyebrow: 'landBrEyebrow', title: 'landBrTitle', lead: 'landBrLead', points: ['landBr1', 'landBr2', 'landBr3'],
     shots: [{ file: 'learn', alt: 'landBrAlt' }], caption: 'landBrCaption' },
 ]
 
@@ -135,7 +131,14 @@ export default function LandingPage() {
                 <a className="btn-ghost" href="#how">{t('landCtaHow')}</a>
               </div>
             </div>
-            <div className="land-art"><SliceScroller note={<p className="land-legend">{t('landHeroLegend')}</p>} /></div>
+            <div className="land-art">
+              <div className="land-layers">
+                <img className="land-layer-ws" src={`/landing/workspace-${lang}.webp`} alt="" width={1440} height={900} decoding="async" />
+                <div className="land-layer-phone"><img src={`/landing/result-${lang}.webp`} alt="" width={780} height={1688} decoding="async" /></div>
+                <p className="land-layer-tag">{t('landHeroLayers')}</p>
+              </div>
+              <SliceScroller note={<p className="land-legend">{t('landHeroLegend')}</p>} />
+            </div>
           </div>
         </section>
 
@@ -144,11 +147,10 @@ export default function LandingPage() {
             <h2 id="how-title" className="land-h2">{t('landHowTitle')}</h2>
             <p className="land-sub">{t('landHowLead')}</p>
             <ol className="land-steps" data-reveal>
-              {STEPS.map(([icon, title, body], i) => (
+              {STEPS.map(([title, body], i) => (
                 <li key={title} className="land-card" style={{ '--i': i } as CSSProperties}>
                   <span className="land-step-no">{String(i + 1).padStart(2, '0')}</span>
                   <StepDemo step={i} />
-                  <Icon d={ICON[icon]} />
                   <h3>{t(title)}</h3>
                   <p>{t(body)}</p>
                 </li>
@@ -163,19 +165,18 @@ export default function LandingPage() {
             <h2 id="screens-title" className="land-h2">{t('landShowTitle')}</h2>
             <p className="land-sub">{t('landShowLead')}</p>
             {SHOWS.map((f) => (
-              <article key={f.id} className="land-feature" aria-labelledby={`show-${f.id}`} data-reveal>
+              <article key={f.id} className={`land-feature land-feature-${f.id}`} aria-labelledby={`show-${f.id}`} data-reveal>
                 <div className="land-feature-copy">
-                  <p className="land-eyebrow">{t(f.eyebrow)}</p>
-                  <h3 id={`show-${f.id}`}>{t(f.title)}</h3>
+                  <h3 id={`show-${f.id}`}><span className="land-eyebrow">{t(f.eyebrow)}<span className="sr-only">: </span></span>{t(f.title)}</h3>
                   <p>{t(f.lead)}</p>
                   <ul className="land-list">{f.points.map((k) => <li key={k}>{t(k)}</li>)}</ul>
                 </div>
                 <figure className="land-shots">
                   <div className={f.shots[0].phone ? 'land-phones' : undefined}>
-                    {f.shots.map((s) => {
+                    {f.shots.map((s, n) => {
                       const src = `/landing/${s.file}-${lang}.webp`
                       return (
-                        <button key={s.file} type="button" className={`land-zoom ${s.phone ? 'land-phone' : 'land-screen'}`} aria-label={`${t('landZoom')}: ${t(s.alt)}`}
+                        <button key={s.file} type="button" className={`land-zoom ${s.phone ? 'land-phone' : 'land-screen'}`} style={{ '--n': n } as CSSProperties} aria-label={`${t('landZoom')}: ${t(s.alt)}`}
                           onClick={() => setZoom({ src, alt: t(s.alt), wide: !s.phone })}>
                           <img src={src} alt={t(s.alt)} width={s.phone ? 780 : 1440} height={s.phone ? 1688 : 900} loading="lazy" decoding="async" />
                         </button>
