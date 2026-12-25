@@ -49,10 +49,10 @@ function StepDemo({ step }: { step: number }) {
   )
 }
 
-const ROLES: [keyof typeof ICON, Key, Key[]][] = [
-  ['doctor', 'landRoleDoctor', ['landDoctor1', 'landDoctor2', 'landDoctor3', 'landDoctor4']],
-  ['patient', 'landRolePatient', ['landPatient1', 'landPatient2', 'landPatient3', 'landPatient4']],
-  ['admin', 'landRoleAdmin', ['landAdmin1', 'landAdmin2', 'landAdmin3', 'landAdmin4']],
+const ROLES: [keyof typeof ICON, Key, Key][] = [
+  ['doctor', 'landRoleDoctor', 'landRoleDoctorBody'],
+  ['patient', 'landRolePatient', 'landRolePatientBody'],
+  ['admin', 'landRoleAdmin', 'landRoleAdminBody'],
 ]
 
 // Screenshots of the app on ISLES-2022 case 0201 with its saved V3 result (README "Data and image credits"), one per language.
@@ -67,11 +67,11 @@ const SHOWS: { id: string; eyebrow: Key; title: Key; lead: Key; points: Key[]; s
 ]
 
 const CC_BY = ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'] as const
-const CREDITS: [Key, (readonly [string, string])[]][] = [
-  ['landCredit1', [['Scientific Data 2022', 'https://doi.org/10.1038/s41597-022-01875-5'], ['Zenodo v2.3', 'https://doi.org/10.5281/zenodo.7153326'], CC_BY]],
-  ['landCredit2', []],
-  ['landCredit3', []],
-  ['landCredit4', [['CerebrA · CC0 1.0', 'https://doi.org/10.12751/g-node.be5e62'], ['Mindboggle-101', 'https://zenodo.org/records/22070005'], CC_BY]],
+const CREDITS: [Key, Key, (readonly [string, string])[]][] = [
+  ['landCreditName1', 'landCredit1', [['Scientific Data 2022', 'https://doi.org/10.1038/s41597-022-01875-5'], ['Zenodo v2.3', 'https://doi.org/10.5281/zenodo.7153326'], CC_BY]],
+  ['landCreditName2', 'landCredit2', []],
+  ['landCreditName3', 'landCredit3', []],
+  ['landCreditName4', 'landCredit4', [['CerebrA · CC0 1.0', 'https://doi.org/10.12751/g-node.be5e62'], ['Mindboggle-101', 'https://zenodo.org/records/22070005'], CC_BY]],
 ]
 
 const MODEL: [Key, Key][] = [
@@ -123,9 +123,12 @@ export default function LandingPage() {
         <section className="land-section land-hero" aria-labelledby="land-title">
           <div className="land-wrap land-hero-grid">
             <div className="land-copy">
-              <h1 id="land-title">{t('landHeroTitle')}</h1>
+              <h1 id="land-title"><span className="land-h1-accent">{t('landHeroTitle')}</span> <span>{t('landHeroLine1')}</span> <span>{t('landHeroLine2')}</span></h1>
               <p className="land-lead">{t('landHeroLead')}</p>
-              <p className="land-fact">{t('landHeroFact')}</p>
+              <ul className="land-stats">
+                {([['200', 'landStat1'], ['50', 'landStat2'], ['DWI + ADC', 'landStat3']] as const).map(([n, k]) => <li key={k}><b>{n}</b> {t(k)}</li>)}
+              </ul>
+              <p className="land-stats-note">{t('landStatsNote')} · <a href="#model">{t('landStatsLink')}</a></p>
               <div className="land-actions">
                 <Link className="btn-primary" to="/login">{t('signIn')}</Link>
                 <a className="btn-ghost" href="#how">{t('landCtaHow')}</a>
@@ -137,7 +140,8 @@ export default function LandingPage() {
                 <div className="land-layer-phone"><img src={`/landing/result-${lang}.webp`} alt="" width={780} height={1688} decoding="async" /></div>
                 <p className="land-layer-tag">{t('landHeroLayers')}</p>
               </div>
-              <SliceScroller note={<p className="land-legend">{t('landHeroLegend')}</p>} />
+              <SliceScroller note={<p className="land-legend">{t('landHeroLegend')}</p>}
+                credit={<>ISLES-2022 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a> · <a href="#credits">{t('landHeroCredit')}</a></>} />
             </div>
           </div>
         </section>
@@ -195,11 +199,11 @@ export default function LandingPage() {
             <h2 id="roles-title" className="land-h2">{t('landRolesTitle')}</h2>
             <p className="land-sub">{t('landRolesLead')}</p>
             <div className="land-roles" data-reveal>
-              {ROLES.map(([icon, title, items], i) => (
-                <div key={title} className="land-card" style={{ '--i': i } as CSSProperties}>
+              {ROLES.map(([icon, title, body], i) => (
+                <div key={title} className="land-role" style={{ '--i': i } as CSSProperties}>
                   <Icon d={ICON[icon]} />
                   <h3>{t(title)}</h3>
-                  <ul className="land-list">{items.map((k) => <li key={k}>{t(k)}</li>)}</ul>
+                  <p>{t(body)}</p>
                 </div>
               ))}
             </div>
@@ -211,12 +215,15 @@ export default function LandingPage() {
             <div>
               <h2 id="model-title" className="land-h2">{t('landModelTitle')}</h2>
               <p className="land-sub">{t('landModelLead')}</p>
-              <h3>{t('landLimitsTitle')}</h3>
-              <ul className="land-list">
-                <li>{t('landLimit1')}</li>
-                <li>{t('landLimit2')}</li>
-                <li>{t('landLimit3')}</li>
-              </ul>
+              <div className="land-limits">
+                <h3>{t('landLimitsTitle')}</h3>
+                <ul>
+                  <li>{t('landLimit1')}</li>
+                  <li>{t('landLimit2')}</li>
+                  <li>{t('landLimit4')}</li>
+                  <li>{t('landLimit3')}</li>
+                </ul>
+              </div>
             </div>
             <div className="land-card land-model-card">
               <h3>{t('landModelCard')}</h3>
@@ -232,11 +239,11 @@ export default function LandingPage() {
         <section id="credits" className="land-section land-credits" aria-labelledby="credits-title">
           <div className="land-wrap">
             <h2 id="credits-title" className="land-h2">{t('landCreditsTitle')}</h2>
-            <ul className="land-list">
-              {CREDITS.map(([k, links]) => (
-                <li key={k}>{t(k)}{links.map(([label, url]) => (
+            <ul className="land-credit-list">
+              {CREDITS.map(([name, k, links]) => (
+                <li key={k}><b>{t(name)}</b><span>{t(k)}{links.map(([label, url]) => (
                   <span key={url}> · <a href={url} target="_blank" rel="noreferrer">{label}</a></span>
-                ))}</li>
+                ))}</span></li>
               ))}
             </ul>
           </div>
