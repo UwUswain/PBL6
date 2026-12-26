@@ -849,3 +849,45 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .land-lightbox img { height: min(100dvh - 2px, (100vw - 2px) * 2.164, 1688px); }  /* 2.164 = 1688 / 780, the phone shots */
   .land-lightbox img.wide { width: 960px; max-width: none; }  /* a wide screenshot is unreadable at 360 px: show it larger and let the visitor pan */
 }
+
+/* Account access slip (handed over with the result report). Paper colours in every theme: it is printed or shown to be scanned. */
+.access-slip { --slip-ink: #0f1b2d; color: var(--slip-ink); background: #fff; font-size: 15px; line-height: 1.45; }
+.access-slip p, .access-slip dl, .access-slip ol { margin: 0; }
+.slip-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 2px solid var(--slip-ink); }
+.slip-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; }
+.slip-title { display: grid; text-align: right; }
+.slip-title b { font-size: 20px; text-transform: uppercase; letter-spacing: .02em; }
+.slip-title span { font-size: 13px; color: #44516a; }
+.slip-who { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 20px; padding: 10px 0; border-bottom: 1px solid #c5ccd8; }
+.slip-who dt, .slip-label { font-size: 12px; color: #44516a; text-transform: uppercase; letter-spacing: .03em; }
+.slip-who dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.slip-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; padding: 14px 0; }
+.slip-qr svg { display: block; width: min(42dvh, 300px); height: auto; aspect-ratio: 1; }
+.slip-noqr { max-width: 220px; padding: 10px; border: 1px dashed #8a5a00; color: #6b4600; font-size: 13px; }
+.slip-cred { display: grid; gap: 2px; }
+.slip-mono { font: 700 22px ui-monospace, Consolas, monospace; overflow-wrap: anywhere; margin-bottom: 8px !important; }
+.slip-pass { font-size: clamp(26px, 4.2vw, 44px); letter-spacing: .06em; padding: 6px 10px; border: 2px solid var(--slip-ink); border-radius: 6px; width: fit-content; max-width: 100%; user-select: all; }
+.slip-small { font-size: 13px; color: #44516a; }
+.slip-url { padding: 8px 0; border-top: 1px solid #c5ccd8; font-family: ui-monospace, Consolas, monospace; font-size: 14px; overflow-wrap: anywhere; }
+.slip-url span { font-family: "IBM Plex Sans", system-ui, sans-serif; color: #44516a; }
+.slip-steps { padding: 6px 0 8px 22px !important; display: grid; gap: 2px; }
+.slip-privacy { padding: 8px 10px; border: 1px solid #8a5a00; background: #fff8e6; font-size: 13px; }
+.slip-view { max-width: min(1100px, 100vw); width: 100%; max-height: 100dvh; padding: clamp(14px, 3vw, 36px); background: #fff; color: #0f1b2d; border: 0; overflow-y: auto; }
+.slip-view-actions { justify-content: flex-end; margin-top: 12px; }
+.print-slip { display: none; }
+@media (max-width: 560px) {
+  .slip-main, .slip-who { grid-template-columns: minmax(0, 1fr); }
+  .slip-qr svg { width: min(100%, 260px); margin: 0 auto; }
+  .slip-head { flex-wrap: wrap; }
+  .slip-title { text-align: left; }
+}
+@media print {
+  /* Only while "Print slip" runs: the page, its dialogs and the password box stay off the paper. */
+  html.printing-slip body > :not(.print-slip) { display: none !important; }
+  html.printing-slip .print-slip { display: block; }
+  .print-slip .access-slip { font-size: 11pt; max-width: 180mm; }
+  .print-slip .slip-qr svg { width: 45mm; }
+  .print-slip .slip-pass { font-size: 22pt; }
+  .print-slip .slip-privacy { background: none; }
+}
+.slip-switch { display: grid; gap: 10px; margin-top: 12px; }

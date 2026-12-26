@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 
 const NOTICE = { expired: 'endedExpired', timeout: 'endedTimeout', 'other-account': 'endedOtherAccount', 'case-gone': 'endedCaseGone' } as const satisfies Record<EndNotice, string>
-import { Link, Navigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { Brand, LangSwitch, ThemeSwitch } from '../components/AppShell'
 import SliceScroller from '../components/SliceScroller'
@@ -11,15 +11,19 @@ import { useI18n } from '../lib/i18n'
 import { homeFor } from '../routes'
 
 export default function LoginPage() {
-  const { user, login } = useAuth()
+  const { user, login, logout } = useAuth()
   const { t } = useI18n()
-  const [username, setUsername] = useState('')
+  const navigate = useNavigate()
+  // ?u= from the access slip's QR: a username only, filled in and still editable; anything else is ignored.
+  const fromSlip = (useSearchParams()[0].get('u') ?? '').trim().toLowerCase()
+  const slipUser = /^[a-z0-9._-]{3,64}$/.test(fromSlip) ? fromSlip : ''
+  const [username, setUsername] = useState(slipUser)
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice] = useState(takeEndNotice)  // read once: a reload of the sign-in page does not repeat it
 
-  if (user) return <Navigate to={homeFor(user)} replace />
+  if (user && (!slipUser || slipUser === user.username)) return <Navigate to={homeFor(user)} replace />
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -54,16 +58,23 @@ export default function LoginPage() {
         <h1>{t('loginTitle')}</h1>
         <p className="muted">{t('loginHint')}</p>
         {notice && <p className="notice" role="status">{t(NOTICE[notice])}</p>}
-        <form onSubmit={submit} noValidate>
+        {user ? (
+          // A slip for someone else while signed in: say so and let them choose; never sign out on its own.
+          <div className="slip-switch">
+            <p className="notice" role="status">{t('slipOtherAccount', { a: user.username, b: slipUser })}</p>
+            <button type="button" className="btn-primary" onClick={() => void logout()}>{t('slipSwitch', { b: slipUser })}</button>
+            <button type="button" className="btn-ghost" onClick={() => navigate(homeFor(user), { replace: true })}>{t('slipStay', { a: user.username })}</button>
+          </div>
+        ) : <form onSubmit={submit} noValidate>
           <label>{t('username')}
-            <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required autoFocus />
+            <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required autoFocus={!slipUser} />
           </label>
           <label>{t('password')}
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required autoFocus={!!slipUser} />
           </label>
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="btn-primary" disabled={busy || !username || !password}>{busy ? t('signingIn') : t('signIn')}</button>
-        </form>
+        </form>}
       </main>
       </div>
     </div>
