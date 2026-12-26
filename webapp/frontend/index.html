@@ -8,7 +8,21 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#0f172a" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <title>Stroke MRI</title>
+    <!-- Link previews (Zalo, Facebook) read this without running the app, so it is the same for every page: nothing about a patient.
+         og:image gets the host from VITE_PUBLIC_URL at build time (PUBLIC_URL in deploy/.env.public).
+         shortcut: empty gives a relative /og.png, which Facebook ignores; set PUBLIC_URL once the app has a public address. -->
+    <meta name="description" content="Đồ án PBL6: AI đề xuất vùng nghi nhồi máu trên MRI DWI/ADC, bác sĩ kiểm tra và duyệt trước khi bệnh nhân xem. Chưa phải thiết bị y tế." />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="vi_VN" />
+    <meta property="og:title" content="Stroke MRI · AI hỗ trợ đọc MRI đột quỵ" />
+    <meta property="og:description" content="Đồ án PBL6: AI đề xuất vùng nghi nhồi máu trên MRI DWI/ADC, bác sĩ kiểm tra và duyệt trước khi bệnh nhân xem. Chưa phải thiết bị y tế." />
+    <meta property="og:image" content="%VITE_PUBLIC_URL%/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Stroke MRI · AI hỗ trợ đọc MRI đột quỵ · Đồ án PBL6" />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <div id="root"></div>
