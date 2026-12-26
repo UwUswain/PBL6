@@ -222,6 +222,15 @@ class ClinicalFlowTest(unittest.TestCase):
         self.assertEqual(self.c.post(f"/api/v1/cases/{case['id']}/delete", headers=self.doc_a, json={"reason": "test"}).status_code, 200)
         self.assertEqual(self.c.get(url, headers=self.doc_a).status_code, 404)  # deleted study
 
+    def test_region_codes_match_the_viewer(self):
+        # The viewer decodes the worker's region map itself, so both must list the regions in the same order.
+        import re
+
+        root = Path(__file__).resolve().parents[1]
+        py = re.search(r"^REGIONS = \[(.*)\]$", (root / "web" / "regions.py").read_text(encoding="utf-8"), re.M).group(1)
+        ts = re.search(r"^export const REGION_CODES = \[(.*)\]$", (root / "webapp/frontend/src/lib/atlas.ts").read_text(encoding="utf-8"), re.M).group(1)
+        self.assertEqual(re.findall(r"\w+", ts), re.findall(r"\w+", py))
+
     def test_case_idempotent_create_edit_delete_restore(self):
         pt, _ = self.new_case("PT-CASE")
         url = f"/api/v1/patients/{pt['id']}/cases"

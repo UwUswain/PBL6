@@ -34,6 +34,12 @@ eq([diag.lo, diag.hi], [[1, 1, 1], [3, 2, 3]], 'box of a diagonal lesion')
 eq(boxMm(diag, [2, -1, 1.5]), [6, 2, 4.5], 'box in mm')
 eq(boxMm(two[1], [1, 1, 1]), [1, 1, 1], 'one voxel is one voxel wide')
 
+// With a region map: each lesion counts its voxels per region code; without one, no counts.
+const codes = new Uint8Array(dims[0] * dims[1] * dims[2]); codes[at(0, 0, 0)] = 17; codes[at(0, 1, 0)] = 7; codes[at(5, 4, 3)] = 7
+const coded = splitLesions(mask([0, 0, 0], [0, 1, 0], [5, 4, 3]), dims, eye, 1, null, codes)
+eq(coded.map((l) => [...l.codes!]), [[[17, 1], [7, 1]], [[7, 1]]], 'voxels per code, per lesion')
+eq(two[0].codes, undefined, 'no map: no counts')
+
 // A lesion straddling the midline.
 eq(splitLesions(mask([2, 0, 0], [3, 0, 0]), dims, eye, 1, 2.5)[0].side, 'both', 'both sides')
 

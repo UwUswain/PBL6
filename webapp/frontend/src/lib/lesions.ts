@@ -11,6 +11,8 @@ export interface Lesion {
   /** Smallest and largest voxel index on each axis of the file's grid: the lesion's bounding box. */
   lo: [number, number, number]
   hi: [number, number, number]
+  /** Voxels per atlas region code, when a region map on the same grid was given. */
+  codes?: Map<number, number>
 }
 
 /** x (mm) of the brain's mid-plane: mean x of the non-zero voxels, same as web/inference.py midline_x. */
@@ -30,8 +32,9 @@ export function midlineX(brain: ArrayLike<number>, [nx, ny]: number[], affine: n
  * Split a binary mask (x fastest) into 26-connected lesions, largest first.
  * Same connectivity as scipy.ndimage.label(structure=np.ones((3,3,3))) in web/inference.py lesion_stats,
  * and the same side rule: >= 90 % of the voxels left of the midline -> left, <= 10 % -> right.
+ * regions: the study's atlas region map on the mask's grid; each lesion then counts its voxels per region code.
  */
-export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], affine: number[][], voxelMl: number, midX: number | null): Lesion[] {
+export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], affine: number[][], voxelMl: number, midX: number | null, regions?: ArrayLike<number> | null): Lesion[] {
   const seen = new Uint8Array(nx * ny * nz)
   const stack = new Int32Array(nx * ny * nz)
   const out: Lesion[] = []
@@ -40,12 +43,14 @@ export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], aff
     if (seen[start] || !(img[start] > 0)) continue
     let top = 0, n = 0, si = 0, sj = 0, sk = 0, left = 0
     const lo: [number, number, number] = [nx, ny, nz], hi: [number, number, number] = [-1, -1, -1]
+    const codes = regions ? new Map<number, number>() : undefined
     stack[top++] = start
     seen[start] = 1
     while (top) {
       const v = stack[--top]
       const i = v % nx, j = Math.floor(v / nx) % ny, k = Math.floor(v / (nx * ny))
       n++; si += i; sj += j; sk += k
+      if (codes) codes.set(regions![v], (codes.get(regions![v]) ?? 0) + 1)
       if (i < lo[0]) lo[0] = i; if (i > hi[0]) hi[0] = i
       if (j < lo[1]) lo[1] = j; if (j > hi[1]) hi[1] = j
       if (k < lo[2]) lo[2] = k; if (k > hi[2]) hi[2] = k
@@ -75,6 +80,7 @@ export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], aff
       side: midX === null ? null : share >= 0.9 ? 'left' : share <= 0.1 ? 'right' : 'both',
       lo,
       hi,
+      ...(codes && { codes }),
     })
   }
   return out.sort((p, q) => q.voxels - p.voxels)

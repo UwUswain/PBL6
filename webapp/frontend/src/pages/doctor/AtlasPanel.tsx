@@ -6,7 +6,7 @@ import { useI18n } from '../../lib/i18n'
 import { atlasFitOk, useFormat } from './common'
 
 /** The doctor's atlas tab: fit on its own line, one bar per region, small regions on demand. The PDF keeps RegionTable. */
-export default function AtlasPanel({ stats }: { stats: MaskStats }) {
+export default function AtlasPanel({ stats, onLocate }: { stats: MaskStats; onLocate?: (r: Region) => void }) {
   const { t } = useI18n()
   const f = useFormat()
   const [more, setMore] = useState(false)
@@ -20,6 +20,7 @@ export default function AtlasPanel({ stats }: { stats: MaskStats }) {
       </td>
       <td>{f.num(r.ml)} mL</td>
       <td>{r.share < 0.01 ? '<1%' : `${Math.round(r.share * 100)}%`}</td>
+      {onLocate && <td className="row-actions"><button type="button" className="btn-small" title={t('atlasGoTip')} onClick={() => onLocate(r)}>{t('atlasGo')}</button></td>}
     </tr>
   )
   return (
@@ -30,7 +31,7 @@ export default function AtlasPanel({ stats }: { stats: MaskStats }) {
         <p className="small muted">{t('atlasFitNote')}</p>
       </div>
       <table className="atlas-table">
-        <thead><tr><th>{t('brainRegion')}</th><th>{t('volume')}</th><th>%</th></tr></thead>
+        <thead><tr><th>{t('brainRegion')}</th><th>{t('volume')}</th><th>%</th>{onLocate && <th />}</tr></thead>
         <tbody>
           {major.map((r) => row(r))}
           {minor.length > 0 && (
@@ -42,6 +43,7 @@ export default function AtlasPanel({ stats }: { stats: MaskStats }) {
               </td>
               <td>{f.num(minor.reduce((a, r) => a + r.ml, 0))} mL</td>
               <td>{Math.round(minor.reduce((a, r) => a + r.share, 0) * 100)}%</td>
+              {onLocate && <td />}
             </tr>
           )}
           {more && minor.map((r) => row(r, true))}

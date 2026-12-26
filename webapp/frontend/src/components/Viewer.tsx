@@ -4,11 +4,13 @@ import { createPortal } from 'react-dom'
 import { useBlocker } from 'react-router-dom'
 
 import { footprint, installBrush, MAX_BRUSH, outline, parseBrush, PLANE } from '../lib/brush'
-import { api, ApiError, fetchAuthed, type CaseDetail, type MaskVersion } from '../lib/api'
+import { api, ApiError, fetchAuthed, type CaseDetail, type MaskStats, type MaskVersion, type Region } from '../lib/api'
+import { regionAnchors, regionKey, regionsOf, sameRegions } from '../lib/atlas'
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
 import { axialSlices, boxMm, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
 import { toWL } from '../lib/windowing'
+import { atlasFitOk, useFormat } from '../pages/doctor/common'
 
 export type Modality = 'dwi' | 'adc' | 'flair'
 /** idle: not editing; editing: open, nothing changed; dirty: unsaved changes; saving: upload in flight. */
@@ -52,6 +54,17 @@ interface Props {
   compareNames?: [string, string]
   /** Newest version number of the case, to tell a version saved during an edit from older ones. */
   lastVersion?: number
+  /** Server statistics of the shown version: per-lesion regions are shown only when the browser's count matches them. */
+  stats?: MaskStats
+  /** Receives a function that moves the crosshair into the shown mask's part of a region, or null when there is none. */
+  onRegionLocator?: (go: ((r: Region) => void) | null) => void
+}
+
+/** Region map on the mask's grid: same size and affine (both written from the DWI; float32 header rounding allowed). */
+function sameGrid(a: NVImage, b: NVImage): boolean {
+  const [ha, hb] = [a.hdr!, b.hdr!]
+  return [1, 2, 3].every((i) => ha.dims[i] === hb.dims[i]) && a.img!.length === b.img!.length
+    && ha.affine.every((row, r) => row.every((v, c) => Math.abs(v - hb.affine[r][c]) < 1e-3))
 }
 
 /** Raw voxel -> world mm with the file's affine; NiiVue reorients images, so raw voxels cannot go to frac directly. */
@@ -206,8 +219,9 @@ function agreement(a: NVImage, b: NVImage): Agreement | null {
   return { dice: sum ? (2 * both) / sum : 1, both: both * ml, onlyA: onlyA * ml, onlyB: onlyB * ml }
 }
 
-export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel, compareNames, lastVersion = 0 }: Props) {
+export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel, compareNames, lastVersion = 0, stats, onRegionLocator }: Props) {
   const { t, lang } = useI18n()
+  const f = useFormat()
   const host = useRef<HTMLDivElement>(null)
   const fits = useRef(new WeakMap<Niivue, number[]>())  // the last brain-fit pan and zoom of each instance, for this case
   const box = useRef<{ view: NVImage; box: Box | null } | null>(null)
@@ -248,6 +262,10 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [agree, setAgree] = useState<Agreement | null>(null)
   const [lesions, setLesions] = useState<Lesion[]>([])
   const lesionPx = useRef([1, 1, 1])  // voxel spacing of the mask the lesions came from
+  // The study's atlas region map: undefined = not asked yet, null = the study has none (404). Asked once per case.
+  const regionsRef = useRef<NVImage | null | undefined>(undefined)
+  const anchorsRef = useRef<Map<string, [number, number, number]> | null>(null)
+  const [regionMap, setRegionMap] = useState<'none' | 'ok' | 'grid' | 'error'>('none')
   const [activeLesion, setActiveLesion] = useState(-1)
   const [allLesions, setAllLesions] = useState(false)
   const [wl, setWl] = useState<{ w: number; l: number } | null>(null)
@@ -410,7 +428,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     if (nvRef.current) relayout(nvRef.current)
   }, [maxPanel, view, relayout])
 
-  useEffect(() => { positioned.current = false; fits.current = new WeakMap() }, [caseId])
+  useEffect(() => { positioned.current = false; fits.current = new WeakMap(); regionsRef.current = undefined }, [caseId])
   useEffect(() => { try { localStorage.setItem(maskKey, showMask ? '1' : '0') } catch { /* not persisted */ } }, [showMask, maskKey])
 
   // The ADC side exists only in the DWI | ADC layout; leaving it releases the WebGL context. DWI stays the main instance,
@@ -464,11 +482,21 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           const brain = [cache.current.dwi, cache.current[bg]].find((v) => v && v.img!.length === m.img!.length)
           const mid = brain ? midlineX(brain.img as ArrayLike<number>, hdr.dims.slice(1, 4), hdr.affine) : null
           lesionPx.current = [px[1], px[2], px[3]]
-          setLesions(splitLesions(m.img as ArrayLike<number>, hdr.dims.slice(1, 4), hdr.affine, Math.abs(px[1] * px[2] * px[3]) / 1000, mid))
+          let failed = false
+          if (regionsRef.current === undefined) {
+            try { regionsRef.current = await loadImage(`/cases/${caseId}/regions/file`, 'regions.nii', 'gray') } catch (e) {
+              if (e instanceof ApiError && e.status === 404) regionsRef.current = null  // no map (registration failed, or old study)
+              else failed = true  // asked again with the next version
+            }
+          }  // no early return when cancelled: maskRef already holds this mask, so its lesions must still be computed
+          const map = regionsRef.current && sameGrid(regionsRef.current, m) ? regionsRef.current.img as ArrayLike<number> : null
+          setRegionMap(failed ? 'error' : !regionsRef.current ? 'none' : map ? 'ok' : 'grid')
+          anchorsRef.current = map ? regionAnchors(m.img as ArrayLike<number>, map, hdr.dims.slice(1, 4)) : null
+          setLesions(splitLesions(m.img as ArrayLike<number>, hdr.dims.slice(1, 4), hdr.affine, Math.abs(px[1] * px[2] * px[3]) / 1000, mid, map))
           setActiveLesion(-1)
           setAllLesions(false)
         }
-        if (!maskId) { maskRef.current = null; slicesRef.current = []; setLesionInfo({ index: -1, count: 0 }); setLesions([]) }
+        if (!maskId) { maskRef.current = null; slicesRef.current = []; setLesionInfo({ index: -1, count: 0 }); setLesions([]); anchorsRef.current = null }
         if (!compareId) compareRef.current = null
         else if (compareRef.current?.name !== `compare-${maskId}-${compareId}.nii`) {
           const other = await loadImage(`/masks/${compareId}/file`, `compare-${maskId}-${compareId}.nii`, 'green', opacity)
@@ -811,6 +839,26 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const brushInfo = `${brush.round ? t('brushDiameter', { s: brush.size, n: foot.length }) : `${brush.size} × ${brush.size} voxel`}${spacing ? ` · ${num(brush.size * spacing[across + 1], 1)} × ${num(brush.size * spacing[up + 1], 1)} mm` : ''}`
 
   const totalMl = lesions.reduce((a, l) => a + l.ml, 0), many = lesions.length > 1
+  const voxelMl = Math.abs(lesionPx.current[0] * lesionPx.current[1] * lesionPx.current[2]) / 1000
+  // Names per lesion only when the browser's regions of the whole mask are the server's numbers for this version.
+  const regionsOk = useMemo(() => {
+    if (!lesions.length || !lesions[0].codes || !stats?.regions || stats.pending) return false
+    const all = new Map<number, number>()
+    for (const l of lesions) for (const [c, n] of l.codes!) all.set(c, (all.get(c) ?? 0) + n)
+    return sameRegions(regionsOf(all, 1), stats.regions)
+  }, [lesions, stats])
+  useEffect(() => {
+    const anchors = anchorsRef.current
+    onRegionLocator?.(regionsOk && anchors ? (r: Region) => {
+      const at = anchors.get(regionKey(r)), nv = nvRef.current, mask = maskRef.current
+      if (at && nv && mask) goTo(nv, voxelMm(mask, at))
+    } : null)
+    return () => onRegionLocator?.(null)
+  }, [regionsOk, lesions, onRegionLocator, goTo])
+  const lesionRegions = (l: Lesion) => {
+    const top = regionsOf(l.codes!, voxelMl).filter((r) => r.share >= 0.15).slice(0, 3)  // the rule of topRegions: 15%, at most 3
+    return top.length ? top.map((r) => `${r.region ? f.region(r) : t('regionOutside')} ${Math.round(r.share * 100)}%`).join(' · ') : t('lesionRegionsSpread')
+  }
   const caption = (p: Panel, m: Modality) => (p === 'render' ? t('panel_render') : `${m.toUpperCase()} · ${p[0].toUpperCase()}${p.slice(1)}`)
   const pair = dual && !maxPanel  // both sides on screen
   const boxes: { key: string; panel: Panel; m: Modality; wl: typeof wl }[] = (maxPanel ? [maxPanel] : PANELS[view]).map((p) => ({ key: p, panel: p, m: bg, wl: p === 'axial' || maxPanel ? wl : null }))
@@ -957,6 +1005,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           {lesionCount !== undefined && lesionCount !== lesions.length && (
             <p className="form-error small" role="status">{t('lesionMismatch', { a: lesions.length, b: lesionCount })}</p>
           )}
+          {(regionMap === 'grid' || (regionMap === 'ok' && stats?.regions && !stats.pending && !regionsOk)) && <p className="small warn" role="status">{t('lesionRegionsMismatch')}</p>}
+          {regionMap === 'error' && <p className="small muted" role="status">{t('lesionRegionsError')}</p>}
           <div className="table-wrap">
             <table>
               <thead><tr><th>#</th><th>mL</th>{many && <th title={t('lesionShareTip')}>%</th>}<th>{t('lesionSide')}</th><th /></tr></thead>
@@ -981,6 +1031,11 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
                         <td colSpan={many ? 5 : 4} className="small muted">
                           <span title={t('lesionSpanTip')}>{t('lesionSpan', { a: l.lo[2] + 1, b: l.hi[2] + 1, n: l.hi[2] - l.lo[2] + 1 })}</span>
                           {' · '}<span title={t('lesionBoxTip')}>{t('lesionBox', { x: box[0], y: box[1], z: box[2] })}</span>
+                          {regionsOk && l.codes && (
+                            <span className="lesion-regions" title={t('lesionRegionsTip')}>
+                              {lesionRegions(l)}{!atlasFitOk(stats!) && <> <span className="tag warn">{t(stats!.atlas_fit == null ? 'regionFitMissing' : 'regionFitLow')}</span></>}
+                            </span>
+                          )}
                           <details>
                             <summary title={t('lesionCentreTip')}>{t('lesionCentre')}</summary>
                             {l.mm.map((v) => num(v, 1)).join('; ')}

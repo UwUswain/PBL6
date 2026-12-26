@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import { api, downloadFile, type CaseDetail, type MaskVersion } from '../../lib/api'
+import { api, downloadFile, type CaseDetail, type MaskVersion, type Region } from '../../lib/api'
 import { topRegions } from '../../lib/atlas'
 import { useI18n, type Key } from '../../lib/i18n'
 import AtlasPanel from './AtlasPanel'
@@ -9,7 +9,7 @@ import { useFormat } from './common'
 const TABS = ['lesions', 'versions', 'atlas'] as const
 
 /** Result of the version on screen: a fixed summary, three tabs, and approval always in reach at the bottom. */
-export default function ResultPanel({ c, modelLabel, shown, approvedMask, defaultMask, compared, locked, busy, fresh, onShow, onCompare, onAct, lesionSlot, pdfSlot }: {
+export default function ResultPanel({ c, modelLabel, shown, approvedMask, defaultMask, compared, locked, busy, fresh, onShow, onCompare, onAct, lesionSlot, pdfSlot, onLocateRegion }: {
   c: CaseDetail
   modelLabel: (id: string | null) => string
   shown?: MaskVersion
@@ -27,6 +27,8 @@ export default function ResultPanel({ c, modelLabel, shown, approvedMask, defaul
   /** The viewer portals its lesion list and the PDF button here. */
   lesionSlot: (el: HTMLElement | null) => void
   pdfSlot: (el: HTMLElement | null) => void
+  /** From the viewer once the region map matches the shown version: jump into a region's part of the mask. */
+  onLocateRegion?: (r: Region) => void
 }) {
   const { t } = useI18n()
   const f = useFormat()
@@ -91,7 +93,7 @@ export default function ResultPanel({ c, modelLabel, shown, approvedMask, defaul
         )}
       </div>
       <div className="panel-body" role="tabpanel" id="panel-atlas" aria-labelledby="tab-atlas" hidden={tab !== 'atlas'}>
-        {s?.regions ? <AtlasPanel stats={s} /> : <p className="muted">{t(s?.pending ? 'pendingStats' : 'noRegions')}</p>}
+        {s?.regions ? <AtlasPanel stats={s} onLocate={onLocateRegion} /> : <p className="muted">{t(s?.pending ? 'pendingStats' : 'noRegions')}</p>}
       </div>
 
       <footer className="panel-foot">
