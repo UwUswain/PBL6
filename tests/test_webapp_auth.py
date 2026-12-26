@@ -47,6 +47,24 @@ class AuthFlowTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         return r.json()["access_token"]
 
+    def test_temporary_password_is_easy_to_read(self):
+        import re
+
+        from app.security import TEMP_ALPHABET, temporary_password
+
+        self.assertEqual(len(TEMP_ALPHABET), 31)
+        self.assertFalse(set("ilo01") & set(TEMP_ALPHABET))
+        shape = re.compile(rf"^[{TEMP_ALPHABET}]{{5}}-[{TEMP_ALPHABET}]{{5}}-[{TEMP_ALPHABET}]{{5}}$")
+        sample = [temporary_password() for _ in range(300)]
+        self.assertTrue(all(shape.match(p) for p in sample), sample[:3])
+        self.assertEqual(len(set(sample)), len(sample))
+        # What an issuing endpoint hands out is that shape too, and it signs in exactly as printed (dashes included).
+        admin = self.bearer(self.admin_token())
+        temp = self.client().post("/api/v1/admin/users", headers=admin, json={
+            "username": "slip.reader", "display_name": "Slip", "role": "doctor"}).json()["temporary_password"]
+        self.assertRegex(temp, shape)
+        self.login(self.client(), "slip.reader", temp)
+
     def test_forced_password_change_blocks_everything_else(self):
         # A fresh account (bootstrap admin may already be changed by another test; order-independent).
         admin = self.bearer(self.admin_token())
