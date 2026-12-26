@@ -392,7 +392,10 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .reading-guide h2 { margin: 0 0 4px; }
 .reading-guide figure { margin: 12px 0; }
 .guide-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.guide-pair img { display: block; width: 100%; height: auto; border-radius: var(--radius); background: #000; }
+.guide-img { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; }
+.guide-img img { display: block; width: auto; max-width: 100%; height: auto; max-height: 260px; border-radius: var(--radius); background: #000; }
+.rl { position: absolute; top: 4px; color: #fff; font-size: 12px; line-height: 1; text-shadow: 0 0 3px #000; }
+.rl-r { left: 6px; } .rl-l { right: 6px; }
 .guide-pair span { display: block; text-align: center; font-weight: 600; margin-top: 4px; }
 .reading-guide figcaption { margin-top: 8px; }
 .guide-topics { display: flex; flex-wrap: wrap; gap: 6px; }

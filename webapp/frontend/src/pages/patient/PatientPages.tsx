@@ -77,7 +77,13 @@ function ReadingGuide({ stats }: { stats?: Result['stats'] }) {
         <figure>
           <div className="guide-pair">
             {(['dwi', 'adc'] as const).map((k) => (
-              <div key={k}><img src={`/guide/${k}.webp`} width={320} height={375} alt={fill(G.figure_alt, { kind: k.toUpperCase() })} /><span>{G[`figure_${k}`]}</span></div>
+              <div key={k}>
+                <div className="guide-img">
+                  <img src={`/guide/${k}.webp`} width={320} height={375} alt={fill(G.figure_alt, { kind: k.toUpperCase() })} />
+                  <b className="rl rl-r" aria-hidden="true">R</b><b className="rl rl-l" aria-hidden="true">L</b>
+                </div>
+                <span>{G[`figure_${k}`]}</span>
+              </div>
             ))}
           </div>
           <figcaption className="muted small">{G.credit} <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a> · <a href="https://doi.org/10.5281/zenodo.7153326" target="_blank" rel="noreferrer">Zenodo</a></figcaption>

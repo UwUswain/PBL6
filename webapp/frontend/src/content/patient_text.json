@@ -68,12 +68,12 @@
       "lead": "Chọn một mục để xem giải thích. Hướng dẫn này không thay đổi kết quả của bạn.",
       "figure_dwi": "DWI",
       "figure_adc": "ADC",
-      "figure_alt": "Một lát cắt ngang của não trên ảnh {kind}, ảnh minh họa",
-      "credit": "Ảnh minh họa từ bộ dữ liệu công khai ISLES-2022 (ca 0201), không phải ảnh của bạn. Ảnh không có vùng tô của AI. Giấy phép:",
+      "figure_alt": "Một lát cắt ngang của não trên ảnh {kind}, ảnh minh họa; bên phải của người được chụp nằm ở bên trái ảnh",
+      "credit": "Ảnh minh họa từ bộ dữ liệu công khai ISLES-2022, ca 0201 (Hernandez Petzsche và cộng sự, 2022), đã được cắt và chỉnh độ sáng. Đây không phải ảnh của bạn và không có vùng tô của AI. R/L: bên phải/bên trái của người được chụp (quy ước X-quang). Giấy phép:",
       "topics": {
         "mri": [
           "Ảnh MRI",
-          "DWI và ADC là hai loại ảnh MRI cho biết nước di chuyển trong mô não như thế nào. Vùng não vừa bị thiếu máu nuôi thường sáng trên DWI và tối trên ADC, như phía bên trái của hai ảnh minh họa. Bác sĩ đọc hai ảnh này cùng các ảnh và thông tin khác."
+          "Ở giai đoạn cấp, vùng nhồi máu não thường sáng hơn trên ảnh DWI và tối hơn trên bản đồ ADC. Bác sĩ cần đối chiếu với các thông tin khác để đánh giá."
         ],
         "brain": [
           "Hình não 3D",
@@ -81,15 +81,15 @@
         ],
         "color": [
           "Vùng màu đỏ",
-          "Vùng màu đỏ là vùng được đánh dấu trên ảnh của bạn để bác sĩ xem xét. Màu đỏ chỉ giúp dễ nhìn, không phải thang đo bệnh nặng hay nhẹ. Nếu bác sĩ đã chỉnh sửa vùng này, phần Tóm tắt sẽ ghi rõ."
+          "Vùng màu đỏ trên hình não 3D của bạn là vùng được đánh dấu; ảnh minh họa phía trên không có vùng tô. Màu đỏ giúp bạn nhận biết vùng được đánh dấu. Màu này không thể hiện mức độ nặng nhẹ của bệnh."
         ],
         "volume": [
           "Thể tích",
-          "Thể tích (mL) là kích thước ước tính của vùng được đánh dấu; 1 mL bằng 1 cm³. Chỉ riêng con số này không cho biết bệnh nặng hay nhẹ."
+          "Thể tích là kích thước ước tính của vùng được đánh dấu, tính bằng mL (1 mL = 1 cm³). Không thể đánh giá mức độ nặng chỉ từ con số này."
         ],
         "count": [
           "Số vùng",
-          "Số vùng là số chỗ được đánh dấu tách rời nhau, theo cách chương trình đếm. Con số này không phải số lần bạn bị đột quỵ."
+          "Số vùng là số vùng được đánh dấu tách rời nhau trên ảnh, không phải số lần bạn bị đột quỵ."
         ]
       },
       "yours_volume": "Trên kết quả của bạn: khoảng {volume} mL.",
@@ -166,12 +166,12 @@
       "lead": "Pick a topic to see what it means. This guide does not change your result.",
       "figure_dwi": "DWI",
       "figure_adc": "ADC",
-      "figure_alt": "One cross-section of a brain on a {kind} image, for illustration",
-      "credit": "Illustration from the public ISLES-2022 dataset (case 0201), not your scan. It shows no AI marking. Licence:",
+      "figure_alt": "One cross-section of a brain on a {kind} image, for illustration; the person's right side is on the left of the picture",
+      "credit": "Illustration from the public ISLES-2022 dataset, case 0201 (Hernandez Petzsche et al., 2022), cropped and with brightness adjusted. It is not your scan and shows no AI marking. R/L: the right/left side of the person scanned (radiological convention). Licence:",
       "topics": {
         "mri": [
           "MRI images",
-          "DWI and ADC are two kinds of MRI image that show how water moves in brain tissue. An area that has just lost its blood supply usually looks bright on DWI and dark on ADC, like the left part of both pictures. Your doctor reads them together with other images and information."
+          "In the acute stage, a brain infarct usually looks brighter on DWI and darker on the ADC map. Your doctor compares this with other information to assess it."
         ],
         "brain": [
           "3D brain",
@@ -179,15 +179,15 @@
         ],
         "color": [
           "Red area",
-          "The red area is what was marked on your scan for your doctor to review. Red only makes it easy to see; it is not a scale of how serious it is. If your doctor edited the area, the Summary says so."
+          "The red area on your 3D brain is the marked area; the illustration above has no marking. Red helps you see the marked area. The colour does not show how serious the illness is."
         ],
         "volume": [
           "Volume",
-          "Volume (mL) is an estimate of the size of the marked area; 1 mL is 1 cm³. This number alone does not tell how serious it is."
+          "Volume is an estimate of the size of the marked area, measured in mL (1 mL = 1 cm³). Severity cannot be judged from this number alone."
         ],
         "count": [
           "Number of areas",
-          "The number of areas is how many separate marked spots the program counted. It is not the number of strokes you have had."
+          "The number of areas is how many separate marked areas there are on the scan, not the number of strokes you have had."
         ]
       },
       "yours_volume": "On your result: about {volume} mL.",
