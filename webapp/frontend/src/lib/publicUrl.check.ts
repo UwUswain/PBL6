@@ -19,6 +19,9 @@ eq(publicOrigin(undefined, 'https://192.168.1.20'), null, 'an IP address')
 eq(publicOrigin(undefined, 'https://[::1]'), null, 'an IPv6 address')
 eq(publicOrigin(undefined, 'http://pbl6.example-tail.ts.net'), null, 'a public name over plain http')
 eq(publicOrigin('https://10.0.0.5', 'http://127.0.0.1'), null, 'neither is usable')
+// Cases from the old e2e/login_url_check.mjs guard, kept: whitespace, ports on IPs, CGNAT, a bare name, a placeholder.
+for (const v of ['   ', 'https://10.0.0.2:8443', 'https://100.101.102.103', 'https://webapp', 'https://<machine>.<tailnet>.ts.net', 'https://demo.example.ts.net/x?y=1#z'])
+  eq(publicOrigin(v, 'http://127.0.0.1'), v.startsWith('https://demo') ? 'https://demo.example.ts.net' : null, `PUBLIC_URL ${v}`)
 
 eq(publicLink('/', undefined, FUNNEL), `${FUNNEL}/`, 'result report QR: the home page')
 eq(publicLink(signInPath('bn-demo001'), undefined, FUNNEL), `${FUNNEL}/login?u=bn-demo001`, 'access slip QR')
