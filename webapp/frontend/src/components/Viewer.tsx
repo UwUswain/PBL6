@@ -1032,15 +1032,15 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
                         <td colSpan={many ? 5 : 4} className="small muted">
                           <span title={t('lesionSpanTip')}>{t('lesionSpan', { a: l.lo[2] + 1, b: l.hi[2] + 1, n: l.hi[2] - l.lo[2] + 1 })}</span>
                           {' · '}<span title={t('lesionBoxTip')}>{t('lesionBox', { x: box[0], y: box[1], z: box[2] })}</span>
+                          {' · '}<details>
+                            <summary title={t('lesionCentreTip')}>{t('lesionCentre')}</summary>
+                            {' '}{l.mm.map((v) => num(v, 1)).join('; ')}
+                          </details>
                           {regionsOk && l.codes && (
                             <span className="lesion-regions" title={t('lesionRegionsTip')}>
                               {lesionRegions(l)}{!atlasFitOk(stats!) && <> <span className="tag warn">{t(stats!.atlas_fit == null ? 'regionFitMissing' : 'regionFitLow')}</span></>}
                             </span>
                           )}
-                          <details>
-                            <summary title={t('lesionCentreTip')}>{t('lesionCentre')}</summary>
-                            {l.mm.map((v) => num(v, 1)).join('; ')}
-                          </details>
                         </td>
                       </tr>
                     </Fragment>

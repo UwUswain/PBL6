@@ -347,11 +347,13 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .lesion-list > .btn-small { margin-top: 8px; }
 .lesion-list tr:has(+ tr.lesion-more) td { border-bottom: 0; padding-bottom: 2px; }  /* a lesion and its detail line read as one row */
 .lesion-list tr.lesion-more td { padding-top: 0; }
-.lesion-list details { margin-top: 2px; } .lesion-list summary { cursor: pointer; width: fit-content; }
+.lesion-list details, .lesion-list summary { display: inline; } .lesion-list summary { cursor: pointer; }  /* coordinates stay on the detail line */
 .lesion-lr { margin: 0 0 6px; }
 .lesion-regions { display: block; color: var(--color-text-primary); }
 .atlas-fit { margin-bottom: 8px; } .atlas-fit p { margin: 0; } .atlas-fit p + p { margin-top: 2px; } .atlas-fit strong { font-variant-numeric: tabular-nums; }
-.atlas-table td:not(:first-child), .atlas-table th:not(:first-child) { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.atlas-table th, .atlas-table td { padding: 5px 6px; }  /* fits a 330 px panel (1024 px window), like the lesion list */
+.atlas-table td:not(:first-child) { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.atlas-table th:not(:first-child) { white-space: normal; text-align: right; }
 .atlas-bar { display: block; height: 4px; margin-top: 4px; background: var(--color-border); }  /* one neutral colour: a share, not a verdict */
 .atlas-bar i { display: block; height: 100%; background: var(--color-text-secondary); }
 .atlas-table tr.atlas-sub td:first-child { padding-left: 24px; }
