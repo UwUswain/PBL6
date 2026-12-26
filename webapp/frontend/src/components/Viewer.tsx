@@ -5,7 +5,7 @@ import { useBlocker } from 'react-router-dom'
 
 import { footprint, installBrush, MAX_BRUSH, outline, parseBrush, PLANE } from '../lib/brush'
 import { api, ApiError, fetchAuthed, type CaseDetail, type MaskStats, type MaskVersion, type Region } from '../lib/api'
-import { regionAnchors, regionKey, regionsOf, sameRegions } from '../lib/atlas'
+import { mmToVoxel, regionAnchors, regionKey, regionOfCode, regionsOf, sameRegions } from '../lib/atlas'
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
 import { axialSlices, boxMm, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
@@ -855,6 +855,13 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     } : null)
     return () => onRegionLocator?.(null)
   }, [regionsOk, lesions, onRegionLocator, goTo])
+  // Experiment: atlas region under the crosshair, only when the map matches this version (same rule as per-lesion names).
+  const crossRegion = (() => {
+    const map = regionsRef.current, at = loc && regionsOk && map ? mmToVoxel(loc.mm, map.hdr!.affine, map.hdr!.dims.slice(1, 4)) : null
+    if (!at || !map) return null
+    const code = (map.img as ArrayLike<number>)[at[0] + map.hdr!.dims[1] * (at[1] + map.hdr!.dims[2] * at[2])]
+    return code ? f.region({ ...regionOfCode(code), ml: 0, share: 0 }) : null  // 0: outside the patient's brain
+  })()
   const lesionRegions = (l: Lesion) => {
     const top = regionsOf(l.codes!, voxelMl).filter((r) => r.share >= 0.15).slice(0, 3)  // the rule of topRegions: 15%, at most 3
     return top.length ? top.map((r) => `${r.region ? f.region(r) : t('regionOutside')} ${Math.round(r.share * 100)}%`).join(' · ') : t('lesionRegionsSpread')
@@ -992,6 +999,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
             {t('locMm')} {loc.mm.map((v) => num(v, 1)).join('; ')}
             {loc.values.map(([m, v]) => ` · ${m.toUpperCase()} ${sig(v)}`).join('')}
             {loc.inMask !== undefined && ` · ${t('locMask')}: ${t(loc.inMask ? 'yes' : 'no')}`}
+            {crossRegion && <span className="loc-region" title={t('locRegionTip')}> · {t('locRegion')}: {crossRegion}{!atlasFitOk(stats!) && ` (${t('regionFitLow').toLowerCase()})`}</span>}
           </>}
         </span>
         <span className="status-note">{t('aiDisclaimer')}</span>
