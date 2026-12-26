@@ -36,6 +36,7 @@ const VI: Record<string, string> = {
   'Image not found': 'Không tìm thấy ảnh.',
   'Job not found': 'Không tìm thấy lượt chạy AI.',
   'Mask not found': 'Không tìm thấy mask.',
+  'No region map for this study': 'Ca chụp này chưa có bản đồ vùng atlas.',
   'No patient record': 'Tài khoản chưa gắn với hồ sơ bệnh nhân nào.',
   'Not uploaded': 'Chưa tải ảnh này lên.',
   'Patient not found': 'Không tìm thấy hồ sơ bệnh nhân.',

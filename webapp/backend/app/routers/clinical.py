@@ -678,6 +678,15 @@ def mask_file(mask_id: uuid.UUID, p: Principal = Depends(doctor), db: Session = 
     return send_mask(m.path, f"mask_v{m.version_no}.nii.gz")
 
 
+@router.get("/cases/{case_id}/regions/file")
+def regions_file(case_id: uuid.UUID, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
+    """The study's atlas region map (made by the AI run on the DWI grid; images are locked after it), for per-lesion regions."""
+    path = case_dir(_case(db, p, case_id).id) / "regions.nii.gz"
+    if not path.is_file():
+        raise HTTPException(404, "No region map for this study")
+    return FileResponse(path, media_type="application/gzip", filename="regions.nii.gz")
+
+
 @router.post("/cases/{case_id}/masks", response_model=MaskOut, status_code=201)
 def save_edited_mask(case_id: uuid.UUID, request: Request, file: UploadFile = File(...), note: str | None = Form(None),
                      p: Principal = Depends(doctor), db: Session = Depends(get_db)):

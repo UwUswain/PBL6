@@ -204,6 +204,24 @@ class ClinicalFlowTest(unittest.TestCase):
         queue = self.c.get("/api/v1/cases?status=awaiting_review", headers=self.doc_a).json()
         self.assertIn(cid, [c["id"] for c in queue])
 
+    def test_region_map_only_for_the_owner(self):
+        from app.storage import case_dir
+
+        _, case = self.new_case("PT-REGIONS")
+        url = f"/api/v1/cases/{case['id']}/regions/file"
+        self.assertEqual(self.c.get(url, headers=self.doc_a).status_code, 404)  # no AI run yet: no map
+        path = case_dir(uuid.UUID(case["id"])) / "regions.nii.gz"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"\x1f\x8b stands in for the worker's map")
+        r = self.c.get(url, headers=self.doc_a)
+        self.assertEqual((r.status_code, r.content), (200, path.read_bytes()))
+        self.assertEqual(self.c.get(url, headers=self.doc_b).status_code, 404)  # another doctor's study
+        self.assertEqual(self.c.get(url, headers=self.admin).status_code, 403)  # admins never see studies
+        self.assertEqual(self.c.get(url).status_code, 401)
+        self.assertEqual(self.c.get(f"/api/v1/cases/{uuid.uuid4()}/regions/file", headers=self.doc_a).status_code, 404)
+        self.assertEqual(self.c.post(f"/api/v1/cases/{case['id']}/delete", headers=self.doc_a, json={"reason": "test"}).status_code, 200)
+        self.assertEqual(self.c.get(url, headers=self.doc_a).status_code, 404)  # deleted study
+
     def test_case_idempotent_create_edit_delete_restore(self):
         pt, _ = self.new_case("PT-CASE")
         url = f"/api/v1/patients/{pt['id']}/cases"
