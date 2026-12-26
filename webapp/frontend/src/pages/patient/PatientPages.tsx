@@ -57,6 +57,55 @@ function regionLines(P: PatientText, r: Result): string[] {
   return lines
 }
 
+type Topic = keyof PatientText['guide']['topics']
+
+/** "How to read your result": static text and an illustration (public ISLES case, no mask), plus this result's own numbers when given. */
+function ReadingGuide({ stats }: { stats?: Result['stats'] }) {
+  const { lang } = useI18n()
+  const f = useFormat()
+  const G = (TEXT[lang] as PatientText).guide
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [topic, setTopic] = useState<Topic>('mri')
+  const yours = stats && (topic === 'volume' ? fill(G.yours_volume, { volume: f.num(stats.volume_ml, 1) })
+    : topic === 'count' ? fill(G.yours_count, { count: stats.lesion_count }) : '')
+  return (
+    <>
+      <button type="button" className="btn-small" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>{G.button}</button>
+      <dialog ref={dialog} className="reading-guide" aria-labelledby="guide-title">
+        <h2 id="guide-title">{G.title}</h2>
+        <p className="muted small">{G.lead}</p>
+        <figure>
+          <div className="guide-pair">
+            {(['dwi', 'adc'] as const).map((k) => (
+              <div key={k}>
+                <div className="guide-img">
+                  <img src={`/guide/${k}.webp`} width={320} height={375} alt={fill(G.figure_alt, { kind: k.toUpperCase() })} />
+                  <b className="rl rl-r" aria-hidden="true">R</b><b className="rl rl-l" aria-hidden="true">L</b>
+                </div>
+                <span>{G[`figure_${k}`]}</span>
+              </div>
+            ))}
+          </div>
+          <figcaption className="muted small">{G.credit} <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a> · <a href="https://doi.org/10.5281/zenodo.7153326" target="_blank" rel="noreferrer">Zenodo</a></figcaption>
+        </figure>
+        <div className="guide-topics">
+          {(Object.keys(G.topics) as Topic[]).map((k) => (
+            <button key={k} type="button" className="btn-small" aria-pressed={topic === k} aria-controls="guide-text" onClick={() => setTopic(k)}>{G.topics[k][0]}</button>
+          ))}
+        </div>
+        <div id="guide-text" className="guide-text" aria-live="polite">
+          <p>{G.topics[topic][1]}</p>
+          {yours && <p><strong>{yours}</strong></p>}
+        </div>
+        <div className="row-actions">
+          <Link to="/patient/learn">{G.learn} →</Link>
+          <button type="button" className="btn-primary" onClick={() => dialog.current?.close()}>{G.close}</button>
+        </div>
+      </dialog>
+    </>
+  )
+}
+
 /** No answer from the server (offline, timed out): api() reports it as status 0. */
 const offline = (e: unknown) => e instanceof ApiError && e.status === 0
 
@@ -71,6 +120,15 @@ export function PatientHome() {
     api<Result[]>('/me/results').then(setResults).catch((e) => setError(offline(e) ? t('errNetwork') : errText(e)))
   }
   useEffect(load, [])  // eslint-disable-line react-hooks/exhaustive-deps
+  const card = (r: Result, latest = false) => (
+    <Link key={r.case_id} className={latest ? 'result-card latest' : 'result-card'} to={`/patient/results/${r.case_id}`}>
+      {/* Never show the approval date as the scan date (#45 review): a missing scan date says so. */}
+      <strong>{r.study_date ? t('studyOn', { date: f.date(r.study_date) }) : t('noStudyDate')}</strong>
+      <span className="muted small">{t('reviewedBy', { name: r.doctor_name, time: f.when(r.approved_at) })}</span>
+      {latest && r.patient_note ? <span className="latest-note">{r.patient_note}</span> : r.patient_note && <span className="tag info">{t('hasNote')}</span>}
+      <span className="go">{t('openResult')} →</span>
+    </Link>
+  )
   return (
     <section className="patient-page">
       <h1>{t('patientHome')}</h1>
@@ -84,17 +142,14 @@ export function PatientHome() {
           </div>
         </div>
       ) : (
-        <div className="result-cards">
-          {results.map((r) => (
-            <Link key={r.case_id} className="result-card" to={`/patient/results/${r.case_id}`}>
-              {/* Never show the approval date as the scan date (#45 review): a missing scan date says so. */}
-              <strong>{r.study_date ? t('studyOn', { date: f.date(r.study_date) }) : t('noStudyDate')}</strong>
-              <span className="muted small">{t('reviewedBy', { name: r.doctor_name, time: f.when(r.approved_at) })}</span>
-              {r.patient_note && <span className="tag info">{t('hasNote')}</span>}
-              <span className="go">{t('openResult')} →</span>
-            </Link>
-          ))}
-        </div>
+        <>
+          {/* The API lists the newest approval first. */}
+          <h2>{t('latestResult')}</h2>
+          <div className="result-cards">{card(results[0], true)}</div>
+          {results.length > 1 && (<><h2>{t('earlierResults')}</h2><div className="result-cards">{results.slice(1).map((r) => card(r))}</div></>)}
+          <h2>{t('learnMore')}</h2>
+          <div className="row-actions"><ReadingGuide /><Link className="btn-small" to="/patient/learn">{t('navLearn')} →</Link></div>
+        </>
       )}
     </section>
   )
@@ -192,7 +247,7 @@ export function PatientResult() {
           <p className="notice">{P.limits[0]}</p>
         </div>
         <div className="result-brain">
-          <h2>{P.brain_title}</h2>
+          <div className="brain-head"><h2>{P.brain_title}</h2><ReadingGuide stats={r.stats} /></div>
           <p className="muted small">{P.brain_hint}</p>
           <Suspense fallback={<p className="muted">{t('loading')}</p>}>
             <PatientBrain key={r.approved_at} caseId={r.case_id} side={r.stats.hemisphere} />
