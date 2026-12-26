@@ -8,6 +8,9 @@ export interface Lesion {
   /** Centre in world mm (file affine). */
   mm: number[]
   side: Side | null
+  /** Smallest and largest voxel index on each axis of the file's grid: the lesion's bounding box. */
+  lo: [number, number, number]
+  hi: [number, number, number]
 }
 
 /** x (mm) of the brain's mid-plane: mean x of the non-zero voxels, same as web/inference.py midline_x. */
@@ -36,12 +39,16 @@ export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], aff
   for (let start = 0; start < seen.length; start++) {
     if (seen[start] || !(img[start] > 0)) continue
     let top = 0, n = 0, si = 0, sj = 0, sk = 0, left = 0
+    const lo: [number, number, number] = [nx, ny, nz], hi: [number, number, number] = [-1, -1, -1]
     stack[top++] = start
     seen[start] = 1
     while (top) {
       const v = stack[--top]
       const i = v % nx, j = Math.floor(v / nx) % ny, k = Math.floor(v / (nx * ny))
       n++; si += i; sj += j; sk += k
+      if (i < lo[0]) lo[0] = i; if (i > hi[0]) hi[0] = i
+      if (j < lo[1]) lo[1] = j; if (j > hi[1]) hi[1] = j
+      if (k < lo[2]) lo[2] = k; if (k > hi[2]) hi[2] = k
       if (midX !== null && ax[0] * i + ax[1] * j + ax[2] * k + ax[3] < midX) left++  // NIfTI world: +x is the patient's right
       for (let dk = -1; dk <= 1; dk++) {
         const z = k + dk
@@ -66,9 +73,16 @@ export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], aff
       center,
       mm: affine.slice(0, 3).map((r) => r[0] * center[0] + r[1] * center[1] + r[2] * center[2] + r[3]),
       side: midX === null ? null : share >= 0.9 ? 'left' : share <= 0.1 ? 'right' : 'both',
+      lo,
+      hi,
     })
   }
   return out.sort((p, q) => q.voxels - p.voxels)
+}
+
+/** Bounding box size in mm along the file's three voxel axes (not the largest diameter): voxels spanned x |spacing|. */
+export function boxMm(l: Lesion, spacing: number[]): number[] {
+  return [0, 1, 2].map((a) => (l.hi[a] - l.lo[a] + 1) * Math.abs(spacing[a]))
 }
 
 /**

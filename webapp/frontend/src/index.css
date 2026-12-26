@@ -345,6 +345,10 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .lesion-list th, .lesion-list td { padding: 5px 8px; }
 .lesion-list tr.active { background: color-mix(in srgb, var(--color-primary) 10%, transparent); }
 .lesion-list > .btn-small { margin-top: 8px; }
+.lesion-list tr:has(+ tr.lesion-more) td { border-bottom: 0; padding-bottom: 2px; }  /* a lesion and its detail line read as one row */
+.lesion-list tr.lesion-more td { padding-top: 0; }
+.lesion-list details { margin-top: 2px; } .lesion-list summary { cursor: pointer; width: fit-content; }
+.lesion-lr { margin: 0 0 6px; }
 .vw { grid-area: stage; position: relative; min-width: 0; outline-offset: -2px; background: var(--color-background); }
 .vw:focus-visible { outline: 2px solid var(--color-text-secondary); }
 .vw canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

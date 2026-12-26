@@ -1,5 +1,5 @@
 import { DRAG_MODE, Niivue, NVImage, SHOW_RENDER, type NiiVueLocation } from '@niivue/niivue'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useBlocker } from 'react-router-dom'
 
@@ -7,7 +7,7 @@ import { footprint, installBrush, MAX_BRUSH, outline, parseBrush, PLANE } from '
 import { api, ApiError, fetchAuthed, type CaseDetail, type MaskVersion } from '../lib/api'
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
-import { axialSlices, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
+import { axialSlices, boxMm, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
 import { toWL } from '../lib/windowing'
 
 export type Modality = 'dwi' | 'adc' | 'flair'
@@ -247,6 +247,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [lesionInfo, setLesionInfo] = useState({ index: -1, count: 0 })
   const [agree, setAgree] = useState<Agreement | null>(null)
   const [lesions, setLesions] = useState<Lesion[]>([])
+  const lesionPx = useRef([1, 1, 1])  // voxel spacing of the mask the lesions came from
   const [activeLesion, setActiveLesion] = useState(-1)
   const [allLesions, setAllLesions] = useState(false)
   const [wl, setWl] = useState<{ w: number; l: number } | null>(null)
@@ -462,6 +463,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           // Midline from DWI like the server; ADC shares its grid, FLAIR does not (length check).
           const brain = [cache.current.dwi, cache.current[bg]].find((v) => v && v.img!.length === m.img!.length)
           const mid = brain ? midlineX(brain.img as ArrayLike<number>, hdr.dims.slice(1, 4), hdr.affine) : null
+          lesionPx.current = [px[1], px[2], px[3]]
           setLesions(splitLesions(m.img as ArrayLike<number>, hdr.dims.slice(1, 4), hdr.affine, Math.abs(px[1] * px[2] * px[3]) / 1000, mid))
           setActiveLesion(-1)
           setAllLesions(false)
@@ -808,6 +810,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const spacing = nvRef.current?.volumes[0]?.pixDimsRAS, [across, up] = PLANE[plane]
   const brushInfo = `${brush.round ? t('brushDiameter', { s: brush.size, n: foot.length }) : `${brush.size} × ${brush.size} voxel`}${spacing ? ` · ${num(brush.size * spacing[across + 1], 1)} × ${num(brush.size * spacing[up + 1], 1)} mm` : ''}`
 
+  const totalMl = lesions.reduce((a, l) => a + l.ml, 0), many = lesions.length > 1
   const caption = (p: Panel, m: Modality) => (p === 'render' ? t('panel_render') : `${m.toUpperCase()} · ${p[0].toUpperCase()}${p.slice(1)}`)
   const pair = dual && !maxPanel  // both sides on screen
   const boxes: { key: string; panel: Panel; m: Modality; wl: typeof wl }[] = (maxPanel ? [maxPanel] : PANELS[view]).map((p) => ({ key: p, panel: p, m: bg, wl: p === 'axial' || maxPanel ? wl : null }))
@@ -956,21 +959,37 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           )}
           <div className="table-wrap">
             <table>
-              <thead><tr><th>#</th><th>mL</th><th>{t('lesionSide')}</th><th /></tr></thead>
+              <thead><tr><th>#</th><th>mL</th>{many && <th title={t('lesionShareTip')}>%</th>}<th>{t('lesionSide')}</th><th /></tr></thead>
               <tbody>
-                {(allLesions ? lesions : lesions.slice(0, 10)).map((l, i) => (
-                  <tr key={i} className={i === activeLesion ? 'active' : ''}>
-                    <td>{i + 1}</td>
-                    <td>{num(l.ml, 3)}</td>
-                    <td>{l.side ? t(`hemi_${l.side}` as Key) : '–'}</td>
-                    <td className="row-actions">
-                      <button type="button" className="btn-small" aria-pressed={i === activeLesion}
-                        onClick={() => { const nv = nvRef.current; if (nv) { goTo(nv, l.mm); setActiveLesion(i) } }}>
-                        {t('lesionGo')}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {(allLesions ? lesions : lesions.slice(0, 10)).map((l, i) => {
+                  const share = l.ml / totalMl, box = boxMm(l, lesionPx.current).map((v) => num(v, 1))
+                  return (
+                    <Fragment key={i}>
+                      <tr className={i === activeLesion ? 'active' : ''}>
+                        <td>{i + 1}</td>
+                        <td>{num(l.ml, 3)}</td>
+                        {many && <td>{share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`}</td>}
+                        <td>{l.side ? t(`hemi_${l.side}` as Key) : '–'}</td>
+                        <td className="row-actions">
+                          <button type="button" className="btn-small" aria-pressed={i === activeLesion}
+                            onClick={() => { const nv = nvRef.current; if (nv) { goTo(nv, l.mm); setActiveLesion(i) } }}>
+                            {t('lesionGo')}
+                          </button>
+                        </td>
+                      </tr>
+                      <tr className={`lesion-more${i === activeLesion ? ' active' : ''}`}>
+                        <td colSpan={many ? 5 : 4} className="small muted">
+                          <span title={t('lesionSpanTip')}>{t('lesionSpan', { a: l.lo[2] + 1, b: l.hi[2] + 1, n: l.hi[2] - l.lo[2] + 1 })}</span>
+                          {' · '}<span title={t('lesionBoxTip')}>{t('lesionBox', { x: box[0], y: box[1], z: box[2] })}</span>
+                          <details>
+                            <summary title={t('lesionCentreTip')}>{t('lesionCentre')}</summary>
+                            {l.mm.map((v) => num(v, 1)).join('; ')}
+                          </details>
+                        </td>
+                      </tr>
+                    </Fragment>
+                  )
+                })}
               </tbody>
             </table>
           </div>

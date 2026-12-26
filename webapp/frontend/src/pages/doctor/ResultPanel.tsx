@@ -68,6 +68,9 @@ export default function ResultPanel({ c, modelLabel, shown, approvedMask, defaul
       </div>
       {/* Hidden, not unmounted: the viewer fills the first tab. */}
       <div className="panel-body" role="tabpanel" id="panel-lesions" aria-labelledby="tab-lesions" hidden={tab !== 'lesions'}>
+        {s && !s.pending && !locked && s.lesion_count > 0 && s.left_ml != null && s.right_ml != null && (
+          <p className="lesion-lr small" title={t('lesionLRTip')}>{t('lesionLR', { r: f.num(s.right_ml), l: f.num(s.left_ml) })}</p>
+        )}
         <div ref={lesionSlot} />
         {locked && <p className="muted">{t('lesionsWhileEditing')}</p>}
       </div>

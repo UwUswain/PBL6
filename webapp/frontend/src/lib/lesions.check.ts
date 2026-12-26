@@ -1,5 +1,5 @@
 // Self-check for lesions.ts. Run: node src/lib/lesions.check.ts  (Node >= 23 runs TypeScript directly)
-import { axialSlices, largestSlice, midlineX, splitLesions } from './lesions.ts'
+import { axialSlices, boxMm, largestSlice, midlineX, splitLesions } from './lesions.ts'
 
 function eq(actual: unknown, expected: unknown, what: string) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what}: got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`)
@@ -26,6 +26,13 @@ eq(two.map((l) => l.voxels), [2, 1], 'sorted by size')
 eq(two[0].ml, 0.006, 'volume')
 eq(two[0].center, [0, 0.5, 0], 'centre voxel')
 eq(two.map((l) => l.side), ['left', 'right'], 'sides')
+
+// Bounding box per lesion, in voxels and in mm along the file's axes (negative spacing still gives a size).
+eq([two[0].lo, two[0].hi, two[1].lo, two[1].hi], [[0, 0, 0], [0, 1, 0], [5, 4, 3], [5, 4, 3]], 'bounding boxes')
+const diag = splitLesions(mask([1, 1, 1], [2, 2, 2], [3, 1, 3]), dims, eye, 1, null)[0]
+eq([diag.lo, diag.hi], [[1, 1, 1], [3, 2, 3]], 'box of a diagonal lesion')
+eq(boxMm(diag, [2, -1, 1.5]), [6, 2, 4.5], 'box in mm')
+eq(boxMm(two[1], [1, 1, 1]), [1, 1, 1], 'one voxel is one voxel wide')
 
 // A lesion straddling the midline.
 eq(splitLesions(mask([2, 0, 0], [3, 0, 0]), dims, eye, 1, 2.5)[0].side, 'both', 'both sides')
