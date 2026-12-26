@@ -1,5 +1,5 @@
 // Self-check for lesions.ts. Run: node src/lib/lesions.check.ts  (Node >= 23 runs TypeScript directly)
-import { axialSlices, boxMm, largestSlice, midlineX, splitLesions } from './lesions.ts'
+import { axialSlices, boxMm, componentMask, largestSlice, midlineX, splitLesions } from './lesions.ts'
 
 function eq(actual: unknown, expected: unknown, what: string) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what}: got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`)
@@ -69,4 +69,13 @@ eq(largestSlice(axialSlices(mask([1, 1, 0], [2, 1, 1], [3, 1, 1], [2, 2, 2]), di
 eq(largestSlice(axialSlices(mask([0, 0, 0], [0, 0, 1], [0, 0, 2], [0, 0, 3]), dims)), 1, 'tie: nearest z-centre then lower z')
 eq(largestSlice(axialSlices(mask([0, 0, 1], [0, 0, 2], [0, 0, 3]), dims)), 1, 'tie: middle slice')
 
+// Highlight: the seed's lesion and nothing else; its voxel count equals the split's.
+const three = mask([0, 0, 0], [1, 1, 1], [5, 4, 3], [4, 4, 3], [3, 0, 2])
+const parts = splitLesions(three, dims, eye, 1, null)
+for (const l of parts) {
+  const c = componentMask(three, dims, l.seed)
+  eq(c.reduce((a, v) => a + v, 0), l.voxels, `component of seed ${l.seed}: voxel count`)
+  eq(c.every((v, i) => !v || three[i] > 0), true, `component of seed ${l.seed}: inside the mask`)
+}
+eq(componentMask(three, dims, at(2, 2, 2)).some((v) => v), false, 'seed outside the mask: empty')
 console.log('lesions.check: all passed')
