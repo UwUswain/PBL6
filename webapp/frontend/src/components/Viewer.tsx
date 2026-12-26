@@ -8,7 +8,7 @@ import { api, ApiError, fetchAuthed, type CaseDetail, type MaskStats, type MaskV
 import { regionAnchors, regionKey, regionsOf, sameRegions } from '../lib/atlas'
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
-import { axialSlices, boxMm, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
+import { axialSlices, boxMm, componentMask, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
 import { toWL } from '../lib/windowing'
 import { atlasFitOk, useFormat } from '../pages/doctor/common'
 
@@ -567,6 +567,20 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       if (changed) n!.updateGLVolume()  // once: it rebuilds every overlay, which is slow on FLAIR's large grid
     }
   }, [showMask, opacity, loads, adcReady, editing, agree])
+
+  // Experiment: the lesion picked in the list drawn over the mask in another colour, on both sides of DWI | ADC. Off while
+  // editing (the drawing layer shows the mask), while comparing (the label map has its own colours) and with the mask hidden.
+  useEffect(() => {
+    const mask = maskRef.current, l = lesions[activeLesion]
+    const on = !!mask && !!l && !editing && !agree && showMask
+    const hl = on ? Object.assign(mask!.clone(), { name: `hl-${mask!.name}-${activeLesion}.nii`, opacity: 0.9 }) : null
+    if (hl) { hl.img = componentMask(mask!.img as ArrayLike<number>, mask!.hdr!.dims.slice(1, 4), l.seed); hl.colormap = 'blue' }
+    for (const n of [nvRef.current, adcRef.current]) {
+      if (!n?.volumes.length) continue
+      for (const v of n.volumes.filter((x) => x.name.startsWith('hl-'))) n.removeVolume(v)
+      if (hl) n.addVolume(n === nvRef.current ? hl : twin(hl, hl.opacity))
+    }
+  }, [activeLesion, lesions, editing, agree, showMask, loads, adcReady])
 
   // Editing starts once the DWI background is loaded: the drawing must share the mask's (DWI) grid.
   useEffect(() => {

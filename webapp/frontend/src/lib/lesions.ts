@@ -11,6 +11,8 @@ export interface Lesion {
   /** Smallest and largest voxel index on each axis of the file's grid: the lesion's bounding box. */
   lo: [number, number, number]
   hi: [number, number, number]
+  /** Flat index of one of its voxels, to pick the lesion out again (componentMask). */
+  seed: number
   /** Voxels per atlas region code, when a region map on the same grid was given. */
   codes?: Map<number, number>
 }
@@ -80,10 +82,29 @@ export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], aff
       side: midX === null ? null : share >= 0.9 ? 'left' : share <= 0.1 ? 'right' : 'both',
       lo,
       hi,
+      seed: start,
       ...(codes && { codes }),
     })
   }
   return out.sort((p, q) => q.voxels - p.voxels)
+}
+
+/** The 26-connected lesion holding voxel `seed`, as a 0/1 volume of the same grid (x fastest). */
+export function componentMask(img: ArrayLike<number>, [nx, ny, nz]: number[], seed: number): Uint8Array {
+  const out = new Uint8Array(nx * ny * nz)
+  if (!(img[seed] > 0)) return out
+  const stack = [seed]
+  out[seed] = 1
+  while (stack.length) {
+    const v = stack.pop()!, i = v % nx, j = Math.floor(v / nx) % ny, k = Math.floor(v / (nx * ny))
+    for (let dk = -1; dk <= 1; dk++) for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const x = i + di, y = j + dj, z = k + dk
+      if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) continue
+      const w = (z * ny + y) * nx + x
+      if (!out[w] && img[w] > 0) { out[w] = 1; stack.push(w) }
+    }
+  }
+  return out
 }
 
 /** Bounding box size in mm along the file's three voxel axes (not the largest diameter): voxels spanned x |spacing|. */
