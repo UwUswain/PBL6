@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { api, downloadFile, type CaseDetail, type MaskVersion } from '../../lib/api'
 import { topRegions } from '../../lib/atlas'
 import { useI18n, type Key } from '../../lib/i18n'
-import { RegionTable, useFormat } from './common'
+import AtlasPanel from './AtlasPanel'
+import { useFormat } from './common'
 
 const TABS = ['lesions', 'versions', 'atlas'] as const
 
@@ -90,7 +91,7 @@ export default function ResultPanel({ c, modelLabel, shown, approvedMask, defaul
         )}
       </div>
       <div className="panel-body" role="tabpanel" id="panel-atlas" aria-labelledby="tab-atlas" hidden={tab !== 'atlas'}>
-        {s?.regions ? <RegionTable stats={s} /> : <p className="muted">{t(s?.pending ? 'pendingStats' : 'noRegions')}</p>}
+        {s?.regions ? <AtlasPanel stats={s} /> : <p className="muted">{t(s?.pending ? 'pendingStats' : 'noRegions')}</p>}
       </div>
 
       <footer className="panel-foot">

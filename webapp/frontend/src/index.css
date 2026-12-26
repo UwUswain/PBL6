@@ -349,6 +349,12 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .lesion-list tr.lesion-more td { padding-top: 0; }
 .lesion-list details { margin-top: 2px; } .lesion-list summary { cursor: pointer; width: fit-content; }
 .lesion-lr { margin: 0 0 6px; }
+.atlas-fit { margin-bottom: 8px; } .atlas-fit p { margin: 0; } .atlas-fit p + p { margin-top: 2px; } .atlas-fit strong { font-variant-numeric: tabular-nums; }
+.atlas-table td:not(:first-child), .atlas-table th:not(:first-child) { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.atlas-bar { display: block; height: 4px; margin-top: 4px; background: var(--color-border); }  /* one neutral colour: a share, not a verdict */
+.atlas-bar i { display: block; height: 100%; background: var(--color-text-secondary); }
+.atlas-table tr.atlas-sub td:first-child { padding-left: 24px; }
+.atlas-method { margin-top: 8px; } .atlas-method summary { cursor: pointer; width: fit-content; } .atlas-method p { margin: 4px 0 0; }
 .vw { grid-area: stage; position: relative; min-width: 0; outline-offset: -2px; background: var(--color-background); }
 .vw:focus-visible { outline: 2px solid var(--color-text-secondary); }
 .vw canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
