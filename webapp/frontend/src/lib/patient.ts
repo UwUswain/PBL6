@@ -1,7 +1,7 @@
 /** Avatar letters: first letter of the first and last word, upper case, without Vietnamese marks (Đ → D).
- *  '' when the name has no letters, so the page shows the person icon instead. */
+ *  A leading title such as "BS." is skipped. '' when the name has no letters, so the page shows the person icon instead. */
 export function initials(name: string | null | undefined): string {
-  const [first = '', ...rest] = (name ?? '').normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'D').toUpperCase().match(/\p{L}+/gu) ?? []
+  const [first = '', ...rest] = (name ?? '').replace(/^(\s*\p{L}{1,4}\.)+/u, '').normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'D').toUpperCase().match(/\p{L}+/gu) ?? []
   return first.charAt(0) + (rest.pop() ?? '').charAt(0)
 }
 

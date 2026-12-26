@@ -15,6 +15,7 @@ import ChangePasswordPage from './pages/ChangePasswordPage'
 import LoginPage from './pages/LoginPage'
 import { Message } from './pages/SimplePages'
 import CasePage from './pages/doctor/CasePage'
+import { DoctorGuide, DoctorProfile } from './pages/doctor/AccountPages'
 import CasesPage from './pages/doctor/CasesPage'
 import PatientPage from './pages/doctor/PatientPage'
 import PatientsPage from './pages/doctor/PatientsPage'
@@ -42,6 +43,8 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="/doctor/cases" element={<Guard roles={['doctor']}><CasesPage /></Guard>} />
       <Route path="/doctor/cases/:id" element={<Guard roles={['doctor']}><CasePage /></Guard>} />
       <Route path="/doctor/review" element={<Guard roles={['doctor']}><ReviewPage /></Guard>} />
+      <Route path="/doctor/profile" element={<Guard roles={['doctor']}><DoctorProfile /></Guard>} />
+      <Route path="/doctor/guide" element={<Guard roles={['doctor']}><DoctorGuide /></Guard>} />
       <Route path="/patient" element={<Guard roles={['patient']}><PatientHome /></Guard>} />
       <Route path="/patient/learn" element={<Guard roles={['patient']}><Suspense fallback={null}><LearnPage /></Suspense></Guard>} />
       <Route path="/patient/profile" element={<Guard roles={['patient']}><PatientProfile /></Guard>} />
