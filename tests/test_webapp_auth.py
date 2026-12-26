@@ -130,6 +130,25 @@ class AuthFlowTest(unittest.TestCase):
         self.assertEqual(a.post("/api/v1/auth/refresh").status_code, 200)  # the device that changed it stays signed in
         self.login(self.client(), "two.devices", "First-Pass-1234", status=401)
 
+    def test_login_username_trimmed_and_case_free_password_exact(self):
+        """Username: outer spaces dropped and case ignored (it is stored lower-case, no spaces allowed).
+        Password: checked exactly as typed, never trimmed."""
+        admin = self.bearer(self.admin_token())
+        temp = self.client().post("/api/v1/admin/users", headers=admin, json={
+            "username": "space.check", "display_name": "Space", "role": "doctor"}).json()["temporary_password"]
+        for typed in ("space.check", " space.check", "space.check ", "\t space.check  ", "SPACE.Check"):
+            self.assertEqual(self.login(self.client(), typed, temp)["user"]["username"], "space.check", repr(typed))
+        try:
+            self.login(self.client(), "space. check", temp, status=401)
+            self.login(self.client(), "space.check", temp + " ", status=401)
+            self.login(self.client(), "space.check", " " + temp, status=401)
+        finally:  # these failures share the test client's address: keep them out of the per-address rate limit
+            from app.db import SessionLocal
+            from app.models import LoginAttempt
+            with SessionLocal() as db:
+                db.query(LoginAttempt).filter(LoginAttempt.username.in_(["space.check", "space. check"])).delete()
+                db.commit()
+
     def test_wrong_password_and_rate_limit(self):
         c = self.client()
         r = c.post("/api/v1/auth/login", json={"username": "ghost-user", "password": "nope"})
