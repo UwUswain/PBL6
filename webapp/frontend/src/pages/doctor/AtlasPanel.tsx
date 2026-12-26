@@ -26,13 +26,14 @@ export default function AtlasPanel({ stats, onLocate }: { stats: MaskStats; onLo
   return (
     <div className="atlas-panel">
       <div className="atlas-fit">
-        <p><span>{t('atlasFit')}</span> <strong>{fit == null ? t('atlasFitNone') : f.num(fit)}</strong>
+        <p><span>{t('atlasFit')}</span> <strong>{fit == null ? t('atlasFitNone') : f.num(fit, 3)}</strong>{/* 3 decimals: 0.796 must not read as 0.8 next to a low-fit warning */}
           {!atlasFitOk(stats) && <> <span className="tag warn">{t(fit == null ? 'regionFitMissing' : 'regionFitLow')}</span></>}</p>
         <p className="small muted">{t('atlasFitNote')}</p>
       </div>
       <table className="atlas-table">
         <thead><tr><th>{t('brainRegion')}</th><th>{t('volume')}</th><th>%</th>{onLocate && <th />}</tr></thead>
         <tbody>
+          {!major.length && !minor.length && !outside && <tr><td colSpan={onLocate ? 4 : 3} className="muted">{t('atlasEmpty')}</td></tr>}
           {major.map((r) => row(r))}
           {minor.length > 0 && (
             <tr className="muted">

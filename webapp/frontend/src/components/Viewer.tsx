@@ -1007,6 +1007,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           )}
           {(regionMap === 'grid' || (regionMap === 'ok' && stats?.regions && !stats.pending && !regionsOk)) && <p className="small warn" role="status">{t('lesionRegionsMismatch')}</p>}
           {regionMap === 'error' && <p className="small muted" role="status">{t('lesionRegionsError')}</p>}
+          {regionMap === 'none' && !!stats?.regions?.length && <p className="small muted" role="status">{t('lesionRegionsNoMap')}</p>}
           <div className="table-wrap">
             <table>
               <thead><tr><th>#</th><th>mL</th>{many && <th title={t('lesionShareTip')}>%</th>}<th>{t('lesionSide')}</th><th /></tr></thead>
