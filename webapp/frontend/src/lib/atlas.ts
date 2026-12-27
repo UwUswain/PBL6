@@ -24,6 +24,20 @@ export function regionOfCode(code: number): Pick<Region, 'region' | 'side'> {
   return { region, side: region === 'brainstem' ? null : code > 10 ? 'right' : 'left' }
 }
 
+/** World mm -> nearest voxel of a grid with this affine (rows of a 4 x 4), or null outside the dims. */
+export function mmToVoxel(mm: number[], affine: number[][], dims: number[]): [number, number, number] | null {
+  const [[a, b, c, x], [d, e, f, y], [g, h, k, z]] = affine
+  const det = a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g)
+  if (!det) return null
+  const [p, q, r] = [mm[0] - x, mm[1] - y, mm[2] - z]
+  const v = [
+    (p * (e * k - f * h) - b * (q * k - f * r) + c * (q * h - e * r)) / det,
+    (a * (q * k - f * r) - p * (d * k - f * g) + c * (d * r - q * g)) / det,
+    (a * (e * r - q * h) - b * (d * r - q * g) + p * (d * h - e * g)) / det,
+  ].map(Math.round) as [number, number, number]
+  return v.every((n, i) => n >= 0 && n < dims[i]) ? v : null
+}
+
 export const regionKey = (r: Pick<Region, 'region' | 'side'>) => `${r.region ?? ''}|${r.side ?? ''}`
 const KEYS = Array.from({ length: 256 }, (_, c) => regionKey(regionOfCode(c)))  // the map is uint8
 

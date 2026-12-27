@@ -5,10 +5,10 @@ import { useBlocker } from 'react-router-dom'
 
 import { footprint, installBrush, MAX_BRUSH, outline, parseBrush, PLANE } from '../lib/brush'
 import { api, ApiError, fetchAuthed, type CaseDetail, type MaskStats, type MaskVersion, type Region } from '../lib/api'
-import { regionAnchors, regionKey, regionsOf, sameRegions } from '../lib/atlas'
+import { mmToVoxel, regionAnchors, regionKey, regionOfCode, regionsOf, sameRegions } from '../lib/atlas'
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
-import { axialSlices, boxMm, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
+import { axialSlices, boxMm, componentMask, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
 import { toWL } from '../lib/windowing'
 import { atlasFitOk, useFormat } from '../pages/doctor/common'
 
@@ -271,7 +271,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [wl, setWl] = useState<{ w: number; l: number } | null>(null)
   const [adcWl, setAdcWl] = useState<{ w: number; l: number } | null>(null)
   const [editing, setEditing] = useState(false)
-  const [tool, setTool] = useState<'draw' | 'erase'>('draw')
+  const [tool, setTool] = useState<'draw' | 'erase' | 'lesion'>('draw')
+  const [lesionMiss, setLesionMiss] = useState(false)
   const brushKey = `viewer-brush:${userId}`
   const [brush, setBrush] = useState(() => { try { return parseBrush(localStorage.getItem(brushKey)) } catch { return parseBrush(null) } })
   const foot = useMemo(() => footprint(brush), [brush])
@@ -568,6 +569,20 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     }
   }, [showMask, opacity, loads, adcReady, editing, agree])
 
+  // Experiment: the lesion picked in the list drawn over the mask in another colour, on both sides of DWI | ADC. Off while
+  // editing (the drawing layer shows the mask), while comparing (the label map has its own colours) and with the mask hidden.
+  useEffect(() => {
+    const mask = maskRef.current, l = lesions[activeLesion]
+    const on = !!mask && !!l && !editing && !agree && showMask
+    const hl = on ? Object.assign(mask!.clone(), { name: `hl-${mask!.name}-${activeLesion}.nii`, opacity: 0.9 }) : null
+    if (hl) { hl.img = componentMask(mask!.img as ArrayLike<number>, mask!.hdr!.dims.slice(1, 4), l.seed); hl.colormap = 'blue' }
+    for (const n of [nvRef.current, adcRef.current]) {
+      if (!n?.volumes.length) continue
+      for (const v of n.volumes.filter((x) => x.name.startsWith('hl-'))) n.removeVolume(v)
+      if (hl) n.addVolume(n === nvRef.current ? hl : twin(hl, hl.opacity))
+    }
+  }, [activeLesion, lesions, editing, agree, showMask, loads, adcReady])
+
   // Editing starts once the DWI background is loaded: the drawing must share the mask's (DWI) grid.
   useEffect(() => {
     const nv = nvRef.current
@@ -582,7 +597,34 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const nv = nvRef.current
     if (!nv || !editing) return
     nv.setPenValue(tool === 'erase' ? 0 : 1, false)
+    if (nv.drawBitmap) nv.setDrawingEnabled(tool !== 'lesion')  // a click then only moves the crosshair
+    setLesionMiss(false)
   }, [tool, editing, liveMl === null])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Erase the whole lesion (26-connected part of the drawing) under a click, as one undo step. */
+  const eraseLesion = useCallback((e: MouseEvent) => {
+    const nv = nvRef.current, d = nv?.drawBitmap, dims = nv?.back?.dims, r = nv?.canvas?.getBoundingClientRect()  // dims: the drawing's (RAS) grid
+    if (!nv || !d || !dims || !r) return
+    // from the click itself: NiiVue moves the crosshair only when it next draws, after this handler
+    const frac = nv.canvasPos2frac([(e.clientX - r.left) * nv.uiData.dpr!, (e.clientY - r.top) * nv.uiData.dpr!])
+    const [x, y, z] = frac[0] < 0 ? [-1, -1, -1] : nv.frac2vox(frac)  // -1: not on a 2D slice (e.g. the 3D view)
+    const part = componentMask(d, dims.slice(1, 4), x < 0 ? -1 : x + dims[1] * (y + dims[2] * z))
+    let n = 0
+    for (let i = 0; i < d.length; i++) if (part[i]) { d[i] = 0; n++ }
+    setLesionMiss(!n)
+    if (!n) return
+    nv.drawAddUndoBitmap()
+    nv.refreshDrawing(true)
+    updateLive()
+  }, [updateLive])
+
+  useEffect(() => {
+    const c = nvRef.current?.canvas
+    if (!editing || saving || tool !== 'lesion' || !c) return
+    const up = (e: MouseEvent) => { if (e.button === 0) eraseLesion(e) }
+    c.addEventListener('mouseup', up)
+    return () => c.removeEventListener('mouseup', up)
+  }, [editing, saving, tool, eraseLesion])
 
   useEffect(() => {
     drawOutline()
@@ -855,6 +897,13 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     } : null)
     return () => onRegionLocator?.(null)
   }, [regionsOk, lesions, onRegionLocator, goTo])
+  // Experiment: atlas region under the crosshair, only when the map matches this version (same rule as per-lesion names).
+  const crossRegion = (() => {
+    const map = regionsRef.current, at = loc && regionsOk && map ? mmToVoxel(loc.mm, map.hdr!.affine, map.hdr!.dims.slice(1, 4)) : null
+    if (!at || !map) return null
+    const code = (map.img as ArrayLike<number>)[at[0] + map.hdr!.dims[1] * (at[1] + map.hdr!.dims[2] * at[2])]
+    return code ? f.region({ ...regionOfCode(code), ml: 0, share: 0 }) : null  // 0: outside the patient's brain
+  })()
   const lesionRegions = (l: Lesion) => {
     const top = regionsOf(l.codes!, voxelMl).filter((r) => r.share >= 0.15).slice(0, 3)  // the rule of topRegions: 15%, at most 3
     return top.length ? top.map((r) => `${r.region ? f.region(r) : t('regionOutside')} ${Math.round(r.share * 100)}%`).join(' · ') : t('lesionRegionsSpread')
@@ -920,6 +969,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
             <div className="seg" role="radiogroup" aria-label={t('editTool')}>
               <button type="button" role="radio" aria-checked={tool === 'draw'} onClick={() => setTool('draw')}>{t('toolDraw')}</button>
               <button type="button" role="radio" aria-checked={tool === 'erase'} onClick={() => setTool('erase')}>{t('toolErase')}</button>
+              <button type="button" role="radio" aria-checked={tool === 'lesion'} title={t('toolLesionTip')} onClick={() => setTool('lesion')}>{t('toolLesion')}</button>
             </div>
             <div className="seg" role="radiogroup" aria-label={t('brushShape')}>
               <button type="button" role="radio" aria-checked={!brush.round} onClick={() => setBrush({ ...brush, round: false })}>{t('brushSquare')}</button>
@@ -933,6 +983,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
             <strong className="live">{liveMl === null ? t('loading') : t('editLive', { v: num(liveMl) })}</strong>
             {base?.label && <span className="small">{t('editFrom', { v: base.label })}</span>}
             {dirty && <span className="dirty small">{t('unsaved')}</span>}
+            {tool === 'lesion' && lesionMiss && <span className="small" role="status">{t('toolLesionMiss')}</span>}
             <input className="edit-note" placeholder={t('editNote')} aria-label={t('editNote')} value={note} maxLength={1000} disabled={saving} onChange={(e) => setNote(e.target.value)} />
             <button type="button" className="btn-primary" onClick={saveEdit} disabled={saving || liveMl === null || saveBlocked}>{saving ? t('saving') : t('saveEdit')}</button>
             <button type="button" className="btn-small" onClick={cancelEditing} disabled={saving}>{t('cancel')}</button>
@@ -992,6 +1043,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
             {t('locMm')} {loc.mm.map((v) => num(v, 1)).join('; ')}
             {loc.values.map(([m, v]) => ` · ${m.toUpperCase()} ${sig(v)}`).join('')}
             {loc.inMask !== undefined && ` · ${t('locMask')}: ${t(loc.inMask ? 'yes' : 'no')}`}
+            {crossRegion && <span className="loc-region" title={t('locRegionTip')}> · {t('locRegion')}: {crossRegion}{!atlasFitOk(stats!) && ` (${t('regionFitLow').toLowerCase()})`}</span>}
           </>}
         </span>
         <span className="status-note">{t('aiDisclaimer')}</span>

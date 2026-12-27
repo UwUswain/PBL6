@@ -1,5 +1,5 @@
 // Self-check: node src/lib/atlas.check.ts. Which warning goes with the region names under a version.
-import { atlasRows, regionAnchors, regionKey, regionOfCode, regionsOf, sameRegions, topRegions } from './atlas.ts'
+import { atlasRows, mmToVoxel, regionAnchors, regionKey, regionOfCode, regionsOf, sameRegions, topRegions } from './atlas.ts'
 import type { MaskStats, Region } from './api'
 
 const eq = (got: unknown, want: unknown, what: string) => { if (got !== want) throw new Error(`${what}: got ${got}, want ${want}`) }
@@ -54,4 +54,12 @@ eq(JSON.stringify(anc.get('thalamus|right')), JSON.stringify([0, 1, 0]), 'C-shap
 eq(JSON.stringify(anc.get('frontal|left')), JSON.stringify([4, 1, 0]), 'single voxel')
 eq(anc.size, 2, 'one anchor per region present in the mask')
 for (const [k, [i, j]] of anc) eq(img[at2(i, j)] === 1 && regionKey(regionOfCode(codes[at2(i, j)])) === k, true, `anchor of ${k} inside mask and region`)
+
+// Crosshair mm -> voxel of the region map: inverse of the affine, rounded; outside the grid -> null.
+const aff = [[-2, 0, 0, 90], [0, 2, 0, -126], [0, 0, 2, -72], [0, 0, 0, 1]]
+eq(JSON.stringify(mmToVoxel([90 - 2 * 10, -126 + 2 * 20, -72 + 2 * 30], aff, [91, 109, 91])), JSON.stringify([10, 20, 30]), 'inverse of a flipped affine')
+eq(JSON.stringify(mmToVoxel([90 - 2 * 10 - 0.9, -126 + 2 * 20 + 0.9, -72 + 60], aff, [91, 109, 91])), JSON.stringify([10, 20, 30]), 'rounds to the nearest voxel')
+eq(mmToVoxel([200, 0, 0], aff, [91, 109, 91]), null, 'outside the grid')
+const rot = [[0, -1, 0, 5], [1, 0, 0, -3], [0, 0, 3, 1], [0, 0, 0, 1]]
+eq(JSON.stringify(mmToVoxel([5 - 7, -3 + 4, 1 + 3 * 2], rot, [20, 20, 20])), JSON.stringify([4, 7, 2]), 'rotated axes')
 console.log('atlas.check OK')
