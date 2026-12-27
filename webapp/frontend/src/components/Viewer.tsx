@@ -963,7 +963,6 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     } : null)
     return () => onRegionLocator?.(null)
   }, [regionsOk, lesions, onRegionLocator, goTo])
-  // Experiment: atlas region under the crosshair, only when the map matches this version (same rule as per-lesion names).
   // While editing, the mask under the crosshair is the draft (NiiVue reports the saved mask layer, which edits do not touch).
   const inMask = (() => {
     const nv = nvRef.current, d = nv?.drawBitmap, dims = nv?.back?.dims
@@ -972,6 +971,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     return x >= 0 && y >= 0 && z >= 0 && x < dims[1] && y < dims[2] && z < dims[3] ? d[x + dims[1] * (y + dims[2] * z)] > 0 : false
   })()
   const miss = editing && tool === 'lesion' && !!lesionMiss  // in the status bar: in the toolbar it reflowed the picture
+  // Experiment: atlas region under the crosshair, only when the map matches this version (same rule as per-lesion names).
   const crossRegion = (() => {
     const map = regionsRef.current, at = loc && regionsOk && map ? mmToVoxel(loc.mm, map.hdr!.affine, map.hdr!.dims.slice(1, 4)) : null
     if (!at || !map) return null
