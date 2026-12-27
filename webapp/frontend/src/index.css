@@ -855,27 +855,29 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .land-lightbox img.wide { width: 960px; max-width: none; }  /* a wide screenshot is unreadable at 360 px: show it larger and let the visitor pan */
 }
 
-/* Account access slip (handed over with the result report). Paper colours in every theme: it is printed or shown to be scanned. */
-.access-slip { --slip-ink: #0f1b2d; color: var(--slip-ink); background: #fff; font-size: 15px; line-height: 1.45; }
-.access-slip p, .access-slip dl, .access-slip ol { margin: 0; }
+/* Account access slip (handed over with the result report). Paper colours in every theme: it is printed or shown to be scanned.
+   On screen it stays large (scanned from a projector); on paper it is 210 x 99 mm, the top third of an A4 sheet, to cut off. */
+.access-slip { --slip-ink: #0f1b2d; --slip-soft: #44516a; color: var(--slip-ink); background: #fff; font-size: 15px; line-height: 1.4; }
+.access-slip p, .access-slip dl { margin: 0; }
 .slip-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 2px solid var(--slip-ink); }
 .slip-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; }
 .slip-title { font-size: 20px; text-transform: uppercase; letter-spacing: .02em; text-align: right; }
-.slip-who { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 20px; padding: 10px 0; border-bottom: 1px solid #c5ccd8; }
-.slip-who dt, .slip-label { font-size: 12px; color: #44516a; text-transform: uppercase; letter-spacing: .03em; }
+.slip-who { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 20px; padding: 8px 0; border-bottom: 1px solid #c5ccd8; }
+.slip-who > div { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.slip-who dt { flex: none; color: var(--slip-soft); }
+.slip-who dt::after { content: ":"; }
 .slip-who dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-.slip-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; padding: 14px 0; }
-.slip-qr { margin: 0; display: grid; justify-items: center; gap: 6px; }
+.slip-label { font-size: 12px; color: var(--slip-soft); text-transform: uppercase; letter-spacing: .03em; }
+.slip-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px; align-items: center; padding: 12px 0; }
+.slip-qr { margin: 0; display: grid; justify-items: center; gap: 4px; }
 .slip-qr figcaption { font-size: 14px; font-weight: 600; }
 .slip-qr svg { display: block; width: min(42dvh, 300px); height: auto; aspect-ratio: 1; }
 .slip-noqr { max-width: 220px; padding: 10px; border: 1px dashed #8a5a00; color: #6b4600; font-size: 13px; }
 .slip-cred { display: grid; gap: 2px; }
 .slip-mono { font: 700 22px ui-monospace, Consolas, monospace; overflow-wrap: anywhere; margin-bottom: 8px !important; }
 .slip-pass { font-size: clamp(26px, 4.2vw, 44px); letter-spacing: .06em; padding: 6px 10px; border: 2px solid var(--slip-ink); border-radius: 6px; width: fit-content; max-width: 100%; user-select: all; }
-.slip-small { font-size: 13px; color: #44516a; }
-.slip-steps { padding: 10px 0 6px 22px !important; border-top: 1px solid #c5ccd8; display: grid; gap: 2px; }
-.slip-url { padding-bottom: 8px; font-size: 14px; color: #44516a; overflow-wrap: anywhere; }
-.slip-privacy { padding-top: 8px; border-top: 1px solid #c5ccd8; font-size: 13px; font-weight: 600; }
+.slip-small { font-size: 13px; color: var(--slip-soft); }
+.slip-url { padding-top: 8px; border-top: 1px solid #c5ccd8; overflow-wrap: anywhere; }
 .slip-view { max-width: min(1100px, 100vw); width: 100%; max-height: 100dvh; padding: clamp(14px, 3vw, 36px); background: #fff; color: #0f1b2d; border: 0; overflow-y: auto; }
 .slip-view-actions { justify-content: flex-end; margin-top: 12px; }
 .print-slip { display: none; }
@@ -885,12 +887,25 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .slip-head { flex-wrap: wrap; }
   .slip-title { text-align: left; }
 }
+@page slip { size: A4; margin: 0; }  /* the slip only: the result report keeps its own page margins */
 @media print {
   /* Only while "Print slip" runs: the page, its dialogs and the password box stay off the paper. */
   html.printing-slip body > :not(.print-slip) { display: none !important; }
-  html.printing-slip .print-slip { display: block; }
-  .print-slip .access-slip { font-size: 11pt; max-width: 180mm; }
-  .print-slip .slip-qr svg { width: 45mm; }
-  .print-slip .slip-pass { font-size: 22pt; }
+  html.printing-slip .print-slip { display: block; page: slip; }
+  .print-slip .access-slip { --slip-ink: #000; --slip-soft: #333; box-sizing: border-box; width: 210mm; height: 99mm; padding: 6mm 10mm; overflow: hidden;
+    font-size: 10pt; border-bottom: .3mm dashed #777; }  /* dashed bottom edge: where to cut */
+  .print-slip .slip-head { padding-bottom: 2mm; border-bottom-width: .5mm; }
+  .print-slip .slip-brand { font-size: 13pt; }
+  .print-slip .slip-brand img { width: 7mm; height: 7mm; }
+  .print-slip .slip-title { font-size: 14pt; }
+  .print-slip .slip-who { padding: 1.5mm 0; gap: 1mm 8mm; }
+  .print-slip .slip-main { padding: 2mm 0; gap: 8mm; }
+  .print-slip .slip-qr svg { width: 38mm; }  /* the 4-module quiet zone is inside these 38 mm */
+  .print-slip .slip-qr figcaption { font-size: 9pt; }
+  .print-slip .slip-label { font-size: 7.5pt; }
+  .print-slip .slip-mono { font-size: 13pt; margin-bottom: 2mm !important; }
+  .print-slip .slip-pass { font-size: 23pt; padding: 1.5mm 3mm; border-width: .4mm; }
+  .print-slip .slip-small { font-size: 8.5pt; }
+  .print-slip .slip-url { padding-top: 2mm; }
 }
 .slip-switch { display: grid; gap: 10px; margin-top: 12px; }

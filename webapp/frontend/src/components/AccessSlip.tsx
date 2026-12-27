@@ -14,7 +14,8 @@ export type SlipData = {
   issuedAt: string
 }
 
-/** The paper handed over with the result report: who it is for, where to sign in, the temporary password.
+/** The paper handed over with the result report (printed 210 x 99 mm, the top third of an A4 sheet): who it is for,
+ *  where to sign in, the temporary password.
  *  No result and no clinical data; the QR holds the sign-in address and the username only, never the password. */
 function Slip({ data }: { data: SlipData }) {
   const { t, lang } = useI18n()
@@ -47,13 +48,7 @@ function Slip({ data }: { data: SlipData }) {
           <p className="slip-small">{t('slipDashes')}</p>
         </div>
       </div>
-      <ol className="slip-steps">
-        <li>{t(link ? 'slipStep1' : 'slipStep1NoQr')}</li>
-        <li>{t(link ? 'slipStep2' : 'slipStep2NoQr')}</li>
-        <li>{t('slipStep3')}</li>
-      </ol>
-      {origin && <p className="slip-url">{t('slipFallback', { url: origin })}</p>}
-      <p className="slip-privacy">{t('slipPrivacy')}</p>
+      {origin && <p className="slip-url">{t('slipLink')} <b>{origin}</b></p>}
     </article>
   )
 }
