@@ -9,6 +9,7 @@ import { mmToVoxel, regionAnchors, regionKey, regionOfCode, regionsOf, sameRegio
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
 import { axialSlices, boxMm, componentMask, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
+import { installUndo, undoHistory } from '../lib/undo'
 import { toWL } from '../lib/windowing'
 import { atlasFitOk, useFormat } from '../pages/doctor/common'
 
@@ -194,6 +195,19 @@ function setMouse(nv: Niivue | null, pen: boolean) {
   })
 }
 
+/** Left clicks on the canvas that ended where they began: a drag moves the crosshair, pans, windows or turns the 3D view. */
+function onStillClick(c: HTMLCanvasElement, fn: (e: MouseEvent) => void) {
+  let at: [number, number] | null = null
+  const down = (e: MouseEvent) => { at = e.button === 0 ? [e.clientX, e.clientY] : null }
+  const up = (e: MouseEvent) => {
+    if (e.button === 0 && at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) <= 4) fn(e)
+    at = null
+  }
+  c.addEventListener('mousedown', down)
+  c.addEventListener('mouseup', up)
+  return () => { c.removeEventListener('mousedown', down); c.removeEventListener('mouseup', up) }
+}
+
 /** A key that belongs to what the user is doing elsewhere: typing, or an open menu. */
 const keyTaken = (e: KeyboardEvent) => !!((e.target as Element).closest?.('input:not([type=range], [type=checkbox], [type=radio]), textarea, [contenteditable]') || document.querySelector(':popover-open'))
 
@@ -272,7 +286,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [adcWl, setAdcWl] = useState<{ w: number; l: number } | null>(null)
   const [editing, setEditing] = useState(false)
   const [tool, setTool] = useState<'draw' | 'erase' | 'lesion'>('draw')
-  const [lesionMiss, setLesionMiss] = useState(false)
+  const [lesionMiss, setLesionMiss] = useState(0)  // time of the last click that found no lesion, 0: none to show
   const brushKey = `viewer-brush:${userId}`
   const [brush, setBrush] = useState(() => { try { return parseBrush(localStorage.getItem(brushKey)) } catch { return parseBrush(null) } })
   const foot = useMemo(() => footprint(brush), [brush])
@@ -289,6 +303,9 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [base, setBase] = useState<{ id: string; label: string; last: number } | null>(null)
   const [dirty, setDirty] = useState(false)
   const baseBitmap = useRef<Uint8Array | null>(null)
+  const history = useRef(undoHistory())
+  const [canUndo, setCanUndo] = useState(false)
+  const [, setDrawn] = useState(0)  // bumped on every drawing change: the status bar reads the draft
   const unsure = useRef(false)  // the last save got no clear answer: it may be on the server already
 
   /** The brush outline under the pointer. Runs after every draw, so it follows zoom, pan, flips, layouts and resizing. */
@@ -322,6 +339,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const px = mask.hdr!.pixDims
     setLiveMl((n * Math.abs(px[1] * px[2] * px[3])) / 1000)
     setDirty(changed)  // undo back to the start counts as clean
+    setCanUndo(history.current.size > 0)
+    setDrawn((n) => n + 1)
   }, [mirrorDrawing])
 
   // One NiiVue instance for every layout: switching only moves panels, so crosshair, version, mask, W/L and drawing stay.
@@ -395,6 +414,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const nv = createNv(showWl)
     nvRef.current = nv
     installBrush(nv, () => footRef.current)
+    installUndo(nv, history.current)
     nv.sync = drawOutline
     if (import.meta.env.DEV) (window as unknown as { __nv?: Niivue }).__nv = nv  // dev-only hook for browser tests
     let observer: ResizeObserver | null = null
@@ -598,7 +618,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     if (!nv || !editing) return
     nv.setPenValue(tool === 'erase' ? 0 : 1, false)
     if (nv.drawBitmap) nv.setDrawingEnabled(tool !== 'lesion')  // a click then only moves the crosshair
-    setLesionMiss(false)
+    setLesionMiss(0)
   }, [tool, editing, liveMl === null])  // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Erase the whole lesion (26-connected part of the drawing) under a click, as one undo step. */
@@ -606,12 +626,13 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const nv = nvRef.current, d = nv?.drawBitmap, dims = nv?.back?.dims, r = nv?.canvas?.getBoundingClientRect()  // dims: the drawing's (RAS) grid
     if (!nv || !d || !dims || !r) return
     // from the click itself: NiiVue moves the crosshair only when it next draws, after this handler
-    const frac = nv.canvasPos2frac([(e.clientX - r.left) * nv.uiData.dpr!, (e.clientY - r.top) * nv.uiData.dpr!])
-    const [x, y, z] = frac[0] < 0 ? [-1, -1, -1] : nv.frac2vox(frac)  // -1: not on a 2D slice (e.g. the 3D view)
+    const px = [(e.clientX - r.left) * nv.uiData.dpr!, (e.clientY - r.top) * nv.uiData.dpr!], frac = nv.canvasPos2frac(px)
+    if (nv.inRenderTile(px[0], px[1]) >= 0) return  // the 3D view turns, it erases nothing: nothing to say either
+    const [x, y, z] = frac[0] < 0 ? [-1, -1, -1] : nv.frac2vox(frac)  // -1: beside the slice
     const part = componentMask(d, dims.slice(1, 4), x < 0 ? -1 : x + dims[1] * (y + dims[2] * z))
     let n = 0
     for (let i = 0; i < d.length; i++) if (part[i]) { d[i] = 0; n++ }
-    setLesionMiss(!n)
+    setLesionMiss(n ? 0 : Date.now())
     if (!n) return
     nv.drawAddUndoBitmap()
     nv.refreshDrawing(true)
@@ -621,10 +642,13 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   useEffect(() => {
     const c = nvRef.current?.canvas
     if (!editing || saving || tool !== 'lesion' || !c) return
-    const up = (e: MouseEvent) => { if (e.button === 0) eraseLesion(e) }
-    c.addEventListener('mouseup', up)
-    return () => c.removeEventListener('mouseup', up)
+    return onStillClick(c, eraseLesion)
   }, [editing, saving, tool, eraseLesion])
+  useEffect(() => {
+    if (!lesionMiss) return
+    const id = setTimeout(() => setLesionMiss(0), 3000)
+    return () => clearTimeout(id)
+  }, [lesionMiss])
 
   useEffect(() => {
     drawOutline()
@@ -683,6 +707,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     setLiveMl(null)
     setNote('')
     setDirty(false)
+    setCanUndo(false)
+    history.current.reset()
     setBase(null)
     baseBitmap.current = null
     unsure.current = false
@@ -893,11 +919,19 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const anchors = anchorsRef.current
     onRegionLocator?.(regionsOk && anchors ? (r: Region) => {
       const at = anchors.get(regionKey(r)), nv = nvRef.current, mask = maskRef.current
-      if (at && nv && mask) goTo(nv, voxelMm(mask, at))
+      if (at && nv && mask) { goTo(nv, voxelMm(mask, at)); setActiveLesion(-1) }  // the crosshair now points at a region, not at that lesion
     } : null)
     return () => onRegionLocator?.(null)
   }, [regionsOk, lesions, onRegionLocator, goTo])
   // Experiment: atlas region under the crosshair, only when the map matches this version (same rule as per-lesion names).
+  // While editing, the mask under the crosshair is the draft (NiiVue reports the saved mask layer, which edits do not touch).
+  const inMask = (() => {
+    const nv = nvRef.current, d = nv?.drawBitmap, dims = nv?.back?.dims
+    if (!loc || !editing || !nv || !d || !dims) return loc?.inMask
+    const [x, y, z] = nv.frac2vox(nv.scene.crosshairPos)  // what loc reports; a mm -> frac round trip can land one voxel off
+    return x >= 0 && y >= 0 && z >= 0 && x < dims[1] && y < dims[2] && z < dims[3] ? d[x + dims[1] * (y + dims[2] * z)] > 0 : false
+  })()
+  const miss = editing && tool === 'lesion' && !!lesionMiss  // in the status bar: in the toolbar it reflowed the picture
   const crossRegion = (() => {
     const map = regionsRef.current, at = loc && regionsOk && map ? mmToVoxel(loc.mm, map.hdr!.affine, map.hdr!.dims.slice(1, 4)) : null
     if (!at || !map) return null
@@ -971,19 +1005,18 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
               <button type="button" role="radio" aria-checked={tool === 'erase'} onClick={() => setTool('erase')}>{t('toolErase')}</button>
               <button type="button" role="radio" aria-checked={tool === 'lesion'} title={t('toolLesionTip')} onClick={() => setTool('lesion')}>{t('toolLesion')}</button>
             </div>
-            <div className="seg" role="radiogroup" aria-label={t('brushShape')}>
+            <div className={`seg${tool === 'lesion' ? ' off' : ''}`} role="radiogroup" aria-label={t('brushShape')}>
               <button type="button" role="radio" aria-checked={!brush.round} onClick={() => setBrush({ ...brush, round: false })}>{t('brushSquare')}</button>
               <button type="button" role="radio" aria-checked={brush.round} onClick={() => setBrush({ ...brush, round: true })}>{t('brushRound')}</button>
             </div>
-            <label className="inline" title={t('penSizeTip')}>{t('penSize')}
+            <label className={`inline${tool === 'lesion' ? ' off' : ''}`} title={t('penSizeTip')}>{t('penSize')}
               <input type="range" min={1} max={MAX_BRUSH} step={2} value={brush.size} aria-valuetext={brushInfo} onChange={(e) => setBrush({ ...brush, size: Number(e.target.value) })} />
             </label>
-            <span className="brush-info small">{brushInfo}</span>
-            <button type="button" className="btn-small" disabled={saving} onClick={() => { nvRef.current?.drawUndo(); updateLive() }}>{t('undo')}</button>
+            <span className={`brush-info small${tool === 'lesion' ? ' off' : ''}`}>{brushInfo}</span>
+            <button type="button" className="btn-small" disabled={saving || !canUndo} onClick={() => { nvRef.current?.drawUndo(); updateLive() }}>{t('undo')}</button>
             <strong className="live">{liveMl === null ? t('loading') : t('editLive', { v: num(liveMl) })}</strong>
             {base?.label && <span className="small">{t('editFrom', { v: base.label })}</span>}
-            {dirty && <span className="dirty small">{t('unsaved')}</span>}
-            {tool === 'lesion' && lesionMiss && <span className="small" role="status">{t('toolLesionMiss')}</span>}
+            <span className={`dirty small${dirty ? '' : ' off'}`}>{t('unsaved')}</span>
             <input className="edit-note" placeholder={t('editNote')} aria-label={t('editNote')} value={note} maxLength={1000} disabled={saving} onChange={(e) => setNote(e.target.value)} />
             <button type="button" className="btn-primary" onClick={saveEdit} disabled={saving || liveMl === null || saveBlocked}>{saving ? t('saving') : t('saveEdit')}</button>
             <button type="button" className="btn-small" onClick={cancelEditing} disabled={saving}>{t('cancel')}</button>
@@ -1042,12 +1075,12 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           {loc && <>
             {t('locMm')} {loc.mm.map((v) => num(v, 1)).join('; ')}
             {loc.values.map(([m, v]) => ` · ${m.toUpperCase()} ${sig(v)}`).join('')}
-            {loc.inMask !== undefined && ` · ${t('locMask')}: ${t(loc.inMask ? 'yes' : 'no')}`}
+            {inMask !== undefined && ` · ${t('locMask')}: ${t(inMask ? 'yes' : 'no')}`}
             {crossRegion && <span className="loc-region" title={t('locRegionTip')}> · {t('locRegion')}: {crossRegion}{!atlasFitOk(stats!) && ` (${t('regionFitLow').toLowerCase()})`}</span>}
           </>}
         </span>
         <span className="status-note">{t('aiDisclaimer')}</span>
-        <span className="status-hint">{t(editing ? 'editHelp' : 'viewerHint')}</span>
+        <span className={`status-hint${miss ? ' warn' : ''}`} role="status">{t(miss ? 'toolLesionMiss' : editing ? 'editHelp' : 'viewerHint')}</span>
       </footer>
 
       {pdfSlot && maskId && onReport && !editing && !compareId && createPortal(  // compare draws two versions; the report describes one
@@ -1075,7 +1108,11 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
                         <td>{l.side ? t(`hemi_${l.side}` as Key) : '–'}</td>
                         <td className="row-actions">
                           <button type="button" className="btn-small" aria-pressed={i === activeLesion}
-                            onClick={() => { const nv = nvRef.current; if (nv) { goTo(nv, l.mm); setActiveLesion(i) } }}>
+                            onClick={() => {
+                              const nv = nvRef.current
+                              if (i === activeLesion) setActiveLesion(-1)  // again on the chosen one: unpick, the view stays where it is
+                              else if (nv) { goTo(nv, l.mm); setActiveLesion(i) }
+                            }}>
                             {t('lesionGo')}
                           </button>
                         </td>

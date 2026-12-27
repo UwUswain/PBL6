@@ -275,6 +275,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .vw-loc { flex: none; font-variant-numeric: tabular-nums; }
 .status-note { flex: none; color: var(--color-text-secondary); }
 .status-hint { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-secondary); }
+.status-hint.warn { flex: none; color: var(--color-warning); font-weight: 600; }
 .panel { display: flex; flex-direction: column; position: relative; z-index: 4; min-height: 0; max-width: 100vw; background: var(--color-surface); border: 0 solid var(--color-border); }
 .panel[hidden] { display: none; }
 .panel.front { z-index: 5; }
@@ -390,6 +391,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .edit-bar input[type="range"] { width: 100px; min-height: 0; margin: 0; padding: 0; accent-color: var(--color-primary); }
 .edit-bar .brush-info { min-width: 190px; font-variant-numeric: tabular-nums; }  /* steady while the size changes */
 .edit-bar .live { color: var(--color-primary); }
+.edit-bar .off { visibility: hidden; }  /* keeps its place: the bar must not reflow while editing */
 .edit-bar .edit-note { flex: 1 1 160px; width: auto; max-width: 320px; margin: 0; min-height: 30px; padding: 3px 8px; }
 .edit-bar .btn-primary { min-height: 30px; padding: 6px 14px; margin: 0; }
 .account-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
