@@ -35,8 +35,9 @@ export function midlineX(brain: ArrayLike<number>, [nx, ny]: number[], affine: n
  * Same connectivity as scipy.ndimage.label(structure=np.ones((3,3,3))) in web/inference.py lesion_stats,
  * and the same side rule: >= 90 % of the voxels left of the midline -> left, <= 10 % -> right.
  * regions: the study's atlas region map on the mask's grid; each lesion then counts its voxels per region code.
+ * labels: filled with each voxel's lesion as 1 + its index in the result (0: no lesion), to find a clicked lesion by lookup.
  */
-export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], affine: number[][], voxelMl: number, midX: number | null, regions?: ArrayLike<number> | null): Lesion[] {
+export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], affine: number[][], voxelMl: number, midX: number | null, regions?: ArrayLike<number> | null, labels?: Int32Array): Lesion[] {
   const seen = new Uint8Array(nx * ny * nz)
   const stack = new Int32Array(nx * ny * nz)
   const out: Lesion[] = []
@@ -48,8 +49,10 @@ export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], aff
     const codes = regions ? new Map<number, number>() : undefined
     stack[top++] = start
     seen[start] = 1
+    const id = out.length + 1
     while (top) {
       const v = stack[--top]
+      if (labels) labels[v] = id
       const i = v % nx, j = Math.floor(v / nx) % ny, k = Math.floor(v / (nx * ny))
       n++; si += i; sj += j; sk += k
       if (codes) codes.set(regions![v], (codes.get(regions![v]) ?? 0) + 1)
@@ -86,7 +89,13 @@ export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], aff
       ...(codes && { codes }),
     })
   }
-  return out.sort((p, q) => q.voxels - p.voxels)
+  const order = out.map((_, i) => i).sort((p, q) => out[q].voxels - out[p].voxels)  // stable: same order as sorting out itself
+  if (labels) {
+    const rank = new Int32Array(out.length + 1)
+    order.forEach((i, r) => { rank[i + 1] = r + 1 })
+    for (let v = 0; v < labels.length; v++) if (labels[v]) labels[v] = rank[labels[v]]
+  }
+  return order.map((i) => out[i])
 }
 
 /** The 26-connected lesion holding voxel `seed`, as a 0/1 volume of the same grid (x fastest). */

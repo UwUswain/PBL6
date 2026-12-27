@@ -281,6 +281,9 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const anchorsRef = useRef<Map<string, [number, number, number]> | null>(null)
   const [regionMap, setRegionMap] = useState<'none' | 'ok' | 'grid' | 'error'>('none')
   const [activeLesion, setActiveLesion] = useState(-1)
+  const labelsRef = useRef<Int32Array | null>(null)  // the shown mask's voxels -> 1 + lesion index, made with the list
+  const reveal = useRef(false)  // the pick came from the picture: bring its row into view in the list
+  const listRef = useRef<HTMLElement>(null)
   const [allLesions, setAllLesions] = useState(false)
   const [wl, setWl] = useState<{ w: number; l: number } | null>(null)
   const [adcWl, setAdcWl] = useState<{ w: number; l: number } | null>(null)
@@ -513,11 +516,13 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           const map = regionsRef.current && sameGrid(regionsRef.current, m) ? regionsRef.current.img as ArrayLike<number> : null
           setRegionMap(failed ? 'error' : !regionsRef.current ? 'none' : map ? 'ok' : 'grid')
           anchorsRef.current = map ? regionAnchors(m.img as ArrayLike<number>, map, hdr.dims.slice(1, 4)) : null
-          setLesions(splitLesions(m.img as ArrayLike<number>, hdr.dims.slice(1, 4), hdr.affine, Math.abs(px[1] * px[2] * px[3]) / 1000, mid, map))
+          const labels = new Int32Array(m.img!.length)
+          setLesions(splitLesions(m.img as ArrayLike<number>, hdr.dims.slice(1, 4), hdr.affine, Math.abs(px[1] * px[2] * px[3]) / 1000, mid, map, labels))
+          labelsRef.current = labels
           setActiveLesion(-1)
           setAllLesions(false)
         }
-        if (!maskId) { maskRef.current = null; slicesRef.current = []; setLesionInfo({ index: -1, count: 0 }); setLesions([]); anchorsRef.current = null }
+        if (!maskId) { maskRef.current = null; slicesRef.current = []; setLesionInfo({ index: -1, count: 0 }); setLesions([]); anchorsRef.current = null; labelsRef.current = null }
         if (!compareId) compareRef.current = null
         else if (compareRef.current?.name !== `compare-${maskId}-${compareId}.nii`) {
           const other = await loadImage(`/masks/${compareId}/file`, `compare-${maskId}-${compareId}.nii`, 'green', opacity)
@@ -644,6 +649,41 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     if (!editing || saving || tool !== 'lesion' || !c) return
     return onStillClick(c, eraseLesion)
   }, [editing, saving, tool, eraseLesion])
+  // Reading: a real click on a lesion of the shown version picks it (its row and the blue), at the clicked voxel itself;
+  // a click elsewhere keeps the pick. Not while editing (the tools own the clicks), comparing, or with the mask hidden.
+  useEffect(() => {
+    if (editing || agree || !showMask || !lesions.length) return
+    const offs = [nvRef.current, adcRef.current].map((nv) => {
+      const c = nv?.canvas
+      return nv && c ? onStillClick(c, (e) => {
+        const mask = maskRef.current, labels = labelsRef.current, r = c.getBoundingClientRect()
+        if (!mask || !labels || labels.length !== mask.img!.length) return
+        const frac = nv.canvasPos2frac([(e.clientX - r.left) * nv.uiData.dpr!, (e.clientY - r.top) * nv.uiData.dpr!])
+        if (frac[0] < 0) return  // the 3D view: turning it is not a pick
+        const dims = mask.hdr!.dims, at = mmToVoxel(Array.from(nv.frac2mm(frac, 0, true)).slice(0, 3),  // true: world mm, as the crosshair reports
+           mask.hdr!.affine, dims.slice(1, 4))
+        const i = at ? labels[at[0] + dims[1] * (at[1] + dims[2] * at[2])] - 1 : -1
+        if (i < 0 || i >= lesions.length) return
+        if (i >= 10) setAllLesions(true)
+        reveal.current = true
+        setActiveLesion(i)
+      }) : null
+    })
+    return () => offs.forEach((off) => off?.())
+  }, [editing, agree, showMask, lesions, adcReady])
+  // Scroll only the list (never the page or the picture) to the row picked on the picture.
+  useEffect(() => {
+    if (!reveal.current) return
+    reveal.current = false
+    const row = listRef.current?.querySelector<HTMLElement>('tbody tr.active'), more = row?.nextElementSibling as HTMLElement | null
+    let box = row?.parentElement ?? null
+    while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement
+    if (!row || !box) return
+    const top = row.getBoundingClientRect().top, bottom = (more ?? row).getBoundingClientRect().bottom, b = box.getBoundingClientRect()
+    if (top < b.top) box.scrollTop -= b.top - top
+    else if (bottom > b.bottom) box.scrollTop += Math.min(bottom - b.bottom, top - b.top)
+  }, [activeLesion, allLesions])
+
   useEffect(() => {
     if (!lesionMiss) return
     const id = setTimeout(() => setLesionMiss(0), 3000)
@@ -928,7 +968,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const inMask = (() => {
     const nv = nvRef.current, d = nv?.drawBitmap, dims = nv?.back?.dims
     if (!loc || !editing || !nv || !d || !dims) return loc?.inMask
-    const [x, y, z] = nv.frac2vox(nv.scene.crosshairPos)  // what loc reports; a mm -> frac round trip can land one voxel off
+    const [x, y, z] = nv.frac2vox(nv.scene.crosshairPos)  // the crosshair itself: loc.mm is world mm, which mm2frac does not take by default
     return x >= 0 && y >= 0 && z >= 0 && x < dims[1] && y < dims[2] && z < dims[3] ? d[x + dims[1] * (y + dims[2] * z)] > 0 : false
   })()
   const miss = editing && tool === 'lesion' && !!lesionMiss  // in the status bar: in the toolbar it reflowed the picture
@@ -1086,7 +1126,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       {pdfSlot && maskId && onReport && !editing && !compareId && createPortal(  // compare draws two versions; the report describes one
         <button type="button" className="btn-small" onClick={report} disabled={!!status} title={t('exportPdfTip')}>{t('exportPdf')}</button>, pdfSlot)}
       {lesionSlot && maskId && !editing && lesions.length > 0 && createPortal(
-        <section className="lesion-list" aria-label={t('lesionList')}>
+        <section ref={listRef} className="lesion-list" aria-label={t('lesionList')}>
           {lesionCount !== undefined && lesionCount !== lesions.length && (
             <p className="form-error small" role="status">{t('lesionMismatch', { a: lesions.length, b: lesionCount })}</p>
           )}

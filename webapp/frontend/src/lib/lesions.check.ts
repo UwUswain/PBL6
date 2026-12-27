@@ -72,6 +72,15 @@ eq(largestSlice(axialSlices(mask([0, 0, 1], [0, 0, 2], [0, 0, 3]), dims)), 1, 't
 // Highlight: the seed's lesion and nothing else; its voxel count equals the split's.
 const three = mask([0, 0, 0], [1, 1, 1], [5, 4, 3], [4, 4, 3], [3, 0, 2])
 const parts = splitLesions(three, dims, eye, 1, null)
+{
+  // labels: every voxel names its lesion by its place in the (largest-first) list, the same lesion componentMask picks out
+  const labels = new Int32Array(three.length), listed = splitLesions(three, dims, eye, 1, null, null, labels)
+  eq(listed.map((l) => l.voxels), parts.map((l) => l.voxels), 'labels change nothing in the list')
+  for (let i = 0; i < three.length; i++) {
+    const want = three[i] > 0 ? listed.findIndex((l) => componentMask(three, dims, l.seed)[i]) + 1 : 0
+    if (labels[i] !== want) throw new Error(`label of voxel ${i}: got ${labels[i]}, expected ${want}`)
+  }
+}
 for (const l of parts) {
   const c = componentMask(three, dims, l.seed)
   eq(c.reduce((a, v) => a + v, 0), l.voxels, `component of seed ${l.seed}: voxel count`)
