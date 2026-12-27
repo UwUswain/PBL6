@@ -37,7 +37,11 @@ export default function PatientPage() {
   // The password exists only here, until the dialog closes: nothing keeps it, so a lost slip means a reset.
   const [account, setAccount] = useState<{ username: string; temporary_password: string; issued_at: string } | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => { if (account) dialog.current?.showModal() }, [account])
+  useEffect(() => {
+    if (!account) return
+    dialog.current?.showModal()
+    dialog.current?.querySelector<HTMLElement>('.btn-primary')?.focus()  // not the ✕ that comes first: Enter there would close it and lose the password
+  }, [account])
 
   async function issueAccount(reset: boolean) {
     if (reset && await fb.confirm({ title: t('resetPasswordTitle'), body: t('confirmResetPatient'), ok: t('resetPassword') }) === null) return
@@ -160,18 +164,18 @@ export default function PatientPage() {
       {error && <p className="form-error" role="alert">{error}</p>}
       {loadError && <ErrorState message={loadError} onRetry={load} />}
       {/* React passes the slip viewer's own close event up to here: only this dialog's close forgets the password. */}
-      <dialog ref={dialog} onClose={(e) => { if (e.target === e.currentTarget) setAccount(null) }} aria-labelledby="acc-title">
+      <dialog ref={dialog} className="acc-dialog" onClose={(e) => { if (e.target === e.currentTarget) setAccount(null) }} aria-labelledby="acc-title">
         {account && (
           <>
-            <h2 id="acc-title">{t('tempPasswordFor', { user: account.username })}</h2>
+            <button type="button" className="btn-small acc-x" aria-label={t('close')} title={t('close')} onClick={() => dialog.current?.close()}>✕</button>
+            <h2 id="acc-title">{patient?.full_name ? t('tempPasswordFor', { user: patient.full_name }) : t('slipTempPassword')}</h2>
             <p className="muted small">{t('username')}: <strong>{account.username}</strong></p>
             <p className="temp-password">{account.temporary_password}</p>
             <p className="muted small">{t('patientAccountNote')}</p>
-            <div className="row-actions">
+            <div className="row-actions acc-actions">
               {patient && <AccessSlipButtons data={{ patientName: patient.full_name, patientCode: patient.code, username: account.username,
                 password: account.temporary_password, issuedBy: user?.display_name ?? '', issuedAt: account.issued_at }} />}
-              <button type="button" className="btn-small" onClick={() => navigator.clipboard?.writeText(`${account.username} / ${account.temporary_password}`)}>{t('copy')}</button>
-              <button type="button" className="btn-small" onClick={() => dialog.current?.close()}>{t('close')}</button>
+              <button type="button" className="btn-small" onClick={() => navigator.clipboard?.writeText(account.temporary_password)}>{t('copyPassword')}</button>
             </div>
           </>
         )}

@@ -190,6 +190,11 @@ td.row-actions > * { margin: 2px 6px 2px 0; }
 dialog[open] { animation: enter .2s var(--ease) backwards; }
 dialog { border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); color: var(--color-text-primary); padding: 24px; max-width: 440px; width: calc(100% - 32px); }
 dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.acc-dialog { max-width: 560px; }
+.acc-dialog h2 { padding-right: 36px; overflow-wrap: anywhere; }
+.acc-x { position: absolute; top: 14px; right: 14px; }
+.acc-actions > * { flex: 1 1 auto; }
+@media (max-width: 480px) { .acc-actions > .btn-primary { flex-basis: 100%; } }
 .temp-password { font: 600 22px ui-monospace, Consolas, monospace; letter-spacing: .04em; background: var(--color-background); padding: 12px; border-radius: 6px; text-align: center; user-select: all; }
 
 /* M2 doctor pages */
@@ -855,23 +860,22 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .access-slip p, .access-slip dl, .access-slip ol { margin: 0; }
 .slip-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 2px solid var(--slip-ink); }
 .slip-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; }
-.slip-title { display: grid; text-align: right; }
-.slip-title b { font-size: 20px; text-transform: uppercase; letter-spacing: .02em; }
-.slip-title span { font-size: 13px; color: #44516a; }
+.slip-title { font-size: 20px; text-transform: uppercase; letter-spacing: .02em; text-align: right; }
 .slip-who { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 20px; padding: 10px 0; border-bottom: 1px solid #c5ccd8; }
 .slip-who dt, .slip-label { font-size: 12px; color: #44516a; text-transform: uppercase; letter-spacing: .03em; }
 .slip-who dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .slip-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; padding: 14px 0; }
+.slip-qr { margin: 0; display: grid; justify-items: center; gap: 6px; }
+.slip-qr figcaption { font-size: 14px; font-weight: 600; }
 .slip-qr svg { display: block; width: min(42dvh, 300px); height: auto; aspect-ratio: 1; }
 .slip-noqr { max-width: 220px; padding: 10px; border: 1px dashed #8a5a00; color: #6b4600; font-size: 13px; }
 .slip-cred { display: grid; gap: 2px; }
 .slip-mono { font: 700 22px ui-monospace, Consolas, monospace; overflow-wrap: anywhere; margin-bottom: 8px !important; }
 .slip-pass { font-size: clamp(26px, 4.2vw, 44px); letter-spacing: .06em; padding: 6px 10px; border: 2px solid var(--slip-ink); border-radius: 6px; width: fit-content; max-width: 100%; user-select: all; }
 .slip-small { font-size: 13px; color: #44516a; }
-.slip-url { padding: 8px 0; border-top: 1px solid #c5ccd8; font-family: ui-monospace, Consolas, monospace; font-size: 14px; overflow-wrap: anywhere; }
-.slip-url span { font-family: "IBM Plex Sans", system-ui, sans-serif; color: #44516a; }
-.slip-steps { padding: 6px 0 8px 22px !important; display: grid; gap: 2px; }
-.slip-privacy { padding: 8px 10px; border: 1px solid #8a5a00; background: #fff8e6; font-size: 13px; }
+.slip-steps { padding: 10px 0 6px 22px !important; border-top: 1px solid #c5ccd8; display: grid; gap: 2px; }
+.slip-url { padding-bottom: 8px; font-size: 14px; color: #44516a; overflow-wrap: anywhere; }
+.slip-privacy { padding-top: 8px; border-top: 1px solid #c5ccd8; font-size: 13px; font-weight: 600; }
 .slip-view { max-width: min(1100px, 100vw); width: 100%; max-height: 100dvh; padding: clamp(14px, 3vw, 36px); background: #fff; color: #0f1b2d; border: 0; overflow-y: auto; }
 .slip-view-actions { justify-content: flex-end; margin-top: 12px; }
 .print-slip { display: none; }
@@ -888,6 +892,5 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .print-slip .access-slip { font-size: 11pt; max-width: 180mm; }
   .print-slip .slip-qr svg { width: 45mm; }
   .print-slip .slip-pass { font-size: 22pt; }
-  .print-slip .slip-privacy { background: none; }
 }
 .slip-switch { display: grid; gap: 10px; margin-top: 12px; }
