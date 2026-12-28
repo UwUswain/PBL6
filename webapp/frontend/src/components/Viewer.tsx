@@ -317,6 +317,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const anchorsRef = useRef<Map<string, [number, number, number]> | null>(null)
   const [regionMap, setRegionMap] = useState<'none' | 'ok' | 'grid' | 'error'>('none')
   const [activeLesion, setActiveLesion] = useState(-1)
+  const [lesionsFor, setLesionsFor] = useState<string | null>(null)  // the version the lesion list was computed from
+  const lesionsReady = lesionsFor === (maskId ?? null)  // after a save or a version switch the old list stays until the new mask has loaded
   const [shownRegion, setShownRegion] = useState<Region | null>(null)  // experiment: last region located from the atlas tab, drawn
   const labelsRef = useRef<Int32Array | null>(null)  // the shown mask's voxels -> 1 + lesion index, made with the list
   const reveal = useRef(false)  // the pick came from the picture: bring its row into view in the list
@@ -569,10 +571,11 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           const labels = new Int32Array(m.img!.length)
           setLesions(splitLesions(m.img as ArrayLike<number>, hdr.dims.slice(1, 4), hdr.affine, Math.abs(px[1] * px[2] * px[3]) / 1000, mid, map, labels))
           labelsRef.current = labels
+          setLesionsFor(maskId)
           setActiveLesion(-1)
           setAllLesions(false)
         }
-        if (!maskId) { maskRef.current = null; slicesRef.current = []; setLesionInfo({ index: -1, count: 0 }); setLesions([]); anchorsRef.current = null; labelsRef.current = null }
+        if (!maskId) { maskRef.current = null; slicesRef.current = []; setLesionInfo({ index: -1, count: 0 }); setLesions([]); setLesionsFor(null); anchorsRef.current = null; labelsRef.current = null }
         if (!compareId) compareRef.current = null
         else if (compareRef.current?.name !== `compare-${maskId}-${compareId}.nii`) {
           const other = await loadImage(`/masks/${compareId}/file`, `compare-${maskId}-${compareId}.nii`, 'green', opacity)
@@ -648,7 +651,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   // editing (the drawing layer shows the mask), while comparing (the label map has its own colours) and with the mask hidden.
   useEffect(() => {
     const mask = maskRef.current, l = lesions[activeLesion]
-    const on = !!mask && !!l && !editing && !agree && showMask
+    const on = lesionsReady && !!mask && !!l && !editing && !agree && showMask
     const hl = on ? Object.assign(mask!.clone(), { name: `hl-${mask!.name}-${activeLesion}.nii`, opacity: 0.9 }) : null
     if (hl) { hl.img = componentMask(mask!.img as ArrayLike<number>, mask!.hdr!.dims.slice(1, 4), l.seed); hl.colormap = 'blue' }
     for (const n of [nvRef.current, adcRef.current]) {
@@ -656,7 +659,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       for (const v of n.volumes.filter((x) => x.name.startsWith('hl-'))) n.removeVolume(v)
       if (hl) n.addVolume(n === nvRef.current ? hl : twin(hl, hl.opacity))
     }
-  }, [activeLesion, lesions, editing, agree, showMask, loads, adcReady])
+  }, [activeLesion, lesions, lesionsReady, editing, agree, showMask, loads, adcReady])
+  useEffect(() => setActiveLesion(-1), [maskId])  // another version: the pick was a lesion of the old one
 
   // Editing starts once the DWI background is loaded: the drawing must share the mask's (DWI) grid.
   useEffect(() => {
@@ -702,7 +706,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   // Reading: a real click on a lesion of the shown version picks it (its row and the blue), at the clicked voxel itself;
   // a click elsewhere keeps the pick. Not while editing (the tools own the clicks), comparing, or with the mask hidden.
   useEffect(() => {
-    if (editing || agree || !showMask || !lesions.length) return
+    if (editing || agree || !showMask || !lesions.length || !lesionsReady) return
     const offs = [nvRef.current, adcRef.current].map((nv) => {
       const c = nv?.canvas
       return nv && c ? onStillClick(c, (e) => {
@@ -720,7 +724,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       }) : null
     })
     return () => offs.forEach((off) => off?.())
-  }, [editing, agree, showMask, lesions, adcReady])
+  }, [editing, agree, showMask, lesions, lesionsReady, adcReady])
   // Scroll only the list (never the page or the picture) to the row picked on the picture.
   useEffect(() => {
     if (!reveal.current) return
@@ -1210,7 +1214,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
 
       {pdfSlot && maskId && onReport && !editing && !compareId && createPortal(  // compare draws two versions; the report describes one
         <button type="button" className="btn-small" onClick={report} disabled={!!status} title={t('exportPdfTip')}>{t('exportPdf')}</button>, pdfSlot)}
-      {lesionSlot && maskId && !editing && lesions.length > 0 && createPortal(
+      {lesionSlot && maskId && !editing && !lesionsReady && createPortal(<p className="lesion-updating small muted" role="status">{t('lesionsUpdating')}</p>, lesionSlot)}
+      {lesionSlot && maskId && !editing && lesionsReady && lesions.length > 0 && createPortal(
         <section ref={listRef} className="lesion-list" aria-label={t('lesionList')}>
           {lesionCount !== undefined && lesionCount !== lesions.length && (
             <p className="form-error small" role="status">{t('lesionMismatch', { a: lesions.length, b: lesionCount })}</p>
