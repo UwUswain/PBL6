@@ -26,6 +26,8 @@ const PANELS: Record<Grid, Panel[]> = { dual: ['axial'], mpr: ['axial', 'coronal
 // Must match .vw-cells in index.css: gap between cells and inner padding (px); MPR columns are 2fr 1fr.
 const GAP = 6, PAD = 4
 const MAX_3D_ZOOM = 4
+// NiiVue shows 0.8 x furthestFromPivot about the pivot at 1x; this much of the brain box's longest side fills a 3D panel with a margin.
+const FIT_3D = 0.6
 const SAVE_TIMEOUT = 60_000  // a mask is a few MB
 
 /** Renders a fragment: toolbar, bars, stage and status line are areas of the study page's grid (.study in index.css). */
@@ -85,7 +87,8 @@ function cells(W: number, H: number, grid: Grid, max: Panel | null): Cell[] {
 // Display axes (ortho mm: 0 = x, 1 = y, 2 = z) shown across and up each 2D panel.
 const AXES: Partial<Record<Panel, [number, number]>> = { axial: [0, 1], coronal: [0, 2], sagittal: [1, 2] }
 
-interface Box { mn: number[]; mx: number[]; eMin: ArrayLike<number>; eMax: ArrayLike<number> }  // brain box and scene extents, display mm
+/** Brain box and scene extents in display mm; the brain box again in world mm (wMn, wMx), the space of NiiVue's 3D scene. */
+interface Box { mn: number[]; mx: number[]; eMin: ArrayLike<number>; eMax: ArrayLike<number>; wMn: number[]; wMx: number[] }
 
 /**
  * Brain box: voxels of `brain` above 10% of its auto range; voxel -> world mm (affine) -> NiiVue's display ("ortho") mm of `view`.
@@ -104,15 +107,17 @@ function brainBox(brain: NVImage, view: NVImage): Box | null {
   if (hi[0] < 0 || !eMin || !eMax) return null
   const M = view.mm2ortho ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]  // column-major mat4
   const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity]
+  const wMn = [Infinity, Infinity, Infinity], wMx = [-Infinity, -Infinity, -Infinity]
   for (let c = 0; c < 8; c++) {
     const v = [0, 1, 2].map((a) => ((c >> a) & 1 ? hi[a] + 0.5 : lo[a] - 0.5))  // voxel box corners
     const mm = hdr.affine.slice(0, 3).map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2] + r[3])
     for (let r = 0; r < 3; r++) {
       const o = M[r] * mm[0] + M[4 + r] * mm[1] + M[8 + r] * mm[2] + M[12 + r]
       mn[r] = Math.min(mn[r], o); mx[r] = Math.max(mx[r], o)
+      wMn[r] = Math.min(wMn[r], mm[r]); wMx[r] = Math.max(wMx[r], mm[r])
     }
   }
-  return { mn, mx, eMin, eMax }
+  return { mn, mx, eMin, eMax, wMn, wMx }
 }
 
 /**
@@ -140,6 +145,7 @@ function createNv(onWl: () => void): Niivue {
   const nv = new Niivue({
     backColor: [0, 0, 0, 0],  // transparent: the black cells underneath draw the panels
     show3Dcrosshair: true,
+    renderOverlayBlend: 3,  // 3D panel only: masks less faded under the brain surface
     crosshairColor: [1, 0.78, 0.25, 0.75],
     crosshairWidth: 0.3,  // mm: thicker hides small lesions at this picture size
     isColorbar: false,
@@ -277,6 +283,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const maskKey = `viewer-showMask:${userId}`
   const [showMask, setShowMask] = useState(() => { try { return localStorage.getItem(maskKey) !== '0' } catch { return true } })
   const [opacity, setOpacity] = useState(0.5)
+  const cross3dKey = `viewer-cross3d:${userId}`
+  const [cross3d, setCross3d] = useState(() => { try { return localStorage.getItem(cross3dKey) !== '0' } catch { return true } })
   const [maxPanel, setMaxPanel] = useState<Panel | null>(null)
   const [radiological, setRadiological] = useState(true)  // screen left = patient right, as in reading rooms
   const [loc, setLoc] = useState<{ mm: number[]; values: [Modality, number][]; inMask?: boolean } | null>(null)
@@ -428,6 +436,16 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     installBrush(nv, () => footRef.current)
     installUndo(nv, history.current)
     nv.sync = drawOutline
+    // NiiVue frames the 3D view on the whole field of view, where the brain filled less than half the panel at 1x: frame and
+    // turn it about the brain box instead (a view transform: every 3D layer and the 3D crosshair keep their world mm).
+    const pivot = nv.setPivot3D.bind(nv)
+    nv.setPivot3D = () => {
+      pivot()
+      const b = box.current?.box
+      if (!b) return
+      nv.pivot3D = [0, 1, 2].map((a) => (b.wMn[a] + b.wMx[a]) / 2)
+      nv.furthestFromPivot = FIT_3D * Math.max(...[0, 1, 2].map((a) => b.wMx[a] - b.wMn[a]))
+    }
     if (import.meta.env.DEV) (window as unknown as { __nv?: Niivue }).__nv = nv  // dev-only hook for browser tests
     let observer: ResizeObserver | null = null
     // A fresh canvas per mount: a canvas whose WebGL context was released cannot be used again (StrictMode remounts).
@@ -435,6 +453,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     nv.attachToCanvas(canvas).then(() => {
       nv.canvas!.parentElement!.style.backgroundColor = ''  // NiiVue paints the parent black
       nv.setSliceType(nv.sliceTypeMultiplanar)
+      void nv.setVolumeRenderIllumination(0.2)  // 3D panel only: some surface shading from the image's own gradients
       nv.onLocationChange = (d) => {
         const { mm, values } = d as NiiVueLocation
         // Every sequence in the scene (the background plus hidden DWI/ADC companions), at the same physical point.
@@ -463,6 +482,11 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
 
   useEffect(() => { positioned.current = false; fits.current = new WeakMap(); regionsRef.current = undefined }, [caseId])
   useEffect(() => { try { localStorage.setItem(maskKey, showMask ? '1' : '0') } catch { /* not persisted */ } }, [showMask, maskKey])
+  useEffect(() => {
+    try { localStorage.setItem(cross3dKey, cross3d ? '1' : '0') } catch { /* not persisted */ }
+    const nv = nvRef.current
+    if (nv) { nv.opts.show3Dcrosshair = cross3d; nv.drawScene() }  // 3D panel only: the 2D crosshair is another option
+  }, [cross3d, cross3dKey])
 
   // The ADC side exists only in the DWI | ADC layout; leaving it releases the WebGL context. DWI stays the main instance,
   // so switching layouts never rebuilds the one that holds the drawing.
@@ -1038,6 +1062,9 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
         <button type="button" className="btn-small" onClick={resetView} title={t('resetTip')}>{t('resetView')}</button>
         <button type="button" className="btn-small" aria-pressed={radiological} title={t('radiological')} aria-label={t('radiological')}
           onClick={() => setRadiological((v) => !v)}>L⇄R</button>
+        {(maxPanel ? maxPanel === 'render' : view === 'quad') && (
+          <label className="check" title={t('cross3dTip')}><input type="checkbox" checked={cross3d} onChange={(e) => setCross3d(e.target.checked)} /> {t('cross3d')}</label>
+        )}
         <span className="push-right" />
         {maskId && !editing && (
           <button type="button" className="btn-small" onClick={startEditing} disabled={!editable} title={editable ? t('editStartTip') : t('editLocked')}>{t('editStart')}</button>
