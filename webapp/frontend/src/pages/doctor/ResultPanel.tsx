@@ -9,7 +9,7 @@ import { useFormat } from './common'
 const TABS = ['lesions', 'versions', 'atlas'] as const
 
 /** Result of the version on screen: a fixed summary, three tabs, and approval always in reach at the bottom. */
-export default function ResultPanel({ c, modelLabel, shown, approvedMask, defaultMask, compared, locked, busy, fresh, onShow, onCompare, onAct, lesionSlot, pdfSlot, onLocateRegion }: {
+export default function ResultPanel({ c, modelLabel, shown, approvedMask, defaultMask, compared, locked, busy, fresh, onShow, onCompare, onAct, lesionSlot, pdfSlot, onLocateRegion, shownRegion }: {
   c: CaseDetail
   modelLabel: (id: string | null) => string
   shown?: MaskVersion
@@ -29,6 +29,8 @@ export default function ResultPanel({ c, modelLabel, shown, approvedMask, defaul
   pdfSlot: (el: HTMLElement | null) => void
   /** From the viewer once the region map matches the shown version: jump into a region's part of the mask. */
   onLocateRegion?: (r: Region) => void
+  /** regionKey of the region outlined in the viewer. */
+  shownRegion?: string | null
 }) {
   const { t } = useI18n()
   const f = useFormat()
@@ -93,7 +95,7 @@ export default function ResultPanel({ c, modelLabel, shown, approvedMask, defaul
         )}
       </div>
       <div className="panel-body" role="tabpanel" id="panel-atlas" aria-labelledby="tab-atlas" hidden={tab !== 'atlas'}>
-        {s?.regions ? <AtlasPanel stats={s} onLocate={onLocateRegion} /> : <p className="muted">{t(s?.pending ? 'pendingStats' : 'noRegions')}</p>}
+        {s?.regions ? <AtlasPanel stats={s} onLocate={onLocateRegion} active={shownRegion} /> : <p className="muted">{t(s?.pending ? 'pendingStats' : 'noRegions')}</p>}
       </div>
 
       <footer className="panel-foot">

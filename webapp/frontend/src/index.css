@@ -565,6 +565,9 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 /* Same place as the compare legend, which never shows with it; it holds controls, so it takes the pointer. */
 .region-legend { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: max-content; max-width: calc(100% - 16px); margin: 0; padding: 4px 10px; color: #e2e8f0; background: rgb(0 0 0 / .75); border-radius: var(--radius); }
 .sw.region { background: #ff40ff; }
+/* The atlas row whose outline is on the pictures: the outline's violet. */
+.atlas-table tr.active { background: color-mix(in srgb, #ff40ff 12%, transparent); }
+.atlas-table tr.active .btn-small[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #ff40ff; background: color-mix(in srgb, #ff40ff 16%, var(--color-surface)); color: var(--color-text-primary); }
 
 .print-report { display: none; }
 @media print {

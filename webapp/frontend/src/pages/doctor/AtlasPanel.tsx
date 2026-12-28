@@ -1,28 +1,31 @@
 import { useState } from 'react'
 
 import type { MaskStats, Region } from '../../lib/api'
-import { atlasRows } from '../../lib/atlas'
+import { atlasRows, regionKey } from '../../lib/atlas'
 import { useI18n } from '../../lib/i18n'
 import { atlasFitOk, useFormat } from './common'
 
 /** The doctor's atlas tab: fit on its own line, one bar per region, small regions on demand. The PDF keeps RegionTable. */
-export default function AtlasPanel({ stats, onLocate }: { stats: MaskStats; onLocate?: (r: Region) => void }) {
+export default function AtlasPanel({ stats, onLocate, active }: { stats: MaskStats; onLocate?: (r: Region) => void; active?: string | null }) {
   const { t } = useI18n()
   const f = useFormat()
   const [more, setMore] = useState(false)
   const { major, minor, outside } = atlasRows(stats.regions ?? [])
   const fit = stats.atlas_fit
-  const row = (r: Region, sub = false) => (
-    <tr key={`${r.region}-${r.side}`} className={sub ? 'atlas-sub' : undefined}>
-      <td>
-        {r.region ? f.region(r) : t('regionOutside')}
-        <span className="atlas-bar" aria-hidden="true"><i style={{ width: `${Math.max(r.share * 100, 1)}%` }} /></span>
-      </td>
-      <td>{f.num(r.ml)} mL</td>
-      <td>{r.share < 0.01 ? '<1%' : `${Math.round(r.share * 100)}%`}</td>
-      {onLocate && <td className="row-actions"><button type="button" className="btn-small" title={t('atlasGoTip')} onClick={() => onLocate(r)}>{t('atlasGo')}</button></td>}
-    </tr>
-  )
+  const row = (r: Region, sub = false) => {
+    const on = !!r.region && regionKey(r) === active  // outlined in the viewer
+    return (
+      <tr key={`${r.region}-${r.side}`} className={[sub && 'atlas-sub', on && 'active'].filter(Boolean).join(' ') || undefined}>
+        <td>
+          {r.region ? f.region(r) : t('regionOutside')}
+          <span className="atlas-bar" aria-hidden="true"><i style={{ width: `${Math.max(r.share * 100, 1)}%` }} /></span>
+        </td>
+        <td>{f.num(r.ml)} mL</td>
+        <td>{r.share < 0.01 ? '<1%' : `${Math.round(r.share * 100)}%`}</td>
+        {onLocate && <td className="row-actions"><button type="button" className="btn-small" aria-pressed={on} title={t('atlasGoTip')} onClick={() => onLocate(r)}>{t('atlasGo')}</button></td>}
+      </tr>
+    )
+  }
   return (
     <div className="atlas-panel">
       <div className="atlas-fit">

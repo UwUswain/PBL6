@@ -64,6 +64,8 @@ interface Props {
   stats?: MaskStats
   /** Receives a function that moves the crosshair into the shown mask's part of a region, or null when there is none. */
   onRegionLocator?: (go: ((r: Region) => void) | null) => void
+  /** Region (regionKey) whose outline is chosen, for the atlas tab to mark its row; null: none. */
+  onRegionShown?: (key: string | null) => void
 }
 
 /** Region map on the mask's grid: same size and affine (both written from the DWI; float32 header rounding allowed). */
@@ -263,7 +265,7 @@ function agreement(a: NVImage, b: NVImage): Agreement | null {
   return { dice: sum ? (2 * both) / sum : 1, both: both * ml, onlyA: onlyA * ml, onlyB: onlyB * ml }
 }
 
-export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel, compareNames, lastVersion = 0, stats, onRegionLocator }: Props) {
+export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel, compareNames, lastVersion = 0, stats, onRegionLocator, onRegionShown }: Props) {
   const { t, lang } = useI18n()
   const f = useFormat()
   const host = useRef<HTMLDivElement>(null)
@@ -286,7 +288,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const slicesRef = useRef<[number, number, number, number][]>([])
   const positioned = useRef(false)  // the opening slice is chosen once per case, never on version or layout changes
   const maxRef = useRef<Panel | null>(null)
-  const [grid, setGrid] = useState<Grid>('dual')  // falls back to MPR when the study has no ADC
+  const gridKey = `viewer-grid:${userId}`
+  const [grid, setGrid] = useState<Grid>(() => { try { const g = localStorage.getItem(gridKey); return g === 'mpr' || g === 'quad' ? g : 'dual' } catch { return 'dual' } })  // falls back to MPR when the study has no ADC
   const canDual = modalities.includes('dwi') && modalities.includes('adc')
   const view: Grid = grid === 'dual' && !canDual ? 'mpr' : grid
   const dual = view === 'dual'
@@ -489,6 +492,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
 
   useEffect(() => { positioned.current = false; fits.current = new WeakMap(); regionsRef.current = undefined; setShownRegion(null) }, [caseId])
   useEffect(() => { try { localStorage.setItem(maskKey, showMask ? '1' : '0') } catch { /* not persisted */ } }, [showMask, maskKey])
+  useEffect(() => { try { localStorage.setItem(gridKey, grid) } catch { /* not persisted */ } }, [grid, gridKey])
+  useEffect(() => setShownRegion(null), [maskId])  // another version: its atlas rows are other ones
   // NiiVue 0.69's shaded 3D renderer draws the drawing layer as a solid block over the whole volume: the plain one while editing.
   useEffect(() => {
     const nv = nvRef.current
@@ -1008,10 +1013,12 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const anchors = anchorsRef.current
     onRegionLocator?.(regionsOk && anchors ? (r: Region) => {
       const at = anchors.get(regionKey(r)), nv = nvRef.current, mask = maskRef.current
+      if (shownRegion && regionKey(shownRegion) === regionKey(r)) { setShownRegion(null); return }  // again on the chosen one: unchoose, the crosshair stays
       if (at && nv && mask) { goTo(nv, voxelMm(mask, at)); setActiveLesion(-1); setShownRegion(r.region ? r : null) }  // the crosshair now points at a region, not at that lesion
     } : null)
     return () => onRegionLocator?.(null)
-  }, [regionsOk, lesions, onRegionLocator, goTo])
+  }, [regionsOk, lesions, onRegionLocator, goTo, shownRegion])
+  useEffect(() => onRegionShown?.(shownRegion && regionsOk ? regionKey(shownRegion) : null), [shownRegion, regionsOk, onRegionShown])
 
   // Experiment: the outline of the located atlas region as a violet layer under the masks (same texture: a voxel in both shows the
   // mask), on both sides of DWI | ADC. Off while editing and comparing, like the lesion highlight. The 3D view adds up a layer's

@@ -44,6 +44,7 @@ export default function CasePage() {
   const [lesionSlot, setLesionSlot] = useState<HTMLElement | null>(null)
   const [locateRegion, setLocateRegion] = useState<((r: Region) => void) | null>(null)  // from the viewer, for the atlas tab
   const onRegionLocator = useCallback((go: ((r: Region) => void) | null) => setLocateRegion(() => go), [])
+  const [shownRegion, setShownRegion] = useState<string | null>(null)  // regionKey of the outlined region, for the atlas tab
   const [pdfSlot, setPdfSlot] = useState<HTMLElement | null>(null)
   // Highest version the doctor has been shown; anything newer is announced, never switched to.
   const [seenNo, setSeenNo] = useState(0)
@@ -184,7 +185,7 @@ export default function CasePage() {
             editable={!c.approval && !activeJob && c.masks.length > 0}
             onEditSaved={(saved) => { show(saved); setCompareMask(null); load() }}
             onEditStateChange={onEditState} maskLabel={shown ? `v${shown.version_no}` : undefined} lastVersion={c.masks[0]?.version_no}
-            stats={shown?.stats} onRegionLocator={onRegionLocator}
+            stats={shown?.stats} onRegionLocator={onRegionLocator} onRegionShown={setShownRegion}
             onReport={shown && !shown.stats.pending ? (image, radiological) => act('report', async () => setReport({ image, radiological, mask: shown, patient: await api<Patient>(`/patients/${c.patient_id}`) })) : undefined} />
         </Suspense>
       ) : <p className="study-empty muted">{t('uploadFirst')}</p>}
@@ -192,7 +193,7 @@ export default function CasePage() {
       <Panel side="r" title={t('panelResults')} state={eff.r} chosen={layout.r.mode} front={front === 'r'} onFront={() => setFront('r')}
         onMode={(mode) => setPanel('r', { mode })} onDrag={(patch, done) => dragPanel('r', patch, done)} onClose={() => togglePanel('r')}>
         <ResultPanel c={c} modelLabel={modelLabel} shown={shown} approvedMask={approvedMask} defaultMask={defaultMask} compared={compared} locked={locked} busy={!!busy || !!activeJob}
-          fresh={!!fresh} onShow={show} onCompare={setCompareMask} onAct={act} lesionSlot={setLesionSlot} pdfSlot={setPdfSlot} onLocateRegion={locateRegion ?? undefined} />
+          fresh={!!fresh} onShow={show} onCompare={setCompareMask} onAct={act} lesionSlot={setLesionSlot} pdfSlot={setPdfSlot} onLocateRegion={locateRegion ?? undefined} shownRegion={shownRegion} />
       </Panel>
       {report && (
         <StudyReport study={c} modelLabel={modelLabel} mask={report.mask} patient={report.patient} image={report.image} radiological={report.radiological} onDone={() => setReport(null)} />
