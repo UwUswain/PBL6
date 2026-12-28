@@ -562,6 +562,9 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .compare-legend { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: max-content; max-width: calc(100% - 16px); margin: 0; padding: 4px 10px; color: #e2e8f0; background: rgb(0 0 0 / .75); border-radius: var(--radius); pointer-events: none; }
 .sw { width: 12px; height: 12px; border-radius: 2px; }
 .sw.a { background: #0072b2; } .sw.b { background: #e69f00; } .sw.ab { background: #cc79a7; }
+/* Same place as the compare legend, which never shows with it; it holds controls, so it takes the pointer. */
+.region-legend { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: max-content; max-width: calc(100% - 16px); margin: 0; padding: 4px 10px; color: #e2e8f0; background: rgb(0 0 0 / .75); border-radius: var(--radius); }
+.sw.region { background: #ff40ff; }
 
 .print-report { display: none; }
 @media print {

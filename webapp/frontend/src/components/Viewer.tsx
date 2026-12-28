@@ -5,7 +5,7 @@ import { useBlocker } from 'react-router-dom'
 
 import { footprint, installBrush, MAX_BRUSH, outline, parseBrush, PLANE } from '../lib/brush'
 import { api, ApiError, fetchAuthed, type CaseDetail, type MaskStats, type MaskVersion, type Region } from '../lib/api'
-import { mmToVoxel, regionAnchors, regionKey, regionOfCode, regionsOf, sameRegions } from '../lib/atlas'
+import { mmToVoxel, regionAnchors, regionKey, regionMask, regionOfCode, regionsOf, sameRegions } from '../lib/atlas'
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
 import { axialSlices, boxMm, componentMask, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
@@ -286,6 +286,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const cross3dKey = `viewer-cross3d:${userId}`
   const [cross3d, setCross3d] = useState(() => { try { return localStorage.getItem(cross3dKey) !== '0' } catch { return true } })
   const [maxPanel, setMaxPanel] = useState<Panel | null>(null)
+  const show3d = maxPanel ? maxPanel === 'render' : view === 'quad'
   const [radiological, setRadiological] = useState(true)  // screen left = patient right, as in reading rooms
   const [loc, setLoc] = useState<{ mm: number[]; values: [Modality, number][]; inMask?: boolean } | null>(null)
   const [status, setStatus] = useState<string>('')
@@ -298,6 +299,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const anchorsRef = useRef<Map<string, [number, number, number]> | null>(null)
   const [regionMap, setRegionMap] = useState<'none' | 'ok' | 'grid' | 'error'>('none')
   const [activeLesion, setActiveLesion] = useState(-1)
+  const [shownRegion, setShownRegion] = useState<Region | null>(null)  // experiment: last region located from the atlas tab, drawn
   const labelsRef = useRef<Int32Array | null>(null)  // the shown mask's voxels -> 1 + lesion index, made with the list
   const reveal = useRef(false)  // the pick came from the picture: bring its row into view in the list
   const listRef = useRef<HTMLElement>(null)
@@ -480,7 +482,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     if (nvRef.current) relayout(nvRef.current)
   }, [maxPanel, view, relayout])
 
-  useEffect(() => { positioned.current = false; fits.current = new WeakMap(); regionsRef.current = undefined }, [caseId])
+  useEffect(() => { positioned.current = false; fits.current = new WeakMap(); regionsRef.current = undefined; setShownRegion(null) }, [caseId])
   useEffect(() => { try { localStorage.setItem(maskKey, showMask ? '1' : '0') } catch { /* not persisted */ } }, [showMask, maskKey])
   useEffect(() => {
     try { localStorage.setItem(cross3dKey, cross3d ? '1' : '0') } catch { /* not persisted */ }
@@ -839,6 +841,9 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     g.fillStyle = '#000'
     g.fillRect(0, 0, out.width, out.height)
     const boxes = cells(nv.canvas.width / px, nv.canvas.height / px, view, maxPanel)
+    // The atlas layer is a reading aid, not a finding: left out of the report picture.
+    const atlas = [nv, adc].flatMap((n) => n?.volumes.filter((v) => v.name.startsWith('atlas-')).map((v) => [n, v, v.opacity] as const) ?? [])
+    for (const [n, v] of atlas) { v.opacity = 0; n.updateGLVolume() }
     for (const [n, name, x0] of [[nv, bg, 0], [adc, 'adc', shift]] as const) {
       if (!n) continue
       n.drawScene()  // WebGL clears its buffer after each frame: draw and read in the same tick
@@ -847,6 +852,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       g.font = `600 ${13 * px}px sans-serif`
       for (const [x, y, , , p] of boxes) g.fillText(caption(p, name), x0 + (x + 8) * px, (y + 18) * px)
     }
+    for (const [n, v, o] of atlas) { v.opacity = o; n.updateGLVolume() }
     onReport?.(out.toDataURL('image/png'), radiological)
   }
 
@@ -992,10 +998,27 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const anchors = anchorsRef.current
     onRegionLocator?.(regionsOk && anchors ? (r: Region) => {
       const at = anchors.get(regionKey(r)), nv = nvRef.current, mask = maskRef.current
-      if (at && nv && mask) { goTo(nv, voxelMm(mask, at)); setActiveLesion(-1) }  // the crosshair now points at a region, not at that lesion
+      if (at && nv && mask) { goTo(nv, voxelMm(mask, at)); setActiveLesion(-1); setShownRegion(r.region ? r : null) }  // the crosshair now points at a region, not at that lesion
     } : null)
     return () => onRegionLocator?.(null)
   }, [regionsOk, lesions, onRegionLocator, goTo])
+
+  // Experiment: the outline of the located atlas region as a violet layer under the masks (same texture: a voxel in both shows the
+  // mask), on both sides of DWI | ADC. Off while editing and comparing, like the lesion highlight. The 3D view adds up a layer's
+  // opacity along each ray, so a fill (even at 0.03) or a strong outline hid the lesions inside the region: with the 3D panel on
+  // screen the outline is faint (the 2D panels share it), without it the 2D outline is strong.
+  useEffect(() => {
+    const map = regionsRef.current, key = shownRegion && regionKey(shownRegion)
+    const layer = key && map && regionsOk && !editing && !agree ? Object.assign(map.clone(), { name: `atlas-${key}.nii`, opacity: show3d ? 0.08 : 0.9 }) : null
+    if (layer) Object.assign(layer, { img: regionMask(map!.img as ArrayLike<number>, map!.hdr!.dims.slice(1, 4), key!, true), colormap: 'violet', cal_min: 0, cal_max: 1 })
+    for (const n of [nvRef.current, adcRef.current]) {
+      if (!n?.volumes.length || (!layer && !n.volumes.some((v) => v.name.startsWith('atlas-')))) continue
+      const vols = n.volumes.filter((v) => !v.name.startsWith('atlas-')), at = vols.findIndex((v) => !/^(dwi|adc|flair)\.nii$/.test(v.name))
+      if (layer) vols.splice(at < 0 ? vols.length : at, 0, n === nvRef.current ? layer : twin(layer, layer.opacity))
+      n.volumes = vols
+      n.updateGLVolume()
+    }
+  }, [shownRegion, show3d, regionsOk, editing, agree, loads, adcReady])
   // While editing, the mask under the crosshair is the draft (NiiVue reports the saved mask layer, which edits do not touch).
   const inMask = (() => {
     const nv = nvRef.current, d = nv?.drawBitmap, dims = nv?.back?.dims
@@ -1062,7 +1085,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
         <button type="button" className="btn-small" onClick={resetView} title={t('resetTip')}>{t('resetView')}</button>
         <button type="button" className="btn-small" aria-pressed={radiological} title={t('radiological')} aria-label={t('radiological')}
           onClick={() => setRadiological((v) => !v)}>L⇄R</button>
-        {(maxPanel ? maxPanel === 'render' : view === 'quad') && (
+        {show3d && (
           <label className="check" title={t('cross3dTip')}><input type="checkbox" checked={cross3d} onChange={(e) => setCross3d(e.target.checked)} /> {t('cross3d')}</label>
         )}
         <span className="push-right" />
@@ -1137,6 +1160,15 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
             <span className="sw ab" /> {t('inBoth')} {num(agree.both)} mL
             <strong>{t('agreementDice', { d: num(agree.dice, 3) })}</strong>
           </p>
+        )}
+        {shownRegion && regionsOk && !editing && !agree && (
+          <div className="region-legend small" role="group" aria-label={t('atlasLayer')}>
+            <span className="sw region" aria-hidden="true" />
+            <strong>{f.region(shownRegion)}</strong>
+            <span>{t('atlasLayerNote')}</span>
+            {stats && !atlasFitOk(stats) && <span className="tag warn">{t(stats.atlas_fit == null ? 'regionFitMissing' : 'regionFitLow')}</span>}
+            <button type="button" className="btn-small" onClick={() => setShownRegion(null)}>{t('atlasLayerOff')}</button>
+          </div>
         )}
         {help && (
           <div id="viewer-help" className="viewer-help" role="region" aria-label={t('helpTip')}>

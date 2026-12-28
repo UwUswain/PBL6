@@ -1,5 +1,5 @@
 // Self-check: node src/lib/atlas.check.ts. Which warning goes with the region names under a version.
-import { atlasRows, mmToVoxel, regionAnchors, regionKey, regionOfCode, regionsOf, sameRegions, topRegions } from './atlas.ts'
+import { atlasRows, mmToVoxel, regionAnchors, regionMask, regionKey, regionOfCode, regionsOf, sameRegions, topRegions } from './atlas.ts'
 import type { MaskStats, Region } from './api'
 
 const eq = (got: unknown, want: unknown, what: string) => { if (got !== want) throw new Error(`${what}: got ${got}, want ${want}`) }
@@ -63,3 +63,21 @@ eq(mmToVoxel([200, 0, 0], aff, [91, 109, 91]), null, 'outside the grid')
 const rot = [[0, -1, 0, 5], [1, 0, 0, -3], [0, 0, 3, 1], [0, 0, 0, 1]]
 eq(JSON.stringify(mmToVoxel([5 - 7, -3 + 4, 1 + 3 * 2], rot, [20, 20, 20])), JSON.stringify([4, 7, 2]), 'rotated axes')
 console.log('atlas.check OK')
+
+// Region layer of the viewer: a 4 x 4 x 4 block of left thalamus (code 7) in a 6 x 6 x 6 map; brainstem's two codes are one region.
+{
+  const n = 6, codes = new Uint8Array(n ** 3), at = (x: number, y: number, z: number) => x + n * (y + n * z)
+  for (let z = 1; z < 5; z++) for (let y = 1; y < 5; y++) for (let x = 1; x < 5; x++) codes[at(x, y, z)] = 7
+  codes[at(0, 0, 0)] = 17  // right thalamus: another region
+  const fill = regionMask(codes, [n, n, n], 'thalamus|left', false), edge = regionMask(codes, [n, n, n], 'thalamus|left', true)
+  const sum = (a: Uint8Array) => a.reduce((s, v) => s + v, 0)
+  eq(sum(fill), 64, 'fill: every voxel of the region, no other')
+  eq(sum(edge), 64 - 8, 'outline: the block without its 2 x 2 x 2 core')
+  eq(edge[at(2, 2, 2)], 0, 'outline: a voxel with all 6 neighbours inside is left out')
+  eq(edge[at(1, 2, 2)], 1, 'outline: a face voxel is kept')
+  eq(fill[at(0, 0, 0)], 0, 'the other side is not drawn')
+  const edgeGrid = new Uint8Array(8).fill(7)
+  eq(sum(regionMask(edgeGrid, [2, 2, 2], 'thalamus|left', true)), 8, 'outline: voxels on the edge of the grid count as border')
+  eq(sum(regionMask(Uint8Array.from([9, 19, 0, 0]), [4, 1, 1], 'brainstem|', false)), 2, 'brainstem: codes 9 and 19 together')
+}
+console.log('atlas: region layer ok')

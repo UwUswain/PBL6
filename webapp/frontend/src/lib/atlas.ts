@@ -41,6 +41,21 @@ export function mmToVoxel(mm: number[], affine: number[][], dims: number[]): [nu
 export const regionKey = (r: Pick<Region, 'region' | 'side'>) => `${r.region ?? ''}|${r.side ?? ''}`
 const KEYS = Array.from({ length: 256 }, (_, c) => regionKey(regionOfCode(c)))  // the map is uint8
 
+/**
+ * Voxels of one region (name and side, as regionKey) of a region map, as 0/1: all of them, or only its border for an outline (a
+ * voxel with one of its 6 neighbours outside the region, or on the edge of the grid). x fastest.
+ */
+export function regionMask(codes: ArrayLike<number>, [nx, ny, nz]: number[], key: string, edge: boolean): Uint8Array {
+  const out = new Uint8Array(codes.length), sxy = nx * ny, inside = (v: number) => KEYS[codes[v]] === key
+  for (let v = 0; v < codes.length; v++) {
+    if (!inside(v)) continue
+    const x = v % nx, y = Math.floor(v / nx) % ny, z = Math.floor(v / sxy)
+    out[v] = !edge || x === 0 || y === 0 || z === 0 || x === nx - 1 || y === ny - 1 || z === nz - 1
+      || !inside(v - 1) || !inside(v + 1) || !inside(v - nx) || !inside(v + nx) || !inside(v - sxy) || !inside(v + sxy) ? 1 : 0
+  }
+  return out
+}
+
 /** Voxel counts per code -> rows like stats.regions, merged by name and side (two codes can both mean brainstem), largest first. */
 export function regionsOf(counts: Map<number, number>, voxelMl: number): Region[] {
   const total = [...counts.values()].reduce((a, n) => a + n, 0), by = new Map<string, Region>()
