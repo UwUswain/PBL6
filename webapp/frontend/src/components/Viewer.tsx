@@ -25,6 +25,7 @@ type Grid = 'dual' | 'mpr' | 'quad'
 const PANELS: Record<Grid, Panel[]> = { dual: ['axial'], mpr: ['axial', 'coronal', 'sagittal'], quad: ['coronal', 'sagittal', 'axial', 'render'] }
 // Must match .vw-cells in index.css: gap between cells and inner padding (px); MPR columns are 2fr 1fr.
 const GAP = 6, PAD = 4
+const MAX_3D_ZOOM = 4
 const SAVE_TIMEOUT = 60_000  // a mask is a few MB
 
 /** Renders a fragment: toolbar, bars, stage and status line are areas of the study page's grid (.study in index.css). */
@@ -175,6 +176,14 @@ function createNv(onWl: () => void): Niivue {
     ui.windowX = x
     ui.windowY = y
     onWl()
+  }
+  // NiiVue stops the 3D wheel zoom at 2x, too shallow to look into small lesions. Same step and floor, 4x ceiling; the 2D
+  // zoom is another value (yoke3Dto2DZoom is off) and a clip plane still takes the wheel as before.
+  const scroll3D = nv.sliceScroll3D.bind(nv)
+  nv.sliceScroll3D = (posChange = 0) => {
+    if (!posChange || nv.scene.clipPlaneDepthAziElevs[nv.uiData.activeClipPlaneIndex][0] < 1.8) return scroll3D(posChange)
+    nv.scene.volScaleMultiplier = Math.min(MAX_3D_ZOOM, Math.max(0.5, nv.scene.volScaleMultiplier * (posChange > 0 ? 1.1 : 0.9)))
+    nv.drawScene()
   }
   return nv
 }
@@ -735,7 +744,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   function resetView() {
     const nv = nvRef.current
     const adc = adcRef.current
-    if (nv) fitBrain(nv)
+    if (nv) { nv.scene.volScaleMultiplier = 1; fitBrain(nv) }  // 3D zoom too; the 3D turn (azimuth, elevation) stays
     if (!linked && adc?.canvas?.clientWidth) fitBrain(adc)
     autoWl(Object.values(cache.current))
   }
