@@ -46,6 +46,7 @@ export default function CasePage() {
   const onRegionLocator = useCallback((go: ((r: Region) => void) | null) => setLocateRegion(() => go), [])
   const [shownRegion, setShownRegion] = useState<string | null>(null)  // regionKey of the outlined region, for the atlas tab
   const [pdfSlot, setPdfSlot] = useState<HTMLElement | null>(null)
+  const [atlasSlot, setAtlasSlot] = useState<HTMLElement | null>(null)
   // Highest version the doctor has been shown; anything newer is announced, never switched to.
   const [seenNo, setSeenNo] = useState(0)
   const opened = useRef<'empty' | 'results' | null>(null)
@@ -180,7 +181,7 @@ export default function CasePage() {
       {c.volumes.length > 0 && user ? (
         <Suspense fallback={<p className="study-empty muted" role="status">{t('loading')}</p>}>
           {/* The key changes only when an image is uploaded or replaced (impossible once the AI has run): the viewer caches images. */}
-          <Viewer key={c.volumes.map((v) => v.uploaded_at).join()} caseId={c.id} userId={user.id} lesionSlot={lesionSlot} pdfSlot={pdfSlot}
+          <Viewer key={c.volumes.map((v) => v.uploaded_at).join()} caseId={c.id} userId={user.id} lesionSlot={lesionSlot} pdfSlot={pdfSlot} atlasSlot={atlasSlot}
             modalities={c.volumes.map((v) => v.modality as Modality)} maskId={shownMask} lesionCount={shown?.stats.pending ? undefined : shown?.stats.lesion_count} compareId={compared} compareNames={[versionName(shown), versionName(c.masks.find((m) => m.id === compared))]}
             editable={!c.approval && !activeJob && c.masks.length > 0}
             onEditSaved={(saved) => { show(saved); setCompareMask(null); load() }}
@@ -193,7 +194,7 @@ export default function CasePage() {
       <Panel side="r" title={t('panelResults')} state={eff.r} chosen={layout.r.mode} front={front === 'r'} onFront={() => setFront('r')}
         onMode={(mode) => setPanel('r', { mode })} onDrag={(patch, done) => dragPanel('r', patch, done)} onClose={() => togglePanel('r')}>
         <ResultPanel c={c} modelLabel={modelLabel} shown={shown} approvedMask={approvedMask} defaultMask={defaultMask} compared={compared} locked={locked} busy={!!busy || !!activeJob}
-          fresh={!!fresh} onShow={show} onCompare={setCompareMask} onAct={act} lesionSlot={setLesionSlot} pdfSlot={setPdfSlot} onLocateRegion={locateRegion ?? undefined} shownRegion={shownRegion} />
+          fresh={!!fresh} onShow={show} onCompare={setCompareMask} onAct={act} lesionSlot={setLesionSlot} pdfSlot={setPdfSlot} atlasSlot={setAtlasSlot} onLocateRegion={locateRegion ?? undefined} shownRegion={shownRegion} />
       </Panel>
       {report && (
         <StudyReport study={c} modelLabel={modelLabel} mask={report.mask} patient={report.patient} image={report.image} radiological={report.radiological} onDone={() => setReport(null)} />

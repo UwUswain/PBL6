@@ -351,6 +351,13 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .lesion-list details, .lesion-list summary { display: inline; } .lesion-list summary { cursor: pointer; }  /* coordinates stay on the detail line */
 .lesion-lr { margin: 0 0 6px; }
 .lesion-regions { display: block; color: var(--color-text-primary); }
+/* One row down to the narrowest result panel (300 px); narrower still, the slider gives way to - / + buttons. */
+.atlas-opacity { container-type: inline-size; margin-bottom: 8px; } .atlas-opacity p { margin: 2px 0 0; }
+.atlas-op-row { display: flex; align-items: center; gap: 6px; } .atlas-op-row label { white-space: nowrap; margin: 0; }
+.atlas-op-row input[type=range] { flex: 1; min-width: 0; }
+.atlas-op-row output { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.atlas-op-step { display: none; }
+@container (max-width: 230px) { .atlas-op-row input[type=range] { display: none; } .atlas-op-step { display: inline-block; } .atlas-op-row label { margin-right: auto; } }
 .atlas-fit { margin-bottom: 8px; } .atlas-fit p { margin: 0; } .atlas-fit p + p { margin-top: 2px; } .atlas-fit strong { font-variant-numeric: tabular-nums; }
 .atlas-table th, .atlas-table td { padding: 5px 6px; }  /* fits a 330 px panel (1024 px window), like the lesion list */
 .atlas-table td:not(:first-child) { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }

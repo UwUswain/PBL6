@@ -6,7 +6,7 @@ import { useI18n } from '../../lib/i18n'
 import { atlasFitOk, useFormat } from './common'
 
 /** The doctor's atlas tab: fit on its own line, one bar per region, small regions on demand. The PDF keeps RegionTable. */
-export default function AtlasPanel({ stats, onLocate, active }: { stats: MaskStats; onLocate?: (r: Region) => void; active?: string | null }) {
+export default function AtlasPanel({ stats, onLocate, active, opacitySlot }: { stats: MaskStats; onLocate?: (r: Region) => void; active?: string | null; opacitySlot?: (el: HTMLElement | null) => void }) {
   const { t } = useI18n()
   const f = useFormat()
   const [more, setMore] = useState(false)
@@ -33,6 +33,7 @@ export default function AtlasPanel({ stats, onLocate, active }: { stats: MaskSta
           {!atlasFitOk(stats) && <> <span className="tag warn">{t(fit == null ? 'regionFitMissing' : 'regionFitLow')}</span></>}</p>
         <p className="small muted">{t('atlasFitNote')}</p>
       </div>
+      {opacitySlot && <div ref={opacitySlot} />}
       <table className="atlas-table">
         <thead><tr><th>{t('brainRegion')}</th><th>{t('volume')}</th><th>%</th>{onLocate && <th />}</tr></thead>
         <tbody>

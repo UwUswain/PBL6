@@ -30,6 +30,8 @@ const MAX_3D_ZOOM = 4
 const FIT_3D = 0.6
 // 3D panel only: some surface shading from the image's own gradients.
 const SHADE_3D = 0.2
+// Atlas outline opacity (%) while a 3D panel is on screen, chosen by eye (29/12); the 2D-only layouts keep 90%.
+const ATLAS_3D = 22, ATLAS_MIN = 10, ATLAS_MAX = 30
 const SAVE_TIMEOUT = 60_000  // a mask is a few MB
 
 /** Renders a fragment: toolbar, bars, stage and status line are areas of the study page's grid (.study in index.css). */
@@ -40,6 +42,8 @@ interface Props {
   /** Where the lesion list and the PDF button go (the result panel). */
   lesionSlot: HTMLElement | null
   pdfSlot: HTMLElement | null
+  /** Where the atlas opacity slider goes (the atlas tab). */
+  atlasSlot?: HTMLElement | null
   modalities: Modality[]
   maskId?: string | null
   /** Lesion count the server computed for this mask, to cross-check the browser's split. */
@@ -265,7 +269,7 @@ function agreement(a: NVImage, b: NVImage): Agreement | null {
   return { dice: sum ? (2 * both) / sum : 1, both: both * ml, onlyA: onlyA * ml, onlyB: onlyB * ml }
 }
 
-export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel, compareNames, lastVersion = 0, stats, onRegionLocator, onRegionShown }: Props) {
+export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, atlasSlot, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel, compareNames, lastVersion = 0, stats, onRegionLocator, onRegionShown }: Props) {
   const { t, lang } = useI18n()
   const f = useFormat()
   const host = useRef<HTMLDivElement>(null)
@@ -303,6 +307,10 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [opacity, setOpacity] = useState(0.5)
   const cross3dKey = `viewer-cross3d:${userId}`
   const [cross3d, setCross3d] = useState(() => { try { return localStorage.getItem(cross3dKey) !== '0' } catch { return true } })
+  const atlasKey = `viewer-atlasOpacity:${userId}`
+  const [atlasPct, setAtlasPct] = useState(() => { try { const v = Number(localStorage.getItem(atlasKey)); return v >= ATLAS_MIN && v <= ATLAS_MAX ? Math.round(v) : ATLAS_3D } catch { return ATLAS_3D } })
+  const atlasPctRef = useRef(atlasPct)
+  atlasPctRef.current = atlasPct
   const [maxPanel, setMaxPanel] = useState<Panel | null>(null)
   const show3d = maxPanel ? maxPanel === 'render' : view === 'quad'
   const [radiological, setRadiological] = useState(true)  // screen left = patient right, as in reading rooms
@@ -495,6 +503,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   useEffect(() => { positioned.current = false; fits.current = new WeakMap(); regionsRef.current = undefined; setShownRegion(null) }, [caseId])
   useEffect(() => { try { localStorage.setItem(maskKey, showMask ? '1' : '0') } catch { /* not persisted */ } }, [showMask, maskKey])
   useEffect(() => { try { localStorage.setItem(gridKey, grid) } catch { /* not persisted */ } }, [grid, gridKey])
+  useEffect(() => { try { localStorage.setItem(atlasKey, String(atlasPct)) } catch { /* not persisted */ } }, [atlasPct, atlasKey])
   useEffect(() => setShownRegion(null), [maskId])  // another version: its atlas rows are other ones
   // NiiVue 0.69's shaded 3D renderer draws the drawing layer as a solid block over the whole volume: the plain one while editing.
   useEffect(() => {
@@ -1030,7 +1039,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   // screen the outline is faint (the 2D panels share it), without it the 2D outline is strong.
   useEffect(() => {
     const map = regionsRef.current, key = shownRegion && regionKey(shownRegion)
-    const layer = key && map && regionsOk && !editing && !agree ? Object.assign(map.clone(), { name: `atlas-${key}.nii`, opacity: show3d ? 0.08 : 0.9 }) : null
+    const layer = key && map && regionsOk && !editing && !agree ? Object.assign(map.clone(), { name: `atlas-${key}.nii`, opacity: show3d ? atlasPctRef.current / 100 : 0.9 }) : null
     if (layer) Object.assign(layer, { img: regionMask(map!.img as ArrayLike<number>, map!.hdr!.dims.slice(1, 4), key!, true), colormap: 'violet', cal_min: 0, cal_max: 1 })
     for (const n of [nvRef.current, adcRef.current]) {
       if (!n?.volumes.length || (!layer && !n.volumes.some((v) => v.name.startsWith('atlas-')))) continue
@@ -1040,6 +1049,11 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       n.updateGLVolume()
     }
   }, [shownRegion, show3d, regionsOk, editing, agree, loads, adcReady])
+  // The slider changes the layer in place: rebuilding it would redo the region mask on every step.
+  useEffect(() => {
+    const nv = nvRef.current, layer = show3d ? nv?.volumes.find((v) => v.name.startsWith('atlas-')) : undefined
+    if (nv && layer && layer.opacity !== atlasPct / 100) { layer.opacity = atlasPct / 100; nv.updateGLVolume() }
+  }, [atlasPct, show3d])
   // While editing, the mask under the crosshair is the draft (NiiVue reports the saved mask layer, which edits do not touch).
   const inMask = (() => {
     const nv = nvRef.current, d = nv?.drawBitmap, dims = nv?.back?.dims
@@ -1214,6 +1228,18 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
 
       {pdfSlot && maskId && onReport && !editing && !compareId && createPortal(  // compare draws two versions; the report describes one
         <button type="button" className="btn-small" onClick={report} disabled={!!status} title={t('exportPdfTip')}>{t('exportPdf')}</button>, pdfSlot)}
+      {atlasSlot && createPortal(
+        <div className="atlas-opacity">
+          <div className="atlas-op-row">
+            <label htmlFor="atlas-op">{t('atlasOpacity')}</label>
+            <input id="atlas-op" type="range" min={ATLAS_MIN} max={ATLAS_MAX} step={1} value={atlasPct} disabled={!show3d} aria-valuetext={`${atlasPct}%`} onChange={(e) => setAtlasPct(Number(e.target.value))} />
+            <button type="button" className="btn-small atlas-op-step" aria-label={t('atlasOpacityLess')} disabled={!show3d || atlasPct <= ATLAS_MIN} onClick={() => setAtlasPct(atlasPct - 1)}>−</button>
+            <output htmlFor="atlas-op" aria-live="polite">{atlasPct}%</output>
+            <button type="button" className="btn-small atlas-op-step" aria-label={t('atlasOpacityMore')} disabled={!show3d || atlasPct >= ATLAS_MAX} onClick={() => setAtlasPct(atlasPct + 1)}>+</button>
+            <button type="button" className="btn-small" title={t('atlasOpacityReset', { n: ATLAS_3D })} aria-label={t('atlasOpacityReset', { n: ATLAS_3D })} disabled={!show3d} onClick={() => setAtlasPct(ATLAS_3D)}>↺</button>
+          </div>
+          <p className="small muted">{t('atlasOpacity3d')}</p>
+        </div>, atlasSlot)}
       {lesionSlot && maskId && !editing && !lesionsReady && createPortal(<p className="lesion-updating small muted" role="status">{t('lesionsUpdating')}</p>, lesionSlot)}
       {lesionSlot && maskId && !editing && lesionsReady && lesions.length > 0 && createPortal(
         <section ref={listRef} className="lesion-list" aria-label={t('lesionList')}>
