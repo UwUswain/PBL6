@@ -28,6 +28,8 @@ const GAP = 6, PAD = 4
 const MAX_3D_ZOOM = 4
 // NiiVue shows 0.8 x furthestFromPivot about the pivot at 1x; this much of the brain box's longest side fills a 3D panel with a margin.
 const FIT_3D = 0.6
+// 3D panel only: some surface shading from the image's own gradients.
+const SHADE_3D = 0.2
 const SAVE_TIMEOUT = 60_000  // a mask is a few MB
 
 /** Renders a fragment: toolbar, bars, stage and status line are areas of the study page's grid (.study in index.css). */
@@ -145,7 +147,6 @@ function createNv(onWl: () => void, brain: () => Box | null): Niivue {
   const nv = new Niivue({
     backColor: [0, 0, 0, 0],  // transparent: the black cells underneath draw the panels
     show3Dcrosshair: true,
-    renderOverlayBlend: 3,  // 3D panel only: masks less faded under the brain surface
     crosshairColor: [1, 0.78, 0.25, 0.75],
     crosshairWidth: 0.3,  // mm: thicker hides small lesions at this picture size
     isColorbar: false,
@@ -459,7 +460,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     nv.attachToCanvas(canvas).then(() => {
       nv.canvas!.parentElement!.style.backgroundColor = ''  // NiiVue paints the parent black
       nv.setSliceType(nv.sliceTypeMultiplanar)
-      void nv.setVolumeRenderIllumination(0.2)  // 3D panel only: some surface shading from the image's own gradients
+      void nv.setVolumeRenderIllumination(SHADE_3D)
       nv.onLocationChange = (d) => {
         const { mm, values } = d as NiiVueLocation
         // Every sequence in the scene (the background plus hidden DWI/ADC companions), at the same physical point.
@@ -488,6 +489,11 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
 
   useEffect(() => { positioned.current = false; fits.current = new WeakMap(); regionsRef.current = undefined; setShownRegion(null) }, [caseId])
   useEffect(() => { try { localStorage.setItem(maskKey, showMask ? '1' : '0') } catch { /* not persisted */ } }, [showMask, maskKey])
+  // NiiVue 0.69's shaded 3D renderer draws the drawing layer as a solid block over the whole volume: the plain one while editing.
+  useEffect(() => {
+    const nv = nvRef.current
+    if (nv?.gl) void nv.setVolumeRenderIllumination(editing ? 0 : SHADE_3D)
+  }, [editing])
   useEffect(() => {
     try { localStorage.setItem(cross3dKey, cross3d ? '1' : '0') } catch { /* not persisted */ }
     const nv = nvRef.current
