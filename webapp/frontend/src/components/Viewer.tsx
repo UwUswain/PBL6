@@ -141,7 +141,7 @@ function fitPan({ mn, mx, eMin, eMax }: Box, W: number, H: number, grid: Grid, m
 }
 
 /** A NiiVue instance with the app's view options and W/L gesture; both sides of DWI | ADC are made here. */
-function createNv(onWl: () => void): Niivue {
+function createNv(onWl: () => void, brain: () => Box | null): Niivue {
   const nv = new Niivue({
     backColor: [0, 0, 0, 0],  // transparent: the black cells underneath draw the panels
     show3Dcrosshair: true,
@@ -183,12 +183,26 @@ function createNv(onWl: () => void): Niivue {
     ui.windowY = y
     onWl()
   }
-  // NiiVue stops the 3D wheel zoom at 2x, too shallow to look into small lesions. Same step and floor, 4x ceiling; the 2D
-  // zoom is another value (yoke3Dto2DZoom is off) and a clip plane still takes the wheel as before.
+  // NiiVue frames the 3D view on the whole field of view, where the brain filled less than half the panel at 1x: frame and
+  // turn it about the brain box instead (a view transform: every 3D layer and the 3D crosshair keep their world mm).
+  let gain = 1  // the brain at 1x, relative to NiiVue's own framing
+  const pivot = nv.setPivot3D.bind(nv)
+  nv.setPivot3D = () => {
+    pivot()
+    const b = brain(), r = b ? FIT_3D * Math.max(...[0, 1, 2].map((a) => b.wMx[a] - b.wMn[a])) : 0
+    gain = r ? nv.furthestFromPivot / r : 1
+    if (!b) return
+    nv.pivot3D = [0, 1, 2].map((a) => (b.wMn[a] + b.wMx[a]) / 2)
+    nv.furthestFromPivot = r
+  }
+  // NiiVue stops the 3D wheel zoom at 2x, too shallow to look into small lesions. Same step and floor; the ceiling is 4x of
+  // NiiVue's framing, whatever ours: past it NiiVue's near plane (tied to the zoom) cuts into the brain. The 2D zoom is
+  // another value (yoke3Dto2DZoom is off) and a clip plane still takes the wheel as before.
   const scroll3D = nv.sliceScroll3D.bind(nv)
   nv.sliceScroll3D = (posChange = 0) => {
     if (!posChange || nv.scene.clipPlaneDepthAziElevs[nv.uiData.activeClipPlaneIndex][0] < 1.8) return scroll3D(posChange)
-    nv.scene.volScaleMultiplier = Math.min(MAX_3D_ZOOM, Math.max(0.5, nv.scene.volScaleMultiplier * (posChange > 0 ? 1.1 : 0.9)))
+    const max = Math.max(1, MAX_3D_ZOOM / gain)
+    nv.scene.volScaleMultiplier = Math.min(max, Math.max(0.5, nv.scene.volScaleMultiplier * (posChange > 0 ? 1.1 : 0.9)))
     nv.drawScene()
   }
   return nv
@@ -433,21 +447,11 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
 
   // Create NiiVue once.
   useEffect(() => {
-    const nv = createNv(showWl)
+    const nv = createNv(showWl, () => box.current?.box ?? null)
     nvRef.current = nv
     installBrush(nv, () => footRef.current)
     installUndo(nv, history.current)
     nv.sync = drawOutline
-    // NiiVue frames the 3D view on the whole field of view, where the brain filled less than half the panel at 1x: frame and
-    // turn it about the brain box instead (a view transform: every 3D layer and the 3D crosshair keep their world mm).
-    const pivot = nv.setPivot3D.bind(nv)
-    nv.setPivot3D = () => {
-      pivot()
-      const b = box.current?.box
-      if (!b) return
-      nv.pivot3D = [0, 1, 2].map((a) => (b.wMn[a] + b.wMx[a]) / 2)
-      nv.furthestFromPivot = FIT_3D * Math.max(...[0, 1, 2].map((a) => b.wMx[a] - b.wMn[a]))
-    }
     if (import.meta.env.DEV) (window as unknown as { __nv?: Niivue }).__nv = nv  // dev-only hook for browser tests
     let observer: ResizeObserver | null = null
     // A fresh canvas per mount: a canvas whose WebGL context was released cannot be used again (StrictMode remounts).
@@ -494,7 +498,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   // so switching layouts never rebuilds the one that holds the drawing.
   useEffect(() => {
     if (!dual) return
-    const nv = createNv(showAdcWl), canvas = adcHost.current!.appendChild(document.createElement('canvas'))
+    const nv = createNv(showAdcWl, () => null), canvas = adcHost.current!.appendChild(document.createElement('canvas'))
     let alive = true, observer: ResizeObserver | null = null
     nv.attachToCanvas(canvas).then(() => {
       if (!alive) return
