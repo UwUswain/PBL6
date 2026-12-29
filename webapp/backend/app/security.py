@@ -79,5 +79,11 @@ def hash_refresh_token(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+# Lower case (no Shift on a phone) without the look-alikes i, l, o, 0, 1: 31 symbols.
+TEMP_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+
+
 def temporary_password() -> str:
-    return secrets.token_urlsafe(9)  # 12 chars; the user must change it at first login
+    """15 random symbols (~74 bits) in three groups of five, e.g. k7qmx-4rtwh-9hwpe; the dashes are part of it.
+    Read off a printed slip and typed once; the user must change it at first login."""
+    return "-".join("".join(secrets.choice(TEMP_ALPHABET) for _ in range(5)) for _ in range(3))

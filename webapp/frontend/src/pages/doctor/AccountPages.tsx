@@ -39,7 +39,7 @@ export function DoctorProfile() {
   )
 }
 
-const STEPS: Key[] = ['guideStep1', 'guideStep2', 'guideStep3', 'guideStep4', 'guideStep5', 'guideStep6', 'guideStep7']
+const STEPS: Key[] = ['guideStep1', 'guideStep2', 'guideStep3', 'guideStep4', 'guideStep5', 'guideStep6', 'guideStep7', 'guideStep8']
 
 /** How to use the doctor screens: only what the app does today (checked against the code on 26/12), no medical advice. */
 export function DoctorGuide() {

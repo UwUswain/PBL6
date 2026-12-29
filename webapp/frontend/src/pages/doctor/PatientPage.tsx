@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
+import AccessSlipButtons from '../../components/AccessSlip'
 import { ErrorState, Loading, useFeedback } from '../../components/Feedback'
 import PatientForm, { PatientInfo } from '../../components/PatientForm'
 import VolumeDrop, { volumeProblem, type PendingVolume } from '../../components/VolumeDrop'
 import { api, newRequestKey, uploadFile, type CaseDetail, type CaseSummary, type Patient } from '../../lib/api'
+import { useAuth } from '../../lib/auth'
 import { useErrorText } from '../../lib/errors'
 import { useI18n } from '../../lib/i18n'
 import { ageOn, initials } from '../../lib/patient'
@@ -18,6 +20,7 @@ export default function PatientPage() {
   const today = new Date().toLocaleDateString('en-CA')  // yyyy-mm-dd in local time, for <input max>
   const fb = useFeedback()
   const errText = useErrorText()
+  const { user } = useAuth()
   const [loadError, setLoadError] = useState('')
   const [patient, setPatient] = useState<Patient | null>(null)
   const age = ageOn(patient?.date_of_birth ?? null, today)
@@ -31,17 +34,23 @@ export default function PatientPage() {
   const [editRow, setEditRow] = useState<{ id: string; study_date: string; notes: string; approved: boolean } | null>(null)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
-  const [account, setAccount] = useState<{ username: string; temporary_password: string } | null>(null)
+  // The password exists only here, until the dialog closes: nothing keeps it, so a lost slip means a reset.
+  const [account, setAccount] = useState<{ username: string; temporary_password: string; issued_at: string } | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => { if (account) dialog.current?.showModal() }, [account])
+  useEffect(() => {
+    if (!account) return
+    dialog.current?.showModal()
+    dialog.current?.querySelector<HTMLElement>('.btn-primary')?.focus()  // not the ✕ that comes first: Enter there would close it and lose the password
+  }, [account])
 
   async function issueAccount(reset: boolean) {
     if (reset && await fb.confirm({ title: t('resetPasswordTitle'), body: t('confirmResetPatient'), ok: t('resetPassword') }) === null) return
     setError('')
     try {
-      setAccount(await api(`/patients/${id}/account${reset ? '/reset-password' : ''}`, { method: 'POST' }))
+      const issued = await api<{ username: string; temporary_password: string }>(`/patients/${id}/account${reset ? '/reset-password' : ''}`, { method: 'POST' })
+      setAccount({ ...issued, issued_at: new Date().toISOString() })
       setPatient(await api<Patient>(`/patients/${id}`))
-      fb.toast(reset ? t('toastPasswordReset', { user: `bn-${patient?.code.toLowerCase()}` }) : t('toastAccountIssued'))
+      fb.toast(reset ? t('toastPasswordReset', { user: issued.username }) : t('toastAccountIssued'))
     } catch (err) {
       setError(errText(err))
     }
@@ -154,16 +163,19 @@ export default function PatientPage() {
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
       {loadError && <ErrorState message={loadError} onRetry={load} />}
-      <dialog ref={dialog} onClose={() => setAccount(null)} aria-labelledby="acc-title">
+      {/* React passes the slip viewer's own close event up to here: only this dialog's close forgets the password. */}
+      <dialog ref={dialog} className="acc-dialog" onClose={(e) => { if (e.target === e.currentTarget) setAccount(null) }} aria-labelledby="acc-title">
         {account && (
           <>
-            <h2 id="acc-title">{t('tempPasswordFor', { user: account.username })}</h2>
+            <button type="button" className="btn-small acc-x" aria-label={t('close')} title={t('close')} onClick={() => dialog.current?.close()}>✕</button>
+            <h2 id="acc-title">{patient?.full_name ? t('tempPasswordFor', { user: patient.full_name }) : t('slipTempPassword')}</h2>
             <p className="muted small">{t('username')}: <strong>{account.username}</strong></p>
             <p className="temp-password">{account.temporary_password}</p>
             <p className="muted small">{t('patientAccountNote')}</p>
-            <div className="row-actions">
-              <button type="button" className="btn-small" onClick={() => navigator.clipboard?.writeText(`${account.username} / ${account.temporary_password}`)}>{t('copy')}</button>
-              <button type="button" className="btn-primary" onClick={() => dialog.current?.close()}>{t('close')}</button>
+            <div className="row-actions acc-actions">
+              {patient && <AccessSlipButtons data={{ patientName: patient.full_name, patientCode: patient.code, username: account.username,
+                password: account.temporary_password, issuedBy: user?.display_name ?? '', issuedAt: account.issued_at }} />}
+              <button type="button" className="btn-small" onClick={() => navigator.clipboard?.writeText(account.temporary_password)}>{t('copyPassword')}</button>
             </div>
           </>
         )}

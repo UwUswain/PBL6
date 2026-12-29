@@ -29,6 +29,17 @@ export function takeEndNotice(): EndNotice | null {
   return v
 }
 
+/** The temporary password from the sign-in that must change it, so the first change does not ask for it again.
+ *  This module's memory only (never storage, URL, history or logs): a reload, another account, signing out,
+ *  a refusal or 10 minutes forget it. The server still checks it. */
+let firstSignIn: { id: string; password: string; at: number } | null = null
+const FIRST_SIGNIN_MS = 10 * 60_000
+export function recallFirstPassword(id: string): string | null {
+  if (firstSignIn && (firstSignIn.id !== id || Date.now() - firstSignIn.at > FIRST_SIGNIN_MS)) firstSignIn = null
+  return firstSignIn?.password ?? null
+}
+export const forgetFirstPassword = () => { firstSignIn = null }
+
 // Tabs share the refresh cookie, so they tell each other when it changes hands, and lock together.
 type TabMsg = { type: 'login'; id: string } | { type: 'logout' } | { type: 'lock'; id: string }
 const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('pbl6-auth')
@@ -58,6 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const timer = useRef<number | undefined>(undefined)
 
   const setUser = (u: User | null) => {
+    if (u?.id !== firstSignIn?.id) forgetFirstPassword()
     userRef.current = u
     setUserState(u)
   }
@@ -126,9 +138,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value: Auth = {
     user,
     ready,
-    login: async (u, p) => { const me = await apiClient.login(u, p); setUser(me); tell({ type: 'login', id: me.id }); return me },
+    login: async (u, p) => {
+      const me = await apiClient.login(u, p)
+      firstSignIn = me.must_change_password ? { id: me.id, password: p, at: Date.now() } : null
+      setUser(me); tell({ type: 'login', id: me.id }); return me },
     logout: async () => { await apiClient.logout(); setUser(null); tell({ type: 'logout' }) },
-    changePassword: async (c, n) => { const me = await apiClient.changePassword(c, n); setUser(me); return me },
+    changePassword: async (c, n) => { const me = await apiClient.changePassword(c, n); forgetFirstPassword(); setUser(me); return me },
   }
   return (
     <Ctx.Provider value={value}>
