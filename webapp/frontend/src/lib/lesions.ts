@@ -8,6 +8,13 @@ export interface Lesion {
   /** Centre in world mm (file affine). */
   mm: number[]
   side: Side | null
+  /** Smallest and largest voxel index on each axis of the file's grid: the lesion's bounding box. */
+  lo: [number, number, number]
+  hi: [number, number, number]
+  /** Flat index of one of its voxels, to pick the lesion out again (componentMask). */
+  seed: number
+  /** Voxels per atlas region code, when a region map on the same grid was given. */
+  codes?: Map<number, number>
 }
 
 /** x (mm) of the brain's mid-plane: mean x of the non-zero voxels, same as web/inference.py midline_x. */
@@ -27,8 +34,10 @@ export function midlineX(brain: ArrayLike<number>, [nx, ny]: number[], affine: n
  * Split a binary mask (x fastest) into 26-connected lesions, largest first.
  * Same connectivity as scipy.ndimage.label(structure=np.ones((3,3,3))) in web/inference.py lesion_stats,
  * and the same side rule: >= 90 % of the voxels left of the midline -> left, <= 10 % -> right.
+ * regions: the study's atlas region map on the mask's grid; each lesion then counts its voxels per region code.
+ * labels: filled with each voxel's lesion as 1 + its index in the result (0: no lesion), to find a clicked lesion by lookup.
  */
-export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], affine: number[][], voxelMl: number, midX: number | null): Lesion[] {
+export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], affine: number[][], voxelMl: number, midX: number | null, regions?: ArrayLike<number> | null, labels?: Int32Array): Lesion[] {
   const seen = new Uint8Array(nx * ny * nz)
   const stack = new Int32Array(nx * ny * nz)
   const out: Lesion[] = []
@@ -36,12 +45,20 @@ export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], aff
   for (let start = 0; start < seen.length; start++) {
     if (seen[start] || !(img[start] > 0)) continue
     let top = 0, n = 0, si = 0, sj = 0, sk = 0, left = 0
+    const lo: [number, number, number] = [nx, ny, nz], hi: [number, number, number] = [-1, -1, -1]
+    const codes = regions ? new Map<number, number>() : undefined
     stack[top++] = start
     seen[start] = 1
+    const id = out.length + 1
     while (top) {
       const v = stack[--top]
+      if (labels) labels[v] = id
       const i = v % nx, j = Math.floor(v / nx) % ny, k = Math.floor(v / (nx * ny))
       n++; si += i; sj += j; sk += k
+      if (codes) codes.set(regions![v], (codes.get(regions![v]) ?? 0) + 1)
+      if (i < lo[0]) lo[0] = i; if (i > hi[0]) hi[0] = i
+      if (j < lo[1]) lo[1] = j; if (j > hi[1]) hi[1] = j
+      if (k < lo[2]) lo[2] = k; if (k > hi[2]) hi[2] = k
       if (midX !== null && ax[0] * i + ax[1] * j + ax[2] * k + ax[3] < midX) left++  // NIfTI world: +x is the patient's right
       for (let dk = -1; dk <= 1; dk++) {
         const z = k + dk
@@ -66,9 +83,42 @@ export function splitLesions(img: ArrayLike<number>, [nx, ny, nz]: number[], aff
       center,
       mm: affine.slice(0, 3).map((r) => r[0] * center[0] + r[1] * center[1] + r[2] * center[2] + r[3]),
       side: midX === null ? null : share >= 0.9 ? 'left' : share <= 0.1 ? 'right' : 'both',
+      lo,
+      hi,
+      seed: start,
+      ...(codes && { codes }),
     })
   }
-  return out.sort((p, q) => q.voxels - p.voxels)
+  const order = out.map((_, i) => i).sort((p, q) => out[q].voxels - out[p].voxels)  // stable: same order as sorting out itself
+  if (labels) {
+    const rank = new Int32Array(out.length + 1)
+    order.forEach((i, r) => { rank[i + 1] = r + 1 })
+    for (let v = 0; v < labels.length; v++) if (labels[v]) labels[v] = rank[labels[v]]
+  }
+  return order.map((i) => out[i])
+}
+
+/** The 26-connected lesion holding voxel `seed`, as a 0/1 volume of the same grid (x fastest). */
+export function componentMask(img: ArrayLike<number>, [nx, ny, nz]: number[], seed: number): Uint8Array {
+  const out = new Uint8Array(nx * ny * nz)
+  if (!(img[seed] > 0)) return out
+  const stack = [seed]
+  out[seed] = 1
+  while (stack.length) {
+    const v = stack.pop()!, i = v % nx, j = Math.floor(v / nx) % ny, k = Math.floor(v / (nx * ny))
+    for (let dk = -1; dk <= 1; dk++) for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const x = i + di, y = j + dj, z = k + dk
+      if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) continue
+      const w = (z * ny + y) * nx + x
+      if (!out[w] && img[w] > 0) { out[w] = 1; stack.push(w) }
+    }
+  }
+  return out
+}
+
+/** Bounding box size in mm along the file's three voxel axes (not the largest diameter): voxels spanned x |spacing|. */
+export function boxMm(l: Lesion, spacing: number[]): number[] {
+  return [0, 1, 2].map((a) => (l.hi[a] - l.lo[a] + 1) * Math.abs(spacing[a]))
 }
 
 /**

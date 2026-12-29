@@ -1,14 +1,17 @@
 import { DRAG_MODE, Niivue, NVImage, SHOW_RENDER, type NiiVueLocation } from '@niivue/niivue'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useBlocker } from 'react-router-dom'
 
 import { footprint, installBrush, MAX_BRUSH, outline, parseBrush, PLANE } from '../lib/brush'
-import { api, ApiError, fetchAuthed, type CaseDetail, type MaskVersion } from '../lib/api'
+import { api, ApiError, fetchAuthed, type CaseDetail, type MaskStats, type MaskVersion, type Region } from '../lib/api'
+import { mmToVoxel, regionAnchors, regionKey, regionMask, regionOfCode, regionsOf, sameRegions } from '../lib/atlas'
 import { loadImage } from '../lib/nifti'
 import { useI18n, type Key } from '../lib/i18n'
-import { axialSlices, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
+import { axialSlices, boxMm, componentMask, largestSlice, midlineX, splitLesions, type Lesion } from '../lib/lesions'
+import { installUndo, undoHistory } from '../lib/undo'
 import { toWL } from '../lib/windowing'
+import { atlasFitOk, useFormat } from '../pages/doctor/common'
 
 export type Modality = 'dwi' | 'adc' | 'flair'
 /** idle: not editing; editing: open, nothing changed; dirty: unsaved changes; saving: upload in flight. */
@@ -22,6 +25,13 @@ type Grid = 'dual' | 'mpr' | 'quad'
 const PANELS: Record<Grid, Panel[]> = { dual: ['axial'], mpr: ['axial', 'coronal', 'sagittal'], quad: ['coronal', 'sagittal', 'axial', 'render'] }
 // Must match .vw-cells in index.css: gap between cells and inner padding (px); MPR columns are 2fr 1fr.
 const GAP = 6, PAD = 4
+const MAX_3D_ZOOM = 4
+// NiiVue shows 0.8 x furthestFromPivot about the pivot at 1x; this much of the brain box's longest side fills a 3D panel with a margin.
+const FIT_3D = 0.6
+// 3D panel only: some surface shading from the image's own gradients.
+const SHADE_3D = 0.2
+// Atlas outline opacity (%) while a 3D panel is on screen, chosen by eye (29/12); the 2D-only layouts keep 90%.
+const ATLAS_3D = 22, ATLAS_MIN = 10, ATLAS_MAX = 30
 const SAVE_TIMEOUT = 60_000  // a mask is a few MB
 
 /** Renders a fragment: toolbar, bars, stage and status line are areas of the study page's grid (.study in index.css). */
@@ -32,6 +42,8 @@ interface Props {
   /** Where the lesion list and the PDF button go (the result panel). */
   lesionSlot: HTMLElement | null
   pdfSlot: HTMLElement | null
+  /** Where the atlas opacity slider goes (the atlas tab). */
+  atlasSlot?: HTMLElement | null
   modalities: Modality[]
   maskId?: string | null
   /** Lesion count the server computed for this mask, to cross-check the browser's split. */
@@ -52,6 +64,19 @@ interface Props {
   compareNames?: [string, string]
   /** Newest version number of the case, to tell a version saved during an edit from older ones. */
   lastVersion?: number
+  /** Server statistics of the shown version: per-lesion regions are shown only when the browser's count matches them. */
+  stats?: MaskStats
+  /** Receives a function that moves the crosshair into the shown mask's part of a region, or null when there is none. */
+  onRegionLocator?: (go: ((r: Region) => void) | null) => void
+  /** Region (regionKey) whose outline is chosen, for the atlas tab to mark its row; null: none. */
+  onRegionShown?: (key: string | null) => void
+}
+
+/** Region map on the mask's grid: same size and affine (both written from the DWI; float32 header rounding allowed). */
+function sameGrid(a: NVImage, b: NVImage): boolean {
+  const [ha, hb] = [a.hdr!, b.hdr!]
+  return [1, 2, 3].every((i) => ha.dims[i] === hb.dims[i]) && a.img!.length === b.img!.length
+    && ha.affine.every((row, r) => row.every((v, c) => Math.abs(v - hb.affine[r][c]) < 1e-3))
 }
 
 /** Raw voxel -> world mm with the file's affine; NiiVue reorients images, so raw voxels cannot go to frac directly. */
@@ -70,7 +95,8 @@ function cells(W: number, H: number, grid: Grid, max: Panel | null): Cell[] {
 // Display axes (ortho mm: 0 = x, 1 = y, 2 = z) shown across and up each 2D panel.
 const AXES: Partial<Record<Panel, [number, number]>> = { axial: [0, 1], coronal: [0, 2], sagittal: [1, 2] }
 
-interface Box { mn: number[]; mx: number[]; eMin: ArrayLike<number>; eMax: ArrayLike<number> }  // brain box and scene extents, display mm
+/** Brain box and scene extents in display mm; the brain box again in world mm (wMn, wMx), the space of NiiVue's 3D scene. */
+interface Box { mn: number[]; mx: number[]; eMin: ArrayLike<number>; eMax: ArrayLike<number>; wMn: number[]; wMx: number[] }
 
 /**
  * Brain box: voxels of `brain` above 10% of its auto range; voxel -> world mm (affine) -> NiiVue's display ("ortho") mm of `view`.
@@ -89,15 +115,17 @@ function brainBox(brain: NVImage, view: NVImage): Box | null {
   if (hi[0] < 0 || !eMin || !eMax) return null
   const M = view.mm2ortho ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]  // column-major mat4
   const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity]
+  const wMn = [Infinity, Infinity, Infinity], wMx = [-Infinity, -Infinity, -Infinity]
   for (let c = 0; c < 8; c++) {
     const v = [0, 1, 2].map((a) => ((c >> a) & 1 ? hi[a] + 0.5 : lo[a] - 0.5))  // voxel box corners
     const mm = hdr.affine.slice(0, 3).map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2] + r[3])
     for (let r = 0; r < 3; r++) {
       const o = M[r] * mm[0] + M[4 + r] * mm[1] + M[8 + r] * mm[2] + M[12 + r]
       mn[r] = Math.min(mn[r], o); mx[r] = Math.max(mx[r], o)
+      wMn[r] = Math.min(wMn[r], mm[r]); wMx[r] = Math.max(wMx[r], mm[r])
     }
   }
-  return { mn, mx, eMin, eMax }
+  return { mn, mx, eMin, eMax, wMn, wMx }
 }
 
 /**
@@ -121,7 +149,7 @@ function fitPan({ mn, mx, eMin, eMax }: Box, W: number, H: number, grid: Grid, m
 }
 
 /** A NiiVue instance with the app's view options and W/L gesture; both sides of DWI | ADC are made here. */
-function createNv(onWl: () => void): Niivue {
+function createNv(onWl: () => void, brain: () => Box | null): Niivue {
   const nv = new Niivue({
     backColor: [0, 0, 0, 0],  // transparent: the black cells underneath draw the panels
     show3Dcrosshair: true,
@@ -162,6 +190,28 @@ function createNv(onWl: () => void): Niivue {
     ui.windowY = y
     onWl()
   }
+  // NiiVue frames the 3D view on the whole field of view, where the brain filled less than half the panel at 1x: frame and
+  // turn it about the brain box instead (a view transform: every 3D layer and the 3D crosshair keep their world mm).
+  let gain = 1  // the brain at 1x, relative to NiiVue's own framing
+  const pivot = nv.setPivot3D.bind(nv)
+  nv.setPivot3D = () => {
+    pivot()
+    const b = brain(), r = b ? FIT_3D * Math.max(...[0, 1, 2].map((a) => b.wMx[a] - b.wMn[a])) : 0
+    gain = r ? nv.furthestFromPivot / r : 1
+    if (!b) return
+    nv.pivot3D = [0, 1, 2].map((a) => (b.wMn[a] + b.wMx[a]) / 2)
+    nv.furthestFromPivot = r
+  }
+  // NiiVue stops the 3D wheel zoom at 2x, too shallow to look into small lesions. Same step and floor; the ceiling is 4x of
+  // NiiVue's framing, whatever ours: past it NiiVue's near plane (tied to the zoom) cuts into the brain. The 2D zoom is
+  // another value (yoke3Dto2DZoom is off) and a clip plane still takes the wheel as before.
+  const scroll3D = nv.sliceScroll3D.bind(nv)
+  nv.sliceScroll3D = (posChange = 0) => {
+    if (!posChange || nv.scene.clipPlaneDepthAziElevs[nv.uiData.activeClipPlaneIndex][0] < 1.8) return scroll3D(posChange)
+    const max = Math.max(1, MAX_3D_ZOOM / gain)
+    nv.scene.volScaleMultiplier = Math.min(max, Math.max(0.5, nv.scene.volScaleMultiplier * (posChange > 0 ? 1.1 : 0.9)))
+    nv.drawScene()
+  }
   return nv
 }
 
@@ -179,6 +229,19 @@ function setMouse(nv: Niivue | null, pen: boolean) {
     rightButton: DRAG_MODE.windowing,
     centerButton: DRAG_MODE.pan,
   })
+}
+
+/** Left clicks on the canvas that ended where they began: a drag moves the crosshair, pans, windows or turns the 3D view. */
+function onStillClick(c: HTMLCanvasElement, fn: (e: MouseEvent) => void) {
+  let at: [number, number] | null = null
+  const down = (e: MouseEvent) => { at = e.button === 0 ? [e.clientX, e.clientY] : null }
+  const up = (e: MouseEvent) => {
+    if (e.button === 0 && at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) <= 4) fn(e)
+    at = null
+  }
+  c.addEventListener('mousedown', down)
+  c.addEventListener('mouseup', up)
+  return () => { c.removeEventListener('mousedown', down); c.removeEventListener('mouseup', up) }
 }
 
 /** A key that belongs to what the user is doing elsewhere: typing, or an open menu. */
@@ -206,8 +269,9 @@ function agreement(a: NVImage, b: NVImage): Agreement | null {
   return { dice: sum ? (2 * both) / sum : 1, both: both * ml, onlyA: onlyA * ml, onlyB: onlyB * ml }
 }
 
-export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel, compareNames, lastVersion = 0 }: Props) {
+export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, atlasSlot, modalities, maskId, lesionCount, compareId, editable = false, onEditSaved, onReport, onEditStateChange, maskLabel, compareNames, lastVersion = 0, stats, onRegionLocator, onRegionShown }: Props) {
   const { t, lang } = useI18n()
+  const f = useFormat()
   const host = useRef<HTMLDivElement>(null)
   const fits = useRef(new WeakMap<Niivue, number[]>())  // the last brain-fit pan and zoom of each instance, for this case
   const box = useRef<{ view: NVImage; box: Box | null } | null>(null)
@@ -228,7 +292,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const slicesRef = useRef<[number, number, number, number][]>([])
   const positioned = useRef(false)  // the opening slice is chosen once per case, never on version or layout changes
   const maxRef = useRef<Panel | null>(null)
-  const [grid, setGrid] = useState<Grid>('dual')  // falls back to MPR when the study has no ADC
+  const gridKey = `viewer-grid:${userId}`
+  const [grid, setGrid] = useState<Grid>(() => { try { const g = localStorage.getItem(gridKey); return g === 'mpr' || g === 'quad' ? g : 'dual' } catch { return 'dual' } })  // falls back to MPR when the study has no ADC
   const canDual = modalities.includes('dwi') && modalities.includes('adc')
   const view: Grid = grid === 'dual' && !canDual ? 'mpr' : grid
   const dual = view === 'dual'
@@ -240,19 +305,38 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const maskKey = `viewer-showMask:${userId}`
   const [showMask, setShowMask] = useState(() => { try { return localStorage.getItem(maskKey) !== '0' } catch { return true } })
   const [opacity, setOpacity] = useState(0.5)
+  const cross3dKey = `viewer-cross3d:${userId}`
+  const [cross3d, setCross3d] = useState(() => { try { return localStorage.getItem(cross3dKey) !== '0' } catch { return true } })
+  const atlasKey = `viewer-atlasOpacity:${userId}`
+  const [atlasPct, setAtlasPct] = useState(() => { try { const v = Number(localStorage.getItem(atlasKey)); return v >= ATLAS_MIN && v <= ATLAS_MAX ? Math.round(v) : ATLAS_3D } catch { return ATLAS_3D } })
+  const atlasPctRef = useRef(atlasPct)
+  atlasPctRef.current = atlasPct
   const [maxPanel, setMaxPanel] = useState<Panel | null>(null)
+  const show3d = maxPanel ? maxPanel === 'render' : view === 'quad'
   const [radiological, setRadiological] = useState(true)  // screen left = patient right, as in reading rooms
   const [loc, setLoc] = useState<{ mm: number[]; values: [Modality, number][]; inMask?: boolean } | null>(null)
   const [status, setStatus] = useState<string>('')
   const [lesionInfo, setLesionInfo] = useState({ index: -1, count: 0 })
   const [agree, setAgree] = useState<Agreement | null>(null)
   const [lesions, setLesions] = useState<Lesion[]>([])
+  const lesionPx = useRef([1, 1, 1])  // voxel spacing of the mask the lesions came from
+  // The study's atlas region map: undefined = not asked yet, null = the study has none (404). Asked once per case.
+  const regionsRef = useRef<NVImage | null | undefined>(undefined)
+  const anchorsRef = useRef<Map<string, [number, number, number]> | null>(null)
+  const [regionMap, setRegionMap] = useState<'none' | 'ok' | 'grid' | 'error'>('none')
   const [activeLesion, setActiveLesion] = useState(-1)
+  const [lesionsFor, setLesionsFor] = useState<string | null>(null)  // the version the lesion list was computed from
+  const lesionsReady = lesionsFor === (maskId ?? null)  // after a save or a version switch the old list stays until the new mask has loaded
+  const [shownRegion, setShownRegion] = useState<Region | null>(null)  // experiment: last region located from the atlas tab, drawn
+  const labelsRef = useRef<Int32Array | null>(null)  // the shown mask's voxels -> 1 + lesion index, made with the list
+  const reveal = useRef(false)  // the pick came from the picture: bring its row into view in the list
+  const listRef = useRef<HTMLElement>(null)
   const [allLesions, setAllLesions] = useState(false)
   const [wl, setWl] = useState<{ w: number; l: number } | null>(null)
   const [adcWl, setAdcWl] = useState<{ w: number; l: number } | null>(null)
   const [editing, setEditing] = useState(false)
-  const [tool, setTool] = useState<'draw' | 'erase'>('draw')
+  const [tool, setTool] = useState<'draw' | 'erase' | 'lesion'>('draw')
+  const [lesionMiss, setLesionMiss] = useState(0)  // time of the last click that found no lesion, 0: none to show
   const brushKey = `viewer-brush:${userId}`
   const [brush, setBrush] = useState(() => { try { return parseBrush(localStorage.getItem(brushKey)) } catch { return parseBrush(null) } })
   const foot = useMemo(() => footprint(brush), [brush])
@@ -269,6 +353,9 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const [base, setBase] = useState<{ id: string; label: string; last: number } | null>(null)
   const [dirty, setDirty] = useState(false)
   const baseBitmap = useRef<Uint8Array | null>(null)
+  const history = useRef(undoHistory())
+  const [canUndo, setCanUndo] = useState(false)
+  const [, setDrawn] = useState(0)  // bumped on every drawing change: the status bar reads the draft
   const unsure = useRef(false)  // the last save got no clear answer: it may be on the server already
 
   /** The brush outline under the pointer. Runs after every draw, so it follows zoom, pan, flips, layouts and resizing. */
@@ -302,6 +389,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const px = mask.hdr!.pixDims
     setLiveMl((n * Math.abs(px[1] * px[2] * px[3])) / 1000)
     setDirty(changed)  // undo back to the start counts as clean
+    setCanUndo(history.current.size > 0)
+    setDrawn((n) => n + 1)
   }, [mirrorDrawing])
 
   // One NiiVue instance for every layout: switching only moves panels, so crosshair, version, mask, W/L and drawing stay.
@@ -372,9 +461,10 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
 
   // Create NiiVue once.
   useEffect(() => {
-    const nv = createNv(showWl)
+    const nv = createNv(showWl, () => box.current?.box ?? null)
     nvRef.current = nv
     installBrush(nv, () => footRef.current)
+    installUndo(nv, history.current)
     nv.sync = drawOutline
     if (import.meta.env.DEV) (window as unknown as { __nv?: Niivue }).__nv = nv  // dev-only hook for browser tests
     let observer: ResizeObserver | null = null
@@ -383,6 +473,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     nv.attachToCanvas(canvas).then(() => {
       nv.canvas!.parentElement!.style.backgroundColor = ''  // NiiVue paints the parent black
       nv.setSliceType(nv.sliceTypeMultiplanar)
+      void nv.setVolumeRenderIllumination(SHADE_3D)
       nv.onLocationChange = (d) => {
         const { mm, values } = d as NiiVueLocation
         // Every sequence in the scene (the background plus hidden DWI/ADC companions), at the same physical point.
@@ -409,14 +500,27 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     if (nvRef.current) relayout(nvRef.current)
   }, [maxPanel, view, relayout])
 
-  useEffect(() => { positioned.current = false; fits.current = new WeakMap() }, [caseId])
+  useEffect(() => { positioned.current = false; fits.current = new WeakMap(); regionsRef.current = undefined; setShownRegion(null) }, [caseId])
   useEffect(() => { try { localStorage.setItem(maskKey, showMask ? '1' : '0') } catch { /* not persisted */ } }, [showMask, maskKey])
+  useEffect(() => { try { localStorage.setItem(gridKey, grid) } catch { /* not persisted */ } }, [grid, gridKey])
+  useEffect(() => { try { localStorage.setItem(atlasKey, String(atlasPct)) } catch { /* not persisted */ } }, [atlasPct, atlasKey])
+  useEffect(() => setShownRegion(null), [maskId])  // another version: its atlas rows are other ones
+  // NiiVue 0.69's shaded 3D renderer draws the drawing layer as a solid block over the whole volume: the plain one while editing.
+  useEffect(() => {
+    const nv = nvRef.current
+    if (nv?.gl) void nv.setVolumeRenderIllumination(editing ? 0 : SHADE_3D)
+  }, [editing])
+  useEffect(() => {
+    try { localStorage.setItem(cross3dKey, cross3d ? '1' : '0') } catch { /* not persisted */ }
+    const nv = nvRef.current
+    if (nv) { nv.opts.show3Dcrosshair = cross3d; nv.drawScene() }  // 3D panel only: the 2D crosshair is another option
+  }, [cross3d, cross3dKey])
 
   // The ADC side exists only in the DWI | ADC layout; leaving it releases the WebGL context. DWI stays the main instance,
   // so switching layouts never rebuilds the one that holds the drawing.
   useEffect(() => {
     if (!dual) return
-    const nv = createNv(showAdcWl), canvas = adcHost.current!.appendChild(document.createElement('canvas'))
+    const nv = createNv(showAdcWl, () => null), canvas = adcHost.current!.appendChild(document.createElement('canvas'))
     let alive = true, observer: ResizeObserver | null = null
     nv.attachToCanvas(canvas).then(() => {
       if (!alive) return
@@ -462,11 +566,25 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           // Midline from DWI like the server; ADC shares its grid, FLAIR does not (length check).
           const brain = [cache.current.dwi, cache.current[bg]].find((v) => v && v.img!.length === m.img!.length)
           const mid = brain ? midlineX(brain.img as ArrayLike<number>, hdr.dims.slice(1, 4), hdr.affine) : null
-          setLesions(splitLesions(m.img as ArrayLike<number>, hdr.dims.slice(1, 4), hdr.affine, Math.abs(px[1] * px[2] * px[3]) / 1000, mid))
+          lesionPx.current = [px[1], px[2], px[3]]
+          let failed = false
+          if (regionsRef.current === undefined) {
+            try { regionsRef.current = await loadImage(`/cases/${caseId}/regions/file`, 'regions.nii', 'gray') } catch (e) {
+              if (e instanceof ApiError && e.status === 404) regionsRef.current = null  // no map (registration failed, or old study)
+              else failed = true  // asked again with the next version
+            }
+          }  // no early return when cancelled: maskRef already holds this mask, so its lesions must still be computed
+          const map = regionsRef.current && sameGrid(regionsRef.current, m) ? regionsRef.current.img as ArrayLike<number> : null
+          setRegionMap(failed ? 'error' : !regionsRef.current ? 'none' : map ? 'ok' : 'grid')
+          anchorsRef.current = map ? regionAnchors(m.img as ArrayLike<number>, map, hdr.dims.slice(1, 4)) : null
+          const labels = new Int32Array(m.img!.length)
+          setLesions(splitLesions(m.img as ArrayLike<number>, hdr.dims.slice(1, 4), hdr.affine, Math.abs(px[1] * px[2] * px[3]) / 1000, mid, map, labels))
+          labelsRef.current = labels
+          setLesionsFor(maskId)
           setActiveLesion(-1)
           setAllLesions(false)
         }
-        if (!maskId) { maskRef.current = null; slicesRef.current = []; setLesionInfo({ index: -1, count: 0 }); setLesions([]) }
+        if (!maskId) { maskRef.current = null; slicesRef.current = []; setLesionInfo({ index: -1, count: 0 }); setLesions([]); setLesionsFor(null); anchorsRef.current = null; labelsRef.current = null }
         if (!compareId) compareRef.current = null
         else if (compareRef.current?.name !== `compare-${maskId}-${compareId}.nii`) {
           const other = await loadImage(`/masks/${compareId}/file`, `compare-${maskId}-${compareId}.nii`, 'green', opacity)
@@ -538,6 +656,21 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     }
   }, [showMask, opacity, loads, adcReady, editing, agree])
 
+  // Experiment: the lesion picked in the list drawn over the mask in another colour, on both sides of DWI | ADC. Off while
+  // editing (the drawing layer shows the mask), while comparing (the label map has its own colours) and with the mask hidden.
+  useEffect(() => {
+    const mask = maskRef.current, l = lesions[activeLesion]
+    const on = lesionsReady && !!mask && !!l && !editing && !agree && showMask
+    const hl = on ? Object.assign(mask!.clone(), { name: `hl-${mask!.name}-${activeLesion}.nii`, opacity: 0.9 }) : null
+    if (hl) { hl.img = componentMask(mask!.img as ArrayLike<number>, mask!.hdr!.dims.slice(1, 4), l.seed); hl.colormap = 'blue' }
+    for (const n of [nvRef.current, adcRef.current]) {
+      if (!n?.volumes.length) continue
+      for (const v of n.volumes.filter((x) => x.name.startsWith('hl-'))) n.removeVolume(v)
+      if (hl) n.addVolume(n === nvRef.current ? hl : twin(hl, hl.opacity))
+    }
+  }, [activeLesion, lesions, lesionsReady, editing, agree, showMask, loads, adcReady])
+  useEffect(() => setActiveLesion(-1), [maskId])  // another version: the pick was a lesion of the old one
+
   // Editing starts once the DWI background is loaded: the drawing must share the mask's (DWI) grid.
   useEffect(() => {
     const nv = nvRef.current
@@ -552,7 +685,73 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     const nv = nvRef.current
     if (!nv || !editing) return
     nv.setPenValue(tool === 'erase' ? 0 : 1, false)
+    if (nv.drawBitmap) nv.setDrawingEnabled(tool !== 'lesion')  // a click then only moves the crosshair
+    setLesionMiss(0)
   }, [tool, editing, liveMl === null])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Erase the whole lesion (26-connected part of the drawing) under a click, as one undo step. */
+  const eraseLesion = useCallback((e: MouseEvent) => {
+    const nv = nvRef.current, d = nv?.drawBitmap, dims = nv?.back?.dims, r = nv?.canvas?.getBoundingClientRect()  // dims: the drawing's (RAS) grid
+    if (!nv || !d || !dims || !r) return
+    // from the click itself: NiiVue moves the crosshair only when it next draws, after this handler
+    const px = [(e.clientX - r.left) * nv.uiData.dpr!, (e.clientY - r.top) * nv.uiData.dpr!], frac = nv.canvasPos2frac(px)
+    if (nv.inRenderTile(px[0], px[1]) >= 0) return  // the 3D view turns, it erases nothing: nothing to say either
+    const [x, y, z] = frac[0] < 0 ? [-1, -1, -1] : nv.frac2vox(frac)  // -1: beside the slice
+    const part = componentMask(d, dims.slice(1, 4), x < 0 ? -1 : x + dims[1] * (y + dims[2] * z))
+    let n = 0
+    for (let i = 0; i < d.length; i++) if (part[i]) { d[i] = 0; n++ }
+    setLesionMiss(n ? 0 : Date.now())
+    if (!n) return
+    nv.drawAddUndoBitmap()
+    nv.refreshDrawing(true)
+    updateLive()
+  }, [updateLive])
+
+  useEffect(() => {
+    const c = nvRef.current?.canvas
+    if (!editing || saving || tool !== 'lesion' || !c) return
+    return onStillClick(c, eraseLesion)
+  }, [editing, saving, tool, eraseLesion])
+  // Reading: a real click on a lesion of the shown version picks it (its row and the blue), at the clicked voxel itself;
+  // a click elsewhere keeps the pick. Not while editing (the tools own the clicks), comparing, or with the mask hidden.
+  useEffect(() => {
+    if (editing || agree || !showMask || !lesions.length || !lesionsReady) return
+    const offs = [nvRef.current, adcRef.current].map((nv) => {
+      const c = nv?.canvas
+      return nv && c ? onStillClick(c, (e) => {
+        const mask = maskRef.current, labels = labelsRef.current, r = c.getBoundingClientRect()
+        if (!mask || !labels || labels.length !== mask.img!.length) return
+        const frac = nv.canvasPos2frac([(e.clientX - r.left) * nv.uiData.dpr!, (e.clientY - r.top) * nv.uiData.dpr!])
+        if (frac[0] < 0) return  // the 3D view: turning it is not a pick
+        const dims = mask.hdr!.dims, at = mmToVoxel(Array.from(nv.frac2mm(frac, 0, true)).slice(0, 3),  // true: world mm, as the crosshair reports
+           mask.hdr!.affine, dims.slice(1, 4))
+        const i = at ? labels[at[0] + dims[1] * (at[1] + dims[2] * at[2])] - 1 : -1
+        if (i < 0 || i >= lesions.length) return
+        if (i >= 10) setAllLesions(true)
+        reveal.current = true
+        setActiveLesion(i)
+      }) : null
+    })
+    return () => offs.forEach((off) => off?.())
+  }, [editing, agree, showMask, lesions, lesionsReady, adcReady])
+  // Scroll only the list (never the page or the picture) to the row picked on the picture.
+  useEffect(() => {
+    if (!reveal.current) return
+    reveal.current = false
+    const row = listRef.current?.querySelector<HTMLElement>('tbody tr.active'), more = row?.nextElementSibling as HTMLElement | null
+    let box = row?.parentElement ?? null
+    while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement
+    if (!row || !box) return
+    const top = row.getBoundingClientRect().top, bottom = (more ?? row).getBoundingClientRect().bottom, b = box.getBoundingClientRect()
+    if (top < b.top) box.scrollTop -= b.top - top
+    else if (bottom > b.bottom) box.scrollTop += Math.min(bottom - b.bottom, top - b.top)
+  }, [activeLesion, allLesions])
+
+  useEffect(() => {
+    if (!lesionMiss) return
+    const id = setTimeout(() => setLesionMiss(0), 3000)
+    return () => clearTimeout(id)
+  }, [lesionMiss])
 
   useEffect(() => {
     drawOutline()
@@ -599,7 +798,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   function resetView() {
     const nv = nvRef.current
     const adc = adcRef.current
-    if (nv) fitBrain(nv)
+    if (nv) { nv.scene.volScaleMultiplier = 1; fitBrain(nv) }  // 3D zoom too; the 3D turn (azimuth, elevation) stays
     if (!linked && adc?.canvas?.clientWidth) fitBrain(adc)
     autoWl(Object.values(cache.current))
   }
@@ -611,6 +810,8 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     setLiveMl(null)
     setNote('')
     setDirty(false)
+    setCanUndo(false)
+    history.current.reset()
     setBase(null)
     baseBitmap.current = null
     unsure.current = false
@@ -668,6 +869,9 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
     g.fillStyle = '#000'
     g.fillRect(0, 0, out.width, out.height)
     const boxes = cells(nv.canvas.width / px, nv.canvas.height / px, view, maxPanel)
+    // The atlas layer is a reading aid, not a finding: left out of the report picture.
+    const atlas = [nv, adc].flatMap((n) => n?.volumes.filter((v) => v.name.startsWith('atlas-')).map((v) => [n, v, v.opacity] as const) ?? [])
+    for (const [n, v] of atlas) { v.opacity = 0; n.updateGLVolume() }
     for (const [n, name, x0] of [[nv, bg, 0], [adc, 'adc', shift]] as const) {
       if (!n) continue
       n.drawScene()  // WebGL clears its buffer after each frame: draw and read in the same tick
@@ -676,6 +880,7 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
       g.font = `600 ${13 * px}px sans-serif`
       for (const [x, y, , , p] of boxes) g.fillText(caption(p, name), x0 + (x + 8) * px, (y + 18) * px)
     }
+    for (const [n, v, o] of atlas) { v.opacity = o; n.updateGLVolume() }
     onReport?.(out.toDataURL('image/png'), radiological)
   }
 
@@ -808,6 +1013,66 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
   const spacing = nvRef.current?.volumes[0]?.pixDimsRAS, [across, up] = PLANE[plane]
   const brushInfo = `${brush.round ? t('brushDiameter', { s: brush.size, n: foot.length }) : `${brush.size} × ${brush.size} voxel`}${spacing ? ` · ${num(brush.size * spacing[across + 1], 1)} × ${num(brush.size * spacing[up + 1], 1)} mm` : ''}`
 
+  const totalMl = lesions.reduce((a, l) => a + l.ml, 0), many = lesions.length > 1
+  const voxelMl = Math.abs(lesionPx.current[0] * lesionPx.current[1] * lesionPx.current[2]) / 1000
+  // Names per lesion only when the browser's regions of the whole mask are the server's numbers for this version.
+  const regionsOk = useMemo(() => {
+    if (!lesions.length || !lesions[0].codes || !stats?.regions || stats.pending) return false
+    const all = new Map<number, number>()
+    for (const l of lesions) for (const [c, n] of l.codes!) all.set(c, (all.get(c) ?? 0) + n)
+    return sameRegions(regionsOf(all, 1), stats.regions)
+  }, [lesions, stats])
+  useEffect(() => {
+    const anchors = anchorsRef.current
+    onRegionLocator?.(regionsOk && anchors ? (r: Region) => {
+      const at = anchors.get(regionKey(r)), nv = nvRef.current, mask = maskRef.current
+      if (shownRegion && regionKey(shownRegion) === regionKey(r)) { setShownRegion(null); return }  // again on the chosen one: unchoose, the crosshair stays
+      if (at && nv && mask) { goTo(nv, voxelMm(mask, at)); setActiveLesion(-1); setShownRegion(r.region ? r : null) }  // the crosshair now points at a region, not at that lesion
+    } : null)
+    return () => onRegionLocator?.(null)
+  }, [regionsOk, lesions, onRegionLocator, goTo, shownRegion])
+  useEffect(() => onRegionShown?.(shownRegion && regionsOk ? regionKey(shownRegion) : null), [shownRegion, regionsOk, onRegionShown])
+
+  // Experiment: the outline of the located atlas region as a violet layer under the masks (same texture: a voxel in both shows the
+  // mask), on both sides of DWI | ADC. Off while editing and comparing, like the lesion highlight. The 3D view adds up a layer's
+  // opacity along each ray, so a fill (even at 0.03) or a strong outline hid the lesions inside the region: with the 3D panel on
+  // screen the outline is faint (the 2D panels share it), without it the 2D outline is strong.
+  useEffect(() => {
+    const map = regionsRef.current, key = shownRegion && regionKey(shownRegion)
+    const layer = key && map && regionsOk && !editing && !agree ? Object.assign(map.clone(), { name: `atlas-${key}.nii`, opacity: show3d ? atlasPctRef.current / 100 : 0.9 }) : null
+    if (layer) Object.assign(layer, { img: regionMask(map!.img as ArrayLike<number>, map!.hdr!.dims.slice(1, 4), key!, true), colormap: 'violet', cal_min: 0, cal_max: 1 })
+    for (const n of [nvRef.current, adcRef.current]) {
+      if (!n?.volumes.length || (!layer && !n.volumes.some((v) => v.name.startsWith('atlas-')))) continue
+      const vols = n.volumes.filter((v) => !v.name.startsWith('atlas-')), at = vols.findIndex((v) => !/^(dwi|adc|flair)\.nii$/.test(v.name))
+      if (layer) vols.splice(at < 0 ? vols.length : at, 0, n === nvRef.current ? layer : twin(layer, layer.opacity))
+      n.volumes = vols
+      n.updateGLVolume()
+    }
+  }, [shownRegion, show3d, regionsOk, editing, agree, loads, adcReady])
+  // The slider changes the layer in place: rebuilding it would redo the region mask on every step.
+  useEffect(() => {
+    const nv = nvRef.current, layer = show3d ? nv?.volumes.find((v) => v.name.startsWith('atlas-')) : undefined
+    if (nv && layer && layer.opacity !== atlasPct / 100) { layer.opacity = atlasPct / 100; nv.updateGLVolume() }
+  }, [atlasPct, show3d])
+  // While editing, the mask under the crosshair is the draft (NiiVue reports the saved mask layer, which edits do not touch).
+  const inMask = (() => {
+    const nv = nvRef.current, d = nv?.drawBitmap, dims = nv?.back?.dims
+    if (!loc || !editing || !nv || !d || !dims) return loc?.inMask
+    const [x, y, z] = nv.frac2vox(nv.scene.crosshairPos)  // the crosshair itself: loc.mm is world mm, which mm2frac does not take by default
+    return x >= 0 && y >= 0 && z >= 0 && x < dims[1] && y < dims[2] && z < dims[3] ? d[x + dims[1] * (y + dims[2] * z)] > 0 : false
+  })()
+  const miss = editing && tool === 'lesion' && !!lesionMiss  // in the status bar: in the toolbar it reflowed the picture
+  // Experiment: atlas region under the crosshair, only when the map matches this version (same rule as per-lesion names).
+  const crossRegion = (() => {
+    const map = regionsRef.current, at = loc && regionsOk && map ? mmToVoxel(loc.mm, map.hdr!.affine, map.hdr!.dims.slice(1, 4)) : null
+    if (!at || !map) return null
+    const code = (map.img as ArrayLike<number>)[at[0] + map.hdr!.dims[1] * (at[1] + map.hdr!.dims[2] * at[2])]
+    return code ? f.region({ ...regionOfCode(code), ml: 0, share: 0 }) : null  // 0: outside the patient's brain
+  })()
+  const lesionRegions = (l: Lesion) => {
+    const top = regionsOf(l.codes!, voxelMl).filter((r) => r.share >= 0.15).slice(0, 3)  // the rule of topRegions: 15%, at most 3
+    return top.length ? top.map((r) => `${r.region ? f.region(r) : t('regionOutside')} ${Math.round(r.share * 100)}%`).join(' · ') : t('lesionRegionsSpread')
+  }
   const caption = (p: Panel, m: Modality) => (p === 'render' ? t('panel_render') : `${m.toUpperCase()} · ${p[0].toUpperCase()}${p.slice(1)}`)
   const pair = dual && !maxPanel  // both sides on screen
   const boxes: { key: string; panel: Panel; m: Modality; wl: typeof wl }[] = (maxPanel ? [maxPanel] : PANELS[view]).map((p) => ({ key: p, panel: p, m: bg, wl: p === 'axial' || maxPanel ? wl : null }))
@@ -855,6 +1120,9 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
         <button type="button" className="btn-small" onClick={resetView} title={t('resetTip')}>{t('resetView')}</button>
         <button type="button" className="btn-small" aria-pressed={radiological} title={t('radiological')} aria-label={t('radiological')}
           onClick={() => setRadiological((v) => !v)}>L⇄R</button>
+        {show3d && (
+          <label className="check" title={t('cross3dTip')}><input type="checkbox" checked={cross3d} onChange={(e) => setCross3d(e.target.checked)} /> {t('cross3d')}</label>
+        )}
         <span className="push-right" />
         {maskId && !editing && (
           <button type="button" className="btn-small" onClick={startEditing} disabled={!editable} title={editable ? t('editStartTip') : t('editLocked')}>{t('editStart')}</button>
@@ -869,19 +1137,20 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
             <div className="seg" role="radiogroup" aria-label={t('editTool')}>
               <button type="button" role="radio" aria-checked={tool === 'draw'} onClick={() => setTool('draw')}>{t('toolDraw')}</button>
               <button type="button" role="radio" aria-checked={tool === 'erase'} onClick={() => setTool('erase')}>{t('toolErase')}</button>
+              <button type="button" role="radio" aria-checked={tool === 'lesion'} title={t('toolLesionTip')} onClick={() => setTool('lesion')}>{t('toolLesion')}</button>
             </div>
-            <div className="seg" role="radiogroup" aria-label={t('brushShape')}>
+            <div className={`seg${tool === 'lesion' ? ' off' : ''}`} role="radiogroup" aria-label={t('brushShape')}>
               <button type="button" role="radio" aria-checked={!brush.round} onClick={() => setBrush({ ...brush, round: false })}>{t('brushSquare')}</button>
               <button type="button" role="radio" aria-checked={brush.round} onClick={() => setBrush({ ...brush, round: true })}>{t('brushRound')}</button>
             </div>
-            <label className="inline" title={t('penSizeTip')}>{t('penSize')}
+            <label className={`inline${tool === 'lesion' ? ' off' : ''}`} title={t('penSizeTip')}>{t('penSize')}
               <input type="range" min={1} max={MAX_BRUSH} step={2} value={brush.size} aria-valuetext={brushInfo} onChange={(e) => setBrush({ ...brush, size: Number(e.target.value) })} />
             </label>
-            <span className="brush-info small">{brushInfo}</span>
-            <button type="button" className="btn-small" disabled={saving} onClick={() => { nvRef.current?.drawUndo(); updateLive() }}>{t('undo')}</button>
+            <span className={`brush-info small${tool === 'lesion' ? ' off' : ''}`}>{brushInfo}</span>
+            <button type="button" className="btn-small" disabled={saving || !canUndo} onClick={() => { nvRef.current?.drawUndo(); updateLive() }}>{t('undo')}</button>
             <strong className="live">{liveMl === null ? t('loading') : t('editLive', { v: num(liveMl) })}</strong>
             {base?.label && <span className="small">{t('editFrom', { v: base.label })}</span>}
-            {dirty && <span className="dirty small">{t('unsaved')}</span>}
+            <span className={`dirty small${dirty ? '' : ' off'}`}>{t('unsaved')}</span>
             <input className="edit-note" placeholder={t('editNote')} aria-label={t('editNote')} value={note} maxLength={1000} disabled={saving} onChange={(e) => setNote(e.target.value)} />
             <button type="button" className="btn-primary" onClick={saveEdit} disabled={saving || liveMl === null || saveBlocked}>{saving ? t('saving') : t('saveEdit')}</button>
             <button type="button" className="btn-small" onClick={cancelEditing} disabled={saving}>{t('cancel')}</button>
@@ -927,6 +1196,15 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
             <strong>{t('agreementDice', { d: num(agree.dice, 3) })}</strong>
           </p>
         )}
+        {shownRegion && regionsOk && !editing && !agree && (
+          <div className="region-legend small" role="group" aria-label={t('atlasLayer')}>
+            <span className="sw region" aria-hidden="true" />
+            <strong>{f.region(shownRegion)}</strong>
+            <span>{t('atlasLayerNote')}</span>
+            {stats && !atlasFitOk(stats) && <span className="tag warn">{t(stats.atlas_fit == null ? 'regionFitMissing' : 'regionFitLow')}</span>}
+            <button type="button" className="btn-small" onClick={() => setShownRegion(null)}>{t('atlasLayerOff')}</button>
+          </div>
+        )}
         {help && (
           <div id="viewer-help" className="viewer-help" role="region" aria-label={t('helpTip')}>
             <ul>{t('helpKeys').split('\n').map((line) => <li key={line}>{line}</li>)}</ul>
@@ -940,37 +1218,79 @@ export default function Viewer({ caseId, userId, lesionSlot, pdfSlot, modalities
           {loc && <>
             {t('locMm')} {loc.mm.map((v) => num(v, 1)).join('; ')}
             {loc.values.map(([m, v]) => ` · ${m.toUpperCase()} ${sig(v)}`).join('')}
-            {loc.inMask !== undefined && ` · ${t('locMask')}: ${t(loc.inMask ? 'yes' : 'no')}`}
+            {inMask !== undefined && ` · ${t('locMask')}: ${t(inMask ? 'yes' : 'no')}`}
+            {crossRegion && <span className="loc-region" title={t('locRegionTip')}> · {t('locRegion')}: {crossRegion}{!atlasFitOk(stats!) && ` (${t('regionFitLow').toLowerCase()})`}</span>}
           </>}
         </span>
         <span className="status-note">{t('aiDisclaimer')}</span>
-        <span className="status-hint">{t(editing ? 'editHelp' : 'viewerHint')}</span>
+        <span className={`status-hint${miss ? ' warn' : ''}`} role="status">{t(miss ? 'toolLesionMiss' : editing ? 'editHelp' : 'viewerHint')}</span>
       </footer>
 
       {pdfSlot && maskId && onReport && !editing && !compareId && createPortal(  // compare draws two versions; the report describes one
         <button type="button" className="btn-small" onClick={report} disabled={!!status} title={t('exportPdfTip')}>{t('exportPdf')}</button>, pdfSlot)}
-      {lesionSlot && maskId && !editing && lesions.length > 0 && createPortal(
-        <section className="lesion-list" aria-label={t('lesionList')}>
+      {atlasSlot && createPortal(
+        <div className="atlas-opacity">
+          <div className="atlas-op-row">
+            <label htmlFor="atlas-op">{t('atlasOpacity')}</label>
+            <input id="atlas-op" type="range" min={ATLAS_MIN} max={ATLAS_MAX} step={1} value={atlasPct} disabled={!show3d} aria-valuetext={`${atlasPct}%`} onChange={(e) => setAtlasPct(Number(e.target.value))} />
+            <button type="button" className="btn-small atlas-op-step" aria-label={t('atlasOpacityLess')} disabled={!show3d || atlasPct <= ATLAS_MIN} onClick={() => setAtlasPct(atlasPct - 1)}>−</button>
+            <output htmlFor="atlas-op" aria-live="polite">{atlasPct}%</output>
+            <button type="button" className="btn-small atlas-op-step" aria-label={t('atlasOpacityMore')} disabled={!show3d || atlasPct >= ATLAS_MAX} onClick={() => setAtlasPct(atlasPct + 1)}>+</button>
+            <button type="button" className="btn-small" title={t('atlasOpacityReset', { n: ATLAS_3D })} aria-label={t('atlasOpacityReset', { n: ATLAS_3D })} disabled={!show3d} onClick={() => setAtlasPct(ATLAS_3D)}>↺</button>
+          </div>
+          <p className="small muted">{t('atlasOpacity3d')}</p>
+        </div>, atlasSlot)}
+      {lesionSlot && maskId && !editing && !lesionsReady && createPortal(<p className="lesion-updating small muted" role="status">{t('lesionsUpdating')}</p>, lesionSlot)}
+      {lesionSlot && maskId && !editing && lesionsReady && lesions.length > 0 && createPortal(
+        <section ref={listRef} className="lesion-list" aria-label={t('lesionList')}>
           {lesionCount !== undefined && lesionCount !== lesions.length && (
             <p className="form-error small" role="status">{t('lesionMismatch', { a: lesions.length, b: lesionCount })}</p>
           )}
+          {(regionMap === 'grid' || (regionMap === 'ok' && stats?.regions && !stats.pending && !regionsOk)) && <p className="small warn" role="status">{t('lesionRegionsMismatch')}</p>}
+          {regionMap === 'error' && <p className="small muted" role="status">{t('lesionRegionsError')}</p>}
+          {regionMap === 'none' && !!stats?.regions?.length && <p className="small muted" role="status">{t('lesionRegionsNoMap')}</p>}
           <div className="table-wrap">
             <table>
-              <thead><tr><th>#</th><th>mL</th><th>{t('lesionSide')}</th><th /></tr></thead>
+              <thead><tr><th>#</th><th>mL</th>{many && <th title={t('lesionShareTip')}>%</th>}<th>{t('lesionSide')}</th><th /></tr></thead>
               <tbody>
-                {(allLesions ? lesions : lesions.slice(0, 10)).map((l, i) => (
-                  <tr key={i} className={i === activeLesion ? 'active' : ''}>
-                    <td>{i + 1}</td>
-                    <td>{num(l.ml, 3)}</td>
-                    <td>{l.side ? t(`hemi_${l.side}` as Key) : '–'}</td>
-                    <td className="row-actions">
-                      <button type="button" className="btn-small" aria-pressed={i === activeLesion}
-                        onClick={() => { const nv = nvRef.current; if (nv) { goTo(nv, l.mm); setActiveLesion(i) } }}>
-                        {t('lesionGo')}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {(allLesions ? lesions : lesions.slice(0, 10)).map((l, i) => {
+                  const share = l.ml / totalMl, box = boxMm(l, lesionPx.current).map((v) => num(v, 1))
+                  return (
+                    <Fragment key={i}>
+                      <tr className={i === activeLesion ? 'active' : ''}>
+                        <td>{i + 1}</td>
+                        <td>{num(l.ml, 3)}</td>
+                        {many && <td>{share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`}</td>}
+                        <td>{l.side ? t(`hemi_${l.side}` as Key) : '–'}</td>
+                        <td className="row-actions">
+                          <button type="button" className="btn-small" aria-pressed={i === activeLesion}
+                            onClick={() => {
+                              const nv = nvRef.current
+                              if (i === activeLesion) setActiveLesion(-1)  // again on the chosen one: unpick, the view stays where it is
+                              else if (nv) { goTo(nv, l.mm); setActiveLesion(i) }
+                            }}>
+                            {t('lesionGo')}
+                          </button>
+                        </td>
+                      </tr>
+                      <tr className={`lesion-more${i === activeLesion ? ' active' : ''}`}>
+                        <td colSpan={many ? 5 : 4} className="small muted">
+                          <span title={t('lesionSpanTip')}>{t('lesionSpan', { a: l.lo[2] + 1, b: l.hi[2] + 1, n: l.hi[2] - l.lo[2] + 1 })}</span>
+                          {' · '}<span title={t('lesionBoxTip')}>{t('lesionBox', { x: box[0], y: box[1], z: box[2] })}</span>
+                          {' · '}<details>
+                            <summary title={t('lesionCentreTip')}>{t('lesionCentre')}</summary>
+                            {' '}{l.mm.map((v) => num(v, 1)).join('; ')}
+                          </details>
+                          {regionsOk && l.codes && (
+                            <span className="lesion-regions" title={t('lesionRegionsTip')}>
+                              {lesionRegions(l)}{!atlasFitOk(stats!) && <> <span className="tag warn">{t(stats!.atlas_fit == null ? 'regionFitMissing' : 'regionFitLow')}</span></>}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    </Fragment>
+                  )
+                })}
               </tbody>
             </table>
           </div>

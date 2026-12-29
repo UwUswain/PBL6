@@ -280,6 +280,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .vw-loc { flex: none; font-variant-numeric: tabular-nums; }
 .status-note { flex: none; color: var(--color-text-secondary); }
 .status-hint { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-secondary); }
+.status-hint.warn { order: -1; flex: none; margin-left: 0; color: var(--color-warning); font-weight: 600; }  /* first: at the end it was cut off on narrow screens */
 .panel { display: flex; flex-direction: column; position: relative; z-index: 4; min-height: 0; max-width: 100vw; background: var(--color-surface); border: 0 solid var(--color-border); }
 .panel[hidden] { display: none; }
 .panel.front { z-index: 5; }
@@ -350,6 +351,26 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .lesion-list th, .lesion-list td { padding: 5px 8px; }
 .lesion-list tr.active { background: color-mix(in srgb, var(--color-primary) 10%, transparent); }
 .lesion-list > .btn-small { margin-top: 8px; }
+.lesion-list tr:has(+ tr.lesion-more) td { border-bottom: 0; padding-bottom: 2px; }  /* a lesion and its detail line read as one row */
+.lesion-list tr.lesion-more td { padding-top: 0; }
+.lesion-list details, .lesion-list summary { display: inline; } .lesion-list summary { cursor: pointer; }  /* coordinates stay on the detail line */
+.lesion-lr { margin: 0 0 6px; }
+.lesion-regions { display: block; color: var(--color-text-primary); }
+/* One row down to the narrowest result panel (300 px); narrower still, the slider gives way to - / + buttons. */
+.atlas-opacity { container-type: inline-size; margin-bottom: 8px; } .atlas-opacity p { margin: 2px 0 0; }
+.atlas-op-row { display: flex; align-items: center; gap: 6px; } .atlas-op-row label { white-space: nowrap; margin: 0; }
+.atlas-op-row input[type=range] { flex: 1; min-width: 0; }
+.atlas-op-row output { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.atlas-op-step { display: none; }
+@container (max-width: 230px) { .atlas-op-row input[type=range] { display: none; } .atlas-op-step { display: inline-block; } .atlas-op-row label { margin-right: auto; } }
+.atlas-fit { margin-bottom: 8px; } .atlas-fit p { margin: 0; } .atlas-fit p + p { margin-top: 2px; } .atlas-fit strong { font-variant-numeric: tabular-nums; }
+.atlas-table th, .atlas-table td { padding: 5px 6px; }  /* fits a 330 px panel (1024 px window), like the lesion list */
+.atlas-table td:not(:first-child) { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.atlas-table th:not(:first-child) { white-space: normal; text-align: right; }
+.atlas-bar { display: block; height: 4px; margin-top: 4px; background: var(--color-border); }  /* one neutral colour: a share, not a verdict */
+.atlas-bar i { display: block; height: 100%; background: var(--color-text-secondary); }
+.atlas-table tr.atlas-sub td:first-child { padding-left: 24px; }
+.atlas-method { margin-top: 8px; } .atlas-method summary { cursor: pointer; width: fit-content; } .atlas-method p { margin: 4px 0 0; }
 .vw { grid-area: stage; position: relative; min-width: 0; outline-offset: -2px; background: var(--color-background); }
 .vw:focus-visible { outline: 2px solid var(--color-text-secondary); }
 .vw canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -382,6 +403,7 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .edit-bar input[type="range"] { width: 100px; min-height: 0; margin: 0; padding: 0; accent-color: var(--color-primary); }
 .edit-bar .brush-info { min-width: 190px; font-variant-numeric: tabular-nums; }  /* steady while the size changes */
 .edit-bar .live { color: var(--color-primary); }
+.edit-bar .off { visibility: hidden; }  /* keeps its place: the bar must not reflow while editing */
 .edit-bar .edit-note { flex: 1 1 160px; width: auto; max-width: 320px; margin: 0; min-height: 30px; padding: 3px 8px; }
 .edit-bar .btn-primary { min-height: 30px; padding: 6px 14px; margin: 0; }
 .account-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
@@ -552,6 +574,12 @@ label.check input { width: auto; min-height: 0; margin: 0; }
 .compare-legend { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: max-content; max-width: calc(100% - 16px); margin: 0; padding: 4px 10px; color: #e2e8f0; background: rgb(0 0 0 / .75); border-radius: var(--radius); pointer-events: none; }
 .sw { width: 12px; height: 12px; border-radius: 2px; }
 .sw.a { background: #0072b2; } .sw.b { background: #e69f00; } .sw.ab { background: #cc79a7; }
+/* Same place as the compare legend, which never shows with it; it holds controls, so it takes the pointer. */
+.region-legend { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: max-content; max-width: calc(100% - 16px); margin: 0; padding: 4px 10px; color: #e2e8f0; background: rgb(0 0 0 / .75); border-radius: var(--radius); }
+.sw.region { background: #ff40ff; }
+/* The atlas row whose outline is on the pictures: the outline's violet. */
+.atlas-table tr.active { background: color-mix(in srgb, #ff40ff 12%, transparent); }
+.atlas-table tr.active .btn-small[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #ff40ff; background: color-mix(in srgb, #ff40ff 16%, var(--color-surface)); color: var(--color-text-primary); }
 
 .print-report { display: none; }
 @media print {

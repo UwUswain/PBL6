@@ -1,5 +1,5 @@
 // Self-check for lesions.ts. Run: node src/lib/lesions.check.ts  (Node >= 23 runs TypeScript directly)
-import { axialSlices, largestSlice, midlineX, splitLesions } from './lesions.ts'
+import { axialSlices, boxMm, componentMask, largestSlice, midlineX, splitLesions } from './lesions.ts'
 
 function eq(actual: unknown, expected: unknown, what: string) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what}: got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`)
@@ -26,6 +26,19 @@ eq(two.map((l) => l.voxels), [2, 1], 'sorted by size')
 eq(two[0].ml, 0.006, 'volume')
 eq(two[0].center, [0, 0.5, 0], 'centre voxel')
 eq(two.map((l) => l.side), ['left', 'right'], 'sides')
+
+// Bounding box per lesion, in voxels and in mm along the file's axes (negative spacing still gives a size).
+eq([two[0].lo, two[0].hi, two[1].lo, two[1].hi], [[0, 0, 0], [0, 1, 0], [5, 4, 3], [5, 4, 3]], 'bounding boxes')
+const diag = splitLesions(mask([1, 1, 1], [2, 2, 2], [3, 1, 3]), dims, eye, 1, null)[0]
+eq([diag.lo, diag.hi], [[1, 1, 1], [3, 2, 3]], 'box of a diagonal lesion')
+eq(boxMm(diag, [2, -1, 1.5]), [6, 2, 4.5], 'box in mm')
+eq(boxMm(two[1], [1, 1, 1]), [1, 1, 1], 'one voxel is one voxel wide')
+
+// With a region map: each lesion counts its voxels per region code; without one, no counts.
+const codes = new Uint8Array(dims[0] * dims[1] * dims[2]); codes[at(0, 0, 0)] = 17; codes[at(0, 1, 0)] = 7; codes[at(5, 4, 3)] = 7
+const coded = splitLesions(mask([0, 0, 0], [0, 1, 0], [5, 4, 3]), dims, eye, 1, null, codes)
+eq(coded.map((l) => [...l.codes!]), [[[17, 1], [7, 1]], [[7, 1]]], 'voxels per code, per lesion')
+eq(two[0].codes, undefined, 'no map: no counts')
 
 // A lesion straddling the midline.
 eq(splitLesions(mask([2, 0, 0], [3, 0, 0]), dims, eye, 1, 2.5)[0].side, 'both', 'both sides')
@@ -56,4 +69,22 @@ eq(largestSlice(axialSlices(mask([1, 1, 0], [2, 1, 1], [3, 1, 1], [2, 2, 2]), di
 eq(largestSlice(axialSlices(mask([0, 0, 0], [0, 0, 1], [0, 0, 2], [0, 0, 3]), dims)), 1, 'tie: nearest z-centre then lower z')
 eq(largestSlice(axialSlices(mask([0, 0, 1], [0, 0, 2], [0, 0, 3]), dims)), 1, 'tie: middle slice')
 
+// Highlight: the seed's lesion and nothing else; its voxel count equals the split's.
+const three = mask([0, 0, 0], [1, 1, 1], [5, 4, 3], [4, 4, 3], [3, 0, 2])
+const parts = splitLesions(three, dims, eye, 1, null)
+{
+  // labels: every voxel names its lesion by its place in the (largest-first) list, the same lesion componentMask picks out
+  const labels = new Int32Array(three.length), listed = splitLesions(three, dims, eye, 1, null, null, labels)
+  eq(listed.map((l) => l.voxels), parts.map((l) => l.voxels), 'labels change nothing in the list')
+  for (let i = 0; i < three.length; i++) {
+    const want = three[i] > 0 ? listed.findIndex((l) => componentMask(three, dims, l.seed)[i]) + 1 : 0
+    if (labels[i] !== want) throw new Error(`label of voxel ${i}: got ${labels[i]}, expected ${want}`)
+  }
+}
+for (const l of parts) {
+  const c = componentMask(three, dims, l.seed)
+  eq(c.reduce((a, v) => a + v, 0), l.voxels, `component of seed ${l.seed}: voxel count`)
+  eq(c.every((v, i) => !v || three[i] > 0), true, `component of seed ${l.seed}: inside the mask`)
+}
+eq(componentMask(three, dims, at(2, 2, 2)).some((v) => v), false, 'seed outside the mask: empty')
 console.log('lesions.check: all passed')
