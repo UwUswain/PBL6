@@ -1,6 +1,7 @@
 """ORM models. Every schema change ships with an Alembic migration in migrations/versions."""
 
 from datetime import date, datetime, timezone
+from enum import Enum
 import uuid
 
 from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, String, Uuid
@@ -9,7 +10,19 @@ from sqlalchemy.types import TypeDecorator
 
 from app.db import Base
 
-ROLES = ("admin", "doctor", "patient")
+try:
+    from enum import StrEnum
+except ImportError:  # shortcut: Python 3.10 (local test venv) has no StrEnum; drop this once it runs 3.11+ like the images
+    class StrEnum(str, Enum):
+        __str__ = str.__str__
+        __format__ = str.__format__
+
+
+# Stored as plain strings (no migration): a member compares and serialises as its value, e.g. Role.doctor == "doctor".
+class Role(StrEnum):
+    admin = "admin"
+    doctor = "doctor"
+    patient = "patient"
 
 
 def utcnow() -> datetime:
@@ -111,8 +124,32 @@ class SystemSettings(Base):
 
 # ---------- M2: patients, cases, images, jobs, mask versions, approvals ----------
 
-CASE_STATUSES = ("draft", "ready", "queued", "running", "awaiting_review", "approved", "failed")
-JOB_STATES = ("queued", "running", "succeeded", "failed", "cancelled")
+class CaseStatus(StrEnum):
+    draft = "draft"
+    ready = "ready"
+    queued = "queued"
+    running = "running"
+    awaiting_review = "awaiting_review"
+    approved = "approved"
+    failed = "failed"
+
+
+class JobState(StrEnum):  # also the states of an Evaluation
+    queued = "queued"
+    running = "running"
+    succeeded = "succeeded"
+    failed = "failed"
+    cancelled = "cancelled"
+
+
+class JobKind(StrEnum):
+    segment = "segment"  # an AI run
+    recompute = "recompute"  # volume and regions of a doctor's edit; model_name is then "vN"
+
+
+class MaskSource(StrEnum):
+    ai = "ai"
+    doctor = "doctor"
 
 
 class Patient(Base):
@@ -147,7 +184,7 @@ class Case(Base):
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
     study_date: Mapped[datetime | None] = mapped_column(UTCDateTime)
     notes: Mapped[str | None] = mapped_column(String(2000))
-    status: Mapped[str] = mapped_column(String(20), default="draft")
+    status: Mapped[str] = mapped_column(String(20), default=CaseStatus.draft)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
@@ -196,9 +233,9 @@ class Job(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
-    kind: Mapped[str] = mapped_column(String(16), default="segment")
+    kind: Mapped[str] = mapped_column(String(16), default=JobKind.segment)
     model_name: Mapped[str] = mapped_column(String(64))
-    state: Mapped[str] = mapped_column(String(16), default="queued")
+    state: Mapped[str] = mapped_column(String(16), default=JobState.queued)
     stage: Mapped[str | None] = mapped_column(String(32))
     error: Mapped[str | None] = mapped_column(String(1000))
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
@@ -227,7 +264,7 @@ class Evaluation(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     set_name: Mapped[str] = mapped_column(String(64))
     model_name: Mapped[str] = mapped_column(String(64))
-    state: Mapped[str] = mapped_column(String(16), default="queued", index=True)  # same names as JOB_STATES
+    state: Mapped[str] = mapped_column(String(16), default=JobState.queued, index=True)
     total: Mapped[int] = mapped_column(default=0)
     checkpoints_used: Mapped[int] = mapped_column(default=0)  # fewer than total when some trained on the test cases
     checkpoints_total: Mapped[int] = mapped_column(default=0)
@@ -249,7 +286,7 @@ class MaskVersion(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"))
     version_no: Mapped[int] = mapped_column()
-    source: Mapped[str] = mapped_column(String(8))  # ai | doctor
+    source: Mapped[str] = mapped_column(String(8))  # MaskSource
     job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id"))
     model_name: Mapped[str | None] = mapped_column(String(64))
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))

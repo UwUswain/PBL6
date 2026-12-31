@@ -11,12 +11,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.deps import Principal, audit, get_db, require_roles
-from app.models import Approval, Case, MaskVersion, Patient, User, Volume
+from app.models import Approval, Case, MaskSource, MaskVersion, Patient, Role, User, Volume
 from app.routers.clinical import PatientContact, PatientOut, apply_update
 from app.storage import send_mask
 
 router = APIRouter(prefix="/api/v1/me", tags=["patient portal"])
-patient_only = require_roles("patient")
+patient_only = require_roles(Role.patient)
 SHARED_STATS = ("volume_ml", "lesion_count", "hemisphere", "regions", "atlas_fit")
 ATLAS_MIN_FIT = 0.8  # project software rule, same as the patient page and the PDF; not a clinical threshold
 
@@ -77,7 +77,7 @@ def _out(db: Session, case: Case, approval: Approval, mask: MaskVersion) -> Resu
     doctor = db.get(User, approval.approved_by)
     return ResultOut(case_id=case.id, study_date=case.study_date, approved_at=approval.approved_at,
                      doctor_name=doctor.display_name if doctor else "", patient_note=approval.patient_note,
-                     show_functions=approval.show_functions, edited_by_doctor=mask.source == "doctor",
+                     show_functions=approval.show_functions, edited_by_doctor=mask.source == MaskSource.doctor,
                      stats=_shared_stats(mask.stats))
 
 

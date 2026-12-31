@@ -16,14 +16,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.deps import Page, Principal, audit, get_db, require_roles, system_settings
-from app.models import Approval, AuthSession, Case, Job, MaskVersion, ModelEntry, Patient, User, Volume
+from app.models import (Approval, AuthSession, Case, CaseStatus, Job, JobKind, JobState, MaskSource, MaskVersion, ModelEntry, Patient,
+                        Role, User, Volume)
 from app.security import hash_password, temporary_password
 from app.storage import case_dir, save_nifti_upload, send_mask
 
 router = APIRouter(prefix="/api/v1", tags=["clinical"])
-doctor = require_roles("doctor")
+doctor = require_roles(Role.doctor)
 MODALITIES = ("dwi", "adc", "flair")
-ACTIVE_JOB = ("queued", "running")
+ACTIVE_JOB = (JobState.queued, JobState.running)
 # Dates typed by doctors are Vietnam dates; the server and containers run in UTC (7 h behind).
 # A fixed UTC+7 offset: Vietnam has no daylight saving, and the slim image needs no tzdata for it.
 VN_TZ = timezone(timedelta(hours=7), "Asia/Ho_Chi_Minh")
@@ -123,9 +124,9 @@ class VolumeOut(Orm):
 class JobOut(Orm):
     id: uuid.UUID
     case_id: uuid.UUID
-    kind: str  # "segment" (an AI run) or "recompute" (volume and regions of a doctor's edit; model_name is then "vN")
+    kind: JobKind
     model_name: str
-    state: str
+    state: JobState
     stage: str | None
     error: str | None
     created_at: datetime
@@ -136,7 +137,7 @@ class JobOut(Orm):
 class MaskOut(Orm):
     id: uuid.UUID
     version_no: int
-    source: str
+    source: MaskSource
     model_name: str | None
     stats: dict
     note: str | None
@@ -159,7 +160,7 @@ class CaseOut(Orm):
     patient_code: str = ""
     study_date: datetime | None
     notes: str | None
-    status: str
+    status: CaseStatus
     created_at: datetime
     updated_at: datetime
     deleted_at: datetime | None = None
@@ -399,7 +400,7 @@ def create_patient_account(patient_id: uuid.UUID, request: Request, p: Principal
     if db.scalar(select(User.id).where(User.username == username)):
         raise HTTPException(409, f"Username {username} is taken")
     temp = temporary_password()
-    user = User(username=username, display_name=pt.full_name or pt.code, role="patient", password_hash=hash_password(temp),
+    user = User(username=username, display_name=pt.full_name or pt.code, role=Role.patient, password_hash=hash_password(temp),
                 must_change_password=True)
     db.add(user)
     db.flush()
@@ -589,7 +590,7 @@ def upload_volume(case_id: uuid.UUID, modality: str, request: Request, file: Upl
     vol.uploaded_at = datetime.now(timezone.utc)
     db.flush()
     have = set(db.scalars(select(Volume.modality).where(Volume.case_id == c.id)))
-    c.status = "ready" if {"dwi", "adc"} <= have else "draft"
+    c.status = CaseStatus.ready if {"dwi", "adc"} <= have else CaseStatus.draft
     audit(db, request, "case.upload", "case", actor_id=p.user.id, resource_id=str(c.id),
           detail={"modality": modality, "sha256": sha, "shape": shape})
     db.commit()
@@ -635,7 +636,7 @@ def start_job(case_id: uuid.UUID, body: JobIn, request: Request, p: Principal = 
         raise HTTPException(409, "Withdraw the approval before running the AI again")
     job = Job(case_id=c.id, model_name=model.name, created_by=p.user.id)
     db.add(job)
-    c.status = "queued"
+    c.status = CaseStatus.queued
     db.flush()
     audit(db, request, "job.create", "job", actor_id=p.user.id, resource_id=str(job.id), detail={"model": model.name})
     db.commit()
@@ -657,11 +658,11 @@ def cancel_job(job_id: uuid.UUID, request: Request, p: Principal = Depends(docto
     if job is None:
         raise HTTPException(404, "Job not found")
     c = _case(db, p, job.case_id)
-    if job.state != "queued":
+    if job.state != JobState.queued:
         raise HTTPException(409, "Only a queued job can be cancelled")  # a GPU run cannot be stopped midway
-    job.state, job.finished_at = "cancelled", datetime.now(timezone.utc)
+    job.state, job.finished_at = JobState.cancelled, datetime.now(timezone.utc)
     has_masks = db.scalar(select(func.count()).select_from(MaskVersion).where(MaskVersion.case_id == c.id))
-    c.status = "awaiting_review" if has_masks else "ready"
+    c.status = CaseStatus.awaiting_review if has_masks else CaseStatus.ready
     audit(db, request, "job.cancel", "job", actor_id=p.user.id, resource_id=str(job.id))
     db.commit()
     return job
@@ -708,10 +709,10 @@ def save_edited_mask(case_id: uuid.UUID, request: Request, file: UploadFile = Fi
     version_no = (db.scalar(select(func.max(MaskVersion.version_no)).where(MaskVersion.case_id == c.id)) or 0) + 1
     mask_id = uuid.uuid4()
     path, *_ = save_nifti_upload(file, case_dir(c.id) / "masks", f"v{version_no}_{mask_id.hex[:8]}", same_grid_as_dwi)
-    m = MaskVersion(id=mask_id, case_id=c.id, version_no=version_no, source="doctor", created_by=p.user.id,
+    m = MaskVersion(id=mask_id, case_id=c.id, version_no=version_no, source=MaskSource.doctor, created_by=p.user.id,
                     path=str(path), stats={"pending": True}, note=(note or "").strip()[:1000] or None)
     db.add(m)
-    db.add(Job(case_id=c.id, kind="recompute", model_name=f"v{version_no}", created_by=p.user.id))
+    db.add(Job(case_id=c.id, kind=JobKind.recompute, model_name=f"v{version_no}", created_by=p.user.id))
     audit(db, request, "mask.edit", "case", actor_id=p.user.id, resource_id=str(c.id), detail={"version": version_no})
     db.commit()
     return m
@@ -732,7 +733,7 @@ def approve(case_id: uuid.UUID, body: ApproveIn, request: Request, p: Principal 
         raise HTTPException(409, "Wait for the running job to finish")
     db.add(Approval(case_id=c.id, mask_version_id=m.id, approved_by=p.user.id,
                     patient_note=body.patient_note, show_functions=body.show_functions))
-    c.status = "approved"
+    c.status = CaseStatus.approved
     audit(db, request, "case.approve", "case", actor_id=p.user.id, resource_id=str(c.id),
           detail={"mask_version": m.version_no})
     db.commit()
@@ -746,7 +747,7 @@ def unapprove(case_id: uuid.UUID, request: Request, p: Principal = Depends(docto
     if a is None:
         raise HTTPException(409, "Not approved")
     a.revoked_at, a.revoked_by = datetime.now(timezone.utc), p.user.id
-    c.status = "awaiting_review"
+    c.status = CaseStatus.awaiting_review
     audit(db, request, "case.unapprove", "case", actor_id=p.user.id, resource_id=str(c.id))
     db.commit()
     return _case_detail(db, c)

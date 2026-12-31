@@ -11,7 +11,7 @@ from sqlalchemy import func, select, text
 
 from app import config
 from app.db import SessionLocal, engine
-from app.models import User
+from app.models import Role, User
 from app.routers import admin, auth, clinical, portal
 from app.security import hash_password
 from app.storage import DATA_DIR
@@ -26,7 +26,7 @@ def bootstrap_admin() -> None:
     with SessionLocal() as db:
         if db.scalar(select(func.count()).select_from(User)):
             return
-        db.add(User(username=config.BOOTSTRAP_ADMIN_USERNAME.lower(), display_name="Administrator", role="admin",
+        db.add(User(username=config.BOOTSTRAP_ADMIN_USERNAME.lower(), display_name="Administrator", role=Role.admin,
                     password_hash=hash_password(config.BOOTSTRAP_ADMIN_PASSWORD), must_change_password=True))
         db.commit()
         log.warning("Bootstrap admin '%s' created; the password must be changed at first login.",

@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
-from app.models import AuditEvent, AuthSession, SystemSettings, User
+from app.models import AuditEvent, AuthSession, Role, SystemSettings, User
 from app.security import decode_access_token
 
 
@@ -98,7 +98,7 @@ def current_principal(request: Request, db: Session = Depends(get_db)) -> Princi
     return p
 
 
-def require_roles(*roles: str):
+def require_roles(*roles: Role):
     def check(p: Principal = Depends(current_principal)) -> Principal:
         if p.user.role not in roles:
             raise HTTPException(403, "Forbidden")
