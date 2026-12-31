@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { api } from '../lib/api'
+import { useErrorText } from '../lib/errors'
 import { useI18n } from '../lib/i18n'
 import { useFormat } from './doctor/common'
 
@@ -46,6 +47,7 @@ const isActive = (r?: Run) => r?.state === 'queued' || r?.state === 'running'
 export default function AdminEvaluationPage() {
   const { t } = useI18n()
   const f = useFormat()
+  const errText = useErrorText()
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState('')
   const [setName, setSetName] = useState('')
@@ -57,7 +59,7 @@ export default function AdminEvaluationPage() {
   const load = useCallback(() => api<Data>('/admin/evaluations').then((d) => {
     setData(d)
     setSetName((s) => s || (d.sets.find((x) => x.case_count) ?? d.sets[0])?.name || '')
-  }).catch((e) => setError(String(e.message))), [])
+  }).catch((e) => setError(errText(e))), [])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [load])
 
   const running = !!data?.runs.some(isActive)
@@ -75,7 +77,7 @@ export default function AdminEvaluationPage() {
       setPicked(null)
       await load()
     } catch (e) {
-      setError(String((e as Error).message))
+      setError(errText(e))
     } finally {
       setBusy(false)
     }
