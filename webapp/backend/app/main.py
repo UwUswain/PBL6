@@ -7,10 +7,14 @@ import shutil
 import uuid
 
 from fastapi import FastAPI, Request, Response
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, text
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import config
 from app.db import SessionLocal, engine
+from app.errors import code_for
 from app.models import Role, User
 from app.routers import admin, auth, clinical, portal
 from app.security import hash_password
@@ -50,6 +54,15 @@ async def no_store(request: Request, call_next):
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException):
+    """FastAPI's default answer plus a stable "code" (app/errors.py) next to the unchanged "detail"."""
+    code = code_for(exc.detail) if isinstance(exc.detail, str) else None
+    if code is None:
+        return await http_exception_handler(request, exc)
+    return JSONResponse({"detail": exc.detail, "code": code}, status_code=exc.status_code, headers=exc.headers)
 
 
 app.include_router(auth.router)

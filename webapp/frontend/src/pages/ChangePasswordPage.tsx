@@ -33,7 +33,7 @@ export default function ChangePasswordPage() {
       fb.toast(t('toastPasswordChanged'))
       navigate(homeFor(me), { replace: true })
     } catch (err) {
-      if (remembered && err instanceof ApiError && err.message === 'Current password is wrong') {
+      if (remembered && err instanceof ApiError && err.code === 'wrong_password') {
         forgetFirstPassword()
         setRemembered(null)  // ask for it after all
       }
