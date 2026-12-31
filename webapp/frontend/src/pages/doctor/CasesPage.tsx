@@ -6,6 +6,7 @@ import Pager, { SearchBox } from '../../components/Pager'
 import { api, type CaseStatus, type CaseSummary } from '../../lib/api'
 import { useI18n, type Key } from '../../lib/i18n'
 import { PAGE_SIZE, pageQuery, usePaged, useUrlParams } from '../../lib/urlParams'
+import { showCode } from '../../lib/patient'
 import { StatusTag, useBlockerHint, useFormat } from './common'
 
 // Cards in the order a doctor works through them; "processing" groups the two worker states.
@@ -61,7 +62,7 @@ export default function CasesPage() {
             <tbody>
               {list.data.items.map((c) => (
                 <tr key={c.id}>
-                  <td><Link className="row-link" to={`/doctor/patients/${c.patient_id}`}>{c.patient_code}</Link></td>
+                  <td><Link className="row-link" to={`/doctor/patients/${c.patient_id}`}>{showCode(c.patient_code)}</Link></td>
                   <td>{f.date(c.study_date)}</td>
                   <td><StatusTag status={c.status} />{hint(c) && <div className="muted small">{hint(c)}</div>}</td>
                   <td>{f.time(c.updated_at)}</td>

@@ -7,6 +7,7 @@ import PatientForm from '../../components/PatientForm'
 import { api, type Patient } from '../../lib/api'
 import { useErrorText } from '../../lib/errors'
 import { useI18n, type Key } from '../../lib/i18n'
+import { mistypedCode, showCode } from '../../lib/patient'
 import { PAGE_SIZE, pageQuery, usePaged, useUrlParams } from '../../lib/urlParams'
 import { useFormat } from './common'
 
@@ -31,7 +32,7 @@ export default function PatientsPage() {
     try {
       await api(`/patients/${pt.id}/restore`, { method: 'POST' })
       list.reload()
-      fb.toast(t('toastPatientRestored', { code: pt.code }))
+      fb.toast(t('toastPatientRestored', { code: showCode(pt.code) }))
     } catch (err) {
       setError(errText(err))
     }
@@ -51,18 +52,18 @@ export default function PatientsPage() {
       {adding && (
         <PatientForm mode="create" submitLabel={t('addPatient')} onCancel={() => setAdding(false)}
           onSubmit={async (body) => {
-            await api('/patients', { method: 'POST', body: JSON.stringify(body) })
+            const made = await api<Patient>('/patients', { method: 'POST', body: JSON.stringify(body) })
             setAdding(false)
             setP({ q: '', page: '1' })  // newest first: the new record is at the top of page 1
             list.reload()
-            fb.toast(t('toastPatientAdded', { code: String(body.code) }))
+            fb.toast(t('toastPatientAdded', { code: showCode(made.code) }))
           }} />
       )}
       {error && <p className="form-error" role="alert">{error}</p>}
 
       <div className="card table-wrap">
         {!patients ? (list.error ? <ErrorState message={list.error} onRetry={list.reload} /> : <Loading />)
-          : patients.length === 0 ? <p className="muted pad">{p.q ? t('noMatch') : t('noPatients')}</p> : (
+          : patients.length === 0 ? <p className="muted pad">{p.q ? t(mistypedCode(p.q) ? 'codeMistyped' : 'noMatch') : t('noPatients')}</p> : (
           <table>
             <thead>
               <tr>
@@ -74,9 +75,9 @@ export default function PatientsPage() {
               {patients.map((pt) => (
                 <tr key={pt.id}>
                   <td>
-                    {deleted ? <strong>{pt.full_name ?? pt.code}</strong>
-                      : <Link className="row-link" to={`/doctor/patients/${pt.id}`}>{pt.full_name ?? pt.code}</Link>}
-                    {pt.full_name && <div className="muted small">{pt.code}</div>}
+                    {deleted ? <strong>{pt.full_name ?? showCode(pt.code)}</strong>
+                      : <Link className="row-link" to={`/doctor/patients/${pt.id}`}>{pt.full_name ?? showCode(pt.code)}</Link>}
+                    {pt.full_name && <div className="muted small">{showCode(pt.code)}</div>}
                   </td>
                   <td>{pt.birth_year ?? '–'}</td>
                   <td>{pt.sex ? t(`sex${pt.sex}` as Key) : '–'}</td>

@@ -9,7 +9,7 @@ import { api, newRequestKey, uploadFile, type CaseDetail, type CaseSummary, type
 import { useAuth } from '../../lib/auth'
 import { useErrorText } from '../../lib/errors'
 import { useI18n } from '../../lib/i18n'
-import { ageOn, initials } from '../../lib/patient'
+import { ageOn, initials, showCode } from '../../lib/patient'
 import { StatusTag, useBlockerHint, useFormat } from './common'
 
 export default function PatientPage() {
@@ -102,7 +102,7 @@ export default function PatientPage() {
     setError('')
     try {
       await api(`/patients/${id}/delete`, { method: 'POST', body: JSON.stringify({ reason }) })
-      fb.toast(t('toastPatientDeleted', { code: patient?.code ?? '' }))
+      fb.toast(t('toastPatientDeleted', { code: patient ? showCode(patient.code) : '' }))
       navigate('/doctor')
     } catch (err) {
       setError(errText(err))
@@ -157,7 +157,7 @@ export default function PatientPage() {
         {patient && <span className="avatar" aria-hidden="true">{initials(patient.full_name) || (
           <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0z" /></svg>)}</span>}
         <div>
-          <h1>{patient?.full_name ? `${patient.full_name} (${patient.code})` : t('patientTitle', { code: patient?.code ?? '…' })}</h1>
+          <h1>{patient?.full_name ? `${patient.full_name} (${showCode(patient.code)})` : t('patientTitle', { code: patient ? showCode(patient.code) : '…' })}</h1>
           {age != null ? <p className="muted">{t('ageYears', { n: age })}</p> : patient?.birth_year != null && <p className="muted">{t('bornIn', { y: patient.birth_year })}</p>}
         </div>
       </div>

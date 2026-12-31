@@ -6,14 +6,13 @@ import { useI18n, type Key } from '../lib/i18n'
 
 const IDENTITY = ['full_name', 'date_of_birth', 'sex'] as const
 const CONTACT = ['phone', 'email', 'address', 'emergency_name', 'emergency_phone'] as const
-type Field = 'code' | (typeof IDENTITY)[number] | (typeof CONTACT)[number]
+type Field = (typeof IDENTITY)[number] | (typeof CONTACT)[number]
 
 const LABEL: Record<Field, Key> = {
-  code: 'patientCode', full_name: 'fullName', date_of_birth: 'dateOfBirth', sex: 'sex', phone: 'phone',
+  full_name: 'fullName', date_of_birth: 'dateOfBirth', sex: 'sex', phone: 'phone',
   email: 'email', address: 'address', emergency_name: 'emergencyName', emergency_phone: 'emergencyPhone',
 }
 const INPUT: Partial<Record<Field, Record<string, string | number | boolean>>> = {
-  code: { pattern: '[A-Za-z0-9._\\-]+', required: true, maxLength: 50 },
   full_name: { maxLength: 200, autoComplete: 'off' },
   date_of_birth: { type: 'date' },
   phone: { type: 'tel', pattern: '[0-9+ ().\\-]{6,20}' },
@@ -33,7 +32,7 @@ export default function PatientForm({ initial, mode, submitLabel, onSubmit, onCa
 }) {
   const { t } = useI18n()
   const errText = useErrorText()
-  const fields: Field[] = mode === 'contact' ? [...CONTACT] : [...(mode === 'create' ? ['code' as const] : []), ...IDENTITY, ...CONTACT]
+  const fields: Field[] = mode === 'contact' ? [...CONTACT] : [...IDENTITY, ...CONTACT]  // the server issues the code
   const [form, setForm] = useState<Record<string, string>>(
     () => Object.fromEntries(fields.map((k) => [k, String(initial?.[k] ?? '')])))
   const [error, setError] = useState('')

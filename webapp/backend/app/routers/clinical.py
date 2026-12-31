@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.deps import Page, Principal, audit, get_db, require_roles, system_settings
 from app.models import (Approval, AuthSession, Case, CaseStatus, Job, JobKind, JobState, MaskSource, MaskVersion, ModelEntry, Patient,
                         Role, User, Volume)
+from app.patient_code import new_code
 from app.security import hash_password, temporary_password
 from app.storage import case_dir, save_nifti_upload, send_mask
 
@@ -71,7 +72,8 @@ class PatientUpdate(PatientContact):
 
 
 class PatientIn(PatientUpdate):
-    code: str = Field(min_length=1, max_length=50, pattern=r"^[A-Za-z0-9._-]+$")
+    # Left out (the doctor form): the server issues a 9-digit code. Sent (older clients, imports): kept as typed.
+    code: str | None = Field(default=None, min_length=1, max_length=50, pattern=r"^[A-Za-z0-9._-]+$")
 
 
 class PatientDeleteIn(BaseModel):
@@ -308,24 +310,49 @@ def list_patients(response: Response, q: str = "", deleted: bool = False, page: 
             .outerjoin(counts, counts.c.patient_id == Patient.id)
             .where(Patient.owner_id == p.user.id,
                    Patient.deleted_at.is_not(None) if deleted else Patient.deleted_at.is_(None),
-                   or_(Patient.code.ilike(like), Patient.full_name.ilike(like), Patient.phone.ilike(like)))
+                   or_(_code_matches(q), Patient.full_name.ilike(like), Patient.phone.ilike(like)))
             .order_by(Patient.created_at.desc(), Patient.id))  # id: a stable order, so pages never overlap
     rows = db.execute(page.apply(db, stmt, response)).all()
     return [PatientOut(**PatientOut.model_validate(pt).model_dump(exclude={"has_account", "case_count"}),
                        has_account=pt.user_id is not None, case_count=n) for pt, n in rows]
 
 
+def _code_matches(q: str):
+    """The stored code as typed, or with the spaces and dashes of a code read off a slip (482 910 379, 482-910-379)."""
+    q = q.strip()
+    compact = "".join(q.split()).replace("-", "")
+    match = Patient.code.ilike(f"%{q}%")
+    return or_(match, Patient.code.ilike(f"%{compact}%")) if compact and compact != q else match
+
+
+def _code_clash(e: IntegrityError) -> bool:
+    """Only the UNIQUE of patients.code: PostgreSQL names its constraint, SQLite only says which column."""
+    diag = getattr(e.orig, "diag", None)
+    return getattr(diag, "constraint_name", None) == "patients_code_key" or "patients.code" in str(e.orig)
+
+
+CODE_TRIES = 5  # a clash among 90 million codes is rare; five in a row means something else is wrong
+
+
 @router.post("/patients", response_model=PatientOut, status_code=201)
 def create_patient(body: PatientIn, request: Request, p: Principal = Depends(doctor), db: Session = Depends(get_db)):
-    if db.scalar(select(Patient.id).where(Patient.code == body.code)):
+    if body.code and db.scalar(select(Patient.id).where(Patient.code == body.code)):
         raise HTTPException(409, "Patient code already exists")
-    pt = Patient(owner_id=p.user.id, **_with_birth_year(body.model_dump()))
-    db.add(pt)
-    try:
-        db.flush()
-    except IntegrityError:  # a twin request (double click) took the code between our check and insert
-        db.rollback()
-        raise HTTPException(409, "Patient code already exists")
+    fields = _with_birth_year(body.model_dump())
+    for _ in range(CODE_TRIES):
+        pt = Patient(owner_id=p.user.id, **{**fields, "code": body.code or new_code()})
+        db.add(pt)
+        try:
+            db.flush()
+            break
+        except IntegrityError as e:
+            db.rollback()
+            if not _code_clash(e):
+                raise
+            if body.code:  # a twin request (double click) took the typed code between our check and insert
+                raise HTTPException(409, "Patient code already exists")
+    else:
+        raise RuntimeError(f"no free patient code after {CODE_TRIES} tries")
     audit(db, request, "patient.create", "patient", actor_id=p.user.id, resource_id=str(pt.id))
     db.commit()
     return pt
@@ -489,7 +516,7 @@ def list_my_cases(response: Response, status: str | None = None, q: str = "", pa
         stmt = stmt.where(Case.status.in_(status.split(",")))
     if q.strip():
         like = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Patient.code.ilike(like), Patient.full_name.ilike(like)))
+        stmt = stmt.where(or_(_code_matches(q), Patient.full_name.ilike(like)))
     return _case_outs(db, db.execute(page.apply(db, stmt, response)).all())
 
 

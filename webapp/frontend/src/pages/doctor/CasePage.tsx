@@ -8,6 +8,7 @@ import { useAuth } from '../../lib/auth'
 import { useErrorText } from '../../lib/errors'
 import { useI18n, type Key } from '../../lib/i18n'
 import { clampWidth, effective, parseWorkspace, type PanelKey, type PanelLayout, type Workspace } from '../../lib/workspace'
+import { showCode } from '../../lib/patient'
 import { StatusTag, useFormat } from './common'
 import DataPanel from './DataPanel'
 import Panel from './Panel'
@@ -155,8 +156,8 @@ export default function CasePage() {
     <section className="case-page study" style={{ '--l': eff.l.open && eff.l.mode === 'push' ? `${eff.l.w}px` : '0px', '--r': eff.r.open && eff.r.mode === 'push' ? `${eff.r.w}px` : '0px' } as React.CSSProperties}>
       <header className="study-head">
         <MainMenu />
-        <Link to={`/doctor/patients/${c.patient_id}`} title={t('patientTitle', { code: c.patient_code })}>←</Link>
-        <h1>{c.patient_code}</h1>
+        <Link to={`/doctor/patients/${c.patient_id}`} title={t('patientTitle', { code: showCode(c.patient_code) })}>←</Link>
+        <h1>{showCode(c.patient_code)}</h1>
         <span className="muted study-meta" title={c.notes ?? undefined}>{[c.study_date && f.date(c.study_date), c.notes].filter(Boolean).join(' · ')}</span>
         <StatusTag status={c.status} />
         {shown && <span className={`tag ${approvedMask?.id === shown.id ? 'ok' : 'warn'}`}>{t('showingV', { v: shown.version_no })} · {t(approvedMask?.id === shown.id ? 'st_approved' : 'notApproved')}</span>}

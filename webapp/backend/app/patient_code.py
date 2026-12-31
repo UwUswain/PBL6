@@ -1,6 +1,6 @@
 """Patient codes: 8 random digits (never a leading 0) plus one Luhn check digit, stored as 9 digits, shown 3-3-3.
 
-Not used by the API yet. Codes typed by doctors before this (free text such as BN001) stay as they are;
+POST /patients issues one when no code is sent. Codes typed by doctors before this (free text such as BN001) stay as they are;
 uniqueness is the database's UNIQUE constraint, so a caller retries on a clash instead of checking first.
 """
 

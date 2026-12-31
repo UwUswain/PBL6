@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { createPortal } from 'react-dom'
 
 import { useI18n } from '../lib/i18n'
+import { showCode } from '../lib/patient'
 import { publicLink, publicOrigin, signInPath } from '../lib/publicUrl'
 import Qr from './Qr'
 
@@ -32,7 +33,7 @@ function Slip({ data }: { data: SlipData }) {
       </header>
       <dl className="slip-who">
         <div><dt>{t('slipPatient')}</dt><dd>{data.patientName || '–'}</dd></div>
-        <div><dt>{t('patientCode')}</dt><dd>{data.patientCode}</dd></div>
+        <div><dt>{t('patientCode')}</dt><dd>{showCode(data.patientCode)}</dd></div>
         <div><dt>{t('slipIssued')}</dt><dd>{issued}</dd></div>
         <div><dt>{t('slipIssuer')}</dt><dd>{data.issuedBy}</dd></div>
       </dl>

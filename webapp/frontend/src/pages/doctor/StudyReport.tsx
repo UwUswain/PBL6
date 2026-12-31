@@ -5,6 +5,7 @@ import Qr from '../../components/Qr'
 import { publicLink } from '../../lib/publicUrl'
 import type { CaseDetail, MaskVersion, Patient } from '../../lib/api'
 import { useI18n, type Key } from '../../lib/i18n'
+import { showCode } from '../../lib/patient'
 import { atlasFitOk, RegionTable, useFormat } from './common'
 
 /** Hidden on screen; opens the print dialog ("Save as PDF") as soon as the picture is decoded. */
@@ -39,7 +40,7 @@ export default function StudyReport({ study, modelLabel, mask, patient, image, r
   return (
     <article className="print-report">
       <h1>{t('reportTitle')}</h1>
-      <p>{patient.code} · {t('studyDate')}: {f.date(study.study_date)} · {t('reportPrinted', { time: f.time(new Date().toISOString()) })}</p>
+      <p>{showCode(patient.code)} · {t('studyDate')}: {f.date(study.study_date)} · {t('reportPrinted', { time: f.time(new Date().toISOString()) })}</p>
       <p className="print-warn"><strong>{approved
         ? (approved.approved_by_name ? t('reportApprovedBy', { v, name: approved.approved_by_name, time: approvedTime! }) : t('approvedAt', { v, time: approvedTime! }))
         : t('reportDraft')}</strong><br />{t('aiDisclaimer')}</p>
