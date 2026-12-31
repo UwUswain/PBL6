@@ -22,7 +22,7 @@ const INPUT: Partial<Record<Field, Record<string, string | number | boolean>>> =
   emergency_phone: { type: 'tel', pattern: '[0-9+ ().\\-]{6,20}' },
 }
 
-/** Create or edit a patient. mode "contact" is the patient's own portal: contact details only. */
+/** Create or edit a patient (doctor, inside a FormDialog). mode "contact" is the patient's own portal: contact details only, on the page. */
 export default function PatientForm({ initial, mode, submitLabel, onSubmit, onCancel }: {
   initial?: Partial<Patient>
   mode: 'create' | 'edit' | 'contact'
@@ -54,7 +54,7 @@ export default function PatientForm({ initial, mode, submitLabel, onSubmit, onCa
 
   const set = (k: Field, v: string) => setForm({ ...form, [k]: v })
   return (
-    <form className="card inline-form" onSubmit={submit}>
+    <form className={mode === 'contact' ? 'card inline-form' : 'inline-form dialog-grid'} onSubmit={submit} aria-busy={busy}>
       {fields.map((k) => (
         <label key={k} className={k === 'address' ? 'span-2' : undefined}>{t(LABEL[k])}
           {k === 'sex' ? (
@@ -68,12 +68,12 @@ export default function PatientForm({ initial, mode, submitLabel, onSubmit, onCa
           )}
         </label>
       ))}
-      <div className="row-actions span-all">
-        <button className="btn-primary" disabled={busy}>{busy ? t('saving') : submitLabel}</button>
-        {onCancel && <button type="button" className="btn-small" onClick={onCancel}>{t('cancel')}</button>}
-      </div>
       {mode === 'create' && <p className="muted small span-all">{t('patientCodeHint')}</p>}
       {error && <p className="form-error span-all" role="alert">{error}</p>}
+      <div className="row-actions dialog-actions span-all">
+        {onCancel && <button type="button" className="btn-small" onClick={onCancel} disabled={busy}>{t('cancel')}</button>}
+        <button className="btn-primary" disabled={busy}>{busy ? t('saving') : submitLabel}</button>
+      </div>
     </form>
   )
 }

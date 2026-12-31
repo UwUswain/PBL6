@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { ErrorState, Loading, useFeedback } from '../../components/Feedback'
+import FormDialog from '../../components/FormDialog'
 import Pager, { SearchBox } from '../../components/Pager'
 import PatientForm from '../../components/PatientForm'
 import { api, type Patient } from '../../lib/api'
@@ -47,18 +48,20 @@ export default function PatientsPage() {
         <button type="button" className="btn-small" onClick={() => setP({ deleted: deleted ? '' : '1', page: '1' }, true)}>
           {deleted ? t('showActive') : t('showDeleted')}
         </button>
-        {!deleted && !adding && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>{t('addPatient')}</button>}
+        {!deleted && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>{t('addPatient')}</button>}
       </div>
-      {adding && (
-        <PatientForm mode="create" submitLabel={t('addPatient')} onCancel={() => setAdding(false)}
-          onSubmit={async (body) => {
-            const made = await api<Patient>('/patients', { method: 'POST', body: JSON.stringify(body) })
-            setAdding(false)
-            setP({ q: '', page: '1' })  // newest first: the new record is at the top of page 1
-            list.reload()
-            fb.toast(t('toastPatientAdded', { code: showCode(made.code) }))
-          }} />
-      )}
+      <FormDialog open={adding} wide title={t('addPatient')} onClose={() => setAdding(false)}>
+        {(cancel) => (
+          <PatientForm mode="create" submitLabel={t('addPatient')} onCancel={cancel}
+            onSubmit={async (body) => {
+              const made = await api<Patient>('/patients', { method: 'POST', body: JSON.stringify(body) })
+              setAdding(false)
+              setP({ q: '', page: '1' })  // newest first: the new record is at the top of page 1
+              list.reload()
+              fb.toast(t('toastPatientAdded', { code: showCode(made.code) }))
+            }} />
+        )}
+      </FormDialog>
       {error && <p className="form-error" role="alert">{error}</p>}
 
       <div className="card table-wrap">

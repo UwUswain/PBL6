@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 import { ErrorState, Loading, useFeedback } from '../components/Feedback'
+import FormDialog from '../components/FormDialog'
 import Pager, { SearchBox } from '../components/Pager'
 import { api, type Role, type User } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -23,6 +24,9 @@ export default function AdminUsersPage() {
   const [error, setError] = useState('')
   const [form, setForm] = useState({ username: '', display_name: '', role: 'doctor' as Role })
   const [temp, setTemp] = useState<Created | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
 
   const load = async () => list.reload()
@@ -35,10 +39,21 @@ export default function AdminUsersPage() {
 
   async function create(e: FormEvent) {
     e.preventDefault()
-    await run(async () => {
-      setTemp(await api<Created>('/admin/users', { method: 'POST', body: JSON.stringify(form) }))
+    if (creating) return
+    setCreateError('')
+    setCreating(true)
+    try {
+      const made = await api<Created>('/admin/users', { method: 'POST', body: JSON.stringify(form) })
+      setAdding(false)
       setForm({ username: '', display_name: '', role: 'doctor' })
-    }, t('toastUserCreated', { user: form.username.toLowerCase() }))
+      setTemp(made)
+      fb.toast(t('toastUserCreated', { user: made.user.username }))
+      void run(load)
+    } catch (err) {
+      setCreateError(errText(err))  // the dialog stays open with what was typed
+    } finally {
+      setCreating(false)
+    }
   }
 
   async function toggle(u: User) {
@@ -56,8 +71,9 @@ export default function AdminUsersPage() {
     <section>
       <h1>{t('usersTitle')}</h1>
 
-      <form className="card inline-form" onSubmit={create}>
-        <h2>{t('createUser')}</h2>
+      <FormDialog open={adding} title={t('createUser')} onClose={() => { setAdding(false); setCreateError(''); setForm({ username: '', display_name: '', role: 'doctor' }) }}>
+        {(cancel) => (
+      <form className="dialog-form" onSubmit={create} aria-busy={creating}>
         <label>{t('username')}
           <input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} pattern="[A-Za-z0-9._\-]{3,64}" required />
         </label>
@@ -69,13 +85,20 @@ export default function AdminUsersPage() {
             {(['doctor', 'admin'] as Role[]).map((r) => <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>)}
           </select>
         </label>
-        <button className="btn-primary" disabled={!form.username || !form.display_name}>{t('createUser')}</button>
+        {createError && <p className="form-error" role="alert">{createError}</p>}
+        <div className="row-actions dialog-actions">
+          <button type="button" className="btn-small" onClick={cancel} disabled={creating}>{t('cancel')}</button>
+          <button className="btn-primary" disabled={creating || !form.username || !form.display_name}>{creating ? t('saving') : t('createUser')}</button>
+        </div>
       </form>
+        )}
+      </FormDialog>
 
       {error && <p className="form-error" role="alert">{error}</p>}
 
       <div className="toolbar">
         <SearchBox value={f.q} label={t('search')} placeholder={t('searchUsers')} onSearch={(q) => setF({ q, page: '1' })} />
+        <button type="button" className="btn-primary" onClick={() => setAdding(true)}>{t('createUser')}</button>
         <label>{t('role')}
           <select value={f.role} onChange={(e) => setF({ role: e.target.value, page: '1' }, true)}>
             <option value="">{t('allRoles')}</option>
