@@ -349,7 +349,7 @@ class ClinicalFlowTest(unittest.TestCase):
             pt = self.c.post("/api/v1/patients", headers=doc, json={"code": f"PG-{i}", "full_name": f"Trang {i}"}).json()
             ids.append(pt["id"])
             self.c.post(f"/api/v1/patients/{pt['id']}/cases", headers=doc, json={})
-        # Pages: 2 + 2 + 1, no overlap, total in the header; no limit = everything, as before.
+        # Pages: 2 + 2 + 1, no overlap, total in the header; no limit = the first 100 (here all 5).
         seen = []
         for offset in (0, 2, 4):
             r = self.c.get(f"/api/v1/patients?limit=2&offset={offset}", headers=doc)
@@ -361,6 +361,19 @@ class ClinicalFlowTest(unittest.TestCase):
         self.assertEqual((r.headers["X-Total-Count"], r.json()[0]["code"]), ("1", "PG-3"))
         self.assertEqual(self.c.get("/api/v1/patients?limit=0", headers=doc).status_code, 422)
         self.assertEqual(self.c.get("/api/v1/patients?limit=101", headers=doc).status_code, 422)
+
+        # Past 100 rows a call without limit gets one page, never the whole table; the header still says how many.
+        from app.db import SessionLocal
+        from app.models import Patient
+        many = self._make_doctor(self.admin, "doc.many")
+        owner = self.c.get("/api/v1/auth/me", headers=many).json()["id"]
+        with SessionLocal() as db:
+            db.add_all(Patient(owner_id=uuid.UUID(owner), code=f"MANY-{i:03}") for i in range(101))
+            db.commit()
+        r = self.c.get("/api/v1/patients", headers=many)
+        self.assertEqual((len(r.json()), r.headers["X-Total-Count"]), (100, "101"))
+        rest = self.c.get("/api/v1/patients?limit=100&offset=100", headers=many).json()
+        self.assertEqual(len({p["id"] for p in r.json() + rest}), 101)
 
         # Cases: search by patient name, several statuses at once, counts per status.
         r = self.c.get("/api/v1/cases?q=Trang 1", headers=doc)
