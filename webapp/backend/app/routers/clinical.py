@@ -201,15 +201,18 @@ class ModelOut(Orm):
 
 # ---------- lookups with ownership ----------
 
-def _patient(db: Session, p: Principal, patient_id: uuid.UUID) -> Patient:
-    pt = db.get(Patient, patient_id)
+# Lock order, so that two writes never wait on each other: the patient row first, then its case rows (by id). Every
+# check that decides a write runs after its locks are held, on rows read again at that point.
+def _patient(db: Session, p: Principal, patient_id: uuid.UUID, lock: bool = False) -> Patient:
+    pt = db.get(Patient, patient_id, with_for_update=lock)
     if pt is None or pt.deleted_at is not None or pt.owner_id != p.user.id:
         raise HTTPException(404, "Patient not found")
     return pt
 
 
 def _case(db: Session, p: Principal, case_id: uuid.UUID, lock: bool = False) -> Case:
-    # lock: a write that checks the approval or the jobs first holds the case row, so two requests cannot both pass the check
+    # lock: a write that checks the approval or the jobs first holds the case row, so two requests cannot both pass the check.
+    # The patient is read after that lock: a delete_patient that got there first has committed (it holds the case rows).
     c = db.get(Case, case_id, with_for_update=lock)
     if c is None or c.deleted_at is not None or c.owner_id != p.user.id or db.get(Patient, c.patient_id).deleted_at:
         raise HTTPException(404, "Case not found")
@@ -390,7 +393,8 @@ def update_patient(patient_id: uuid.UUID, body: PatientUpdate, request: Request,
 def delete_patient(patient_id: uuid.UUID, body: PatientDeleteIn, request: Request, p: Principal = Depends(doctor),
                    db: Session = Depends(get_db)):
     """Soft delete: the record, its cases and its portal results are hidden but kept, and can be restored."""
-    pt = _patient(db, p, patient_id)
+    pt = _patient(db, p, patient_id, lock=True)  # a case being created waits, then finds the patient deleted
+    db.scalars(select(Case.id).where(Case.patient_id == pt.id).order_by(Case.id).with_for_update()).all()  # a starting AI run waits
     if db.scalar(select(Job.id).join(Case, Case.id == Job.case_id)
                  .where(Case.patient_id == pt.id, Job.state.in_(ACTIVE_JOB)).limit(1)):
         raise HTTPException(409, "A job is still queued or running for this patient")
@@ -476,7 +480,7 @@ def create_case(patient_id: uuid.UUID, body: CaseIn, request: Request, p: Princi
                 db: Session = Depends(get_db),
                 idempotency_key: str | None = Header(default=None, max_length=64)):
     """A resent request with the same Idempotency-Key (double click, retry after a lost reply) returns the first case."""
-    pt = _patient(db, p, patient_id)
+    pt = _patient(db, p, patient_id, lock=True)  # not while the patient is being deleted
 
     def earlier() -> Case | None:
         c = db.scalar(select(Case).where(Case.owner_id == p.user.id, Case.idempotency_key == idempotency_key))
