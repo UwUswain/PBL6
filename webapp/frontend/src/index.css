@@ -14,6 +14,8 @@
   --color-primary-hover: color-mix(in srgb, var(--color-primary) 85%, var(--color-text-primary)); --color-primary-active: color-mix(in srgb, var(--color-primary) 70%, var(--color-text-primary));
   --color-field: color-mix(in srgb, var(--color-text-primary) 4%, transparent); --shadow: 0 1px 2px light-dark(rgb(15 23 42 / .06), transparent);
   --radius: 2px; --ease: cubic-bezier(.2, .7, .2, 1);
+  /* Hover and keyboard focus of a clickable row (patients, studies, review queue): a tint of the chosen palette. */
+  --color-row-hover: color-mix(in srgb, var(--color-primary) 18%, transparent);  /* level B "Đậm", Long 01/01 */
   color-scheme: light dark;
 }
 /* Only the primary colour changes with the palette each person picks. */
@@ -155,6 +157,9 @@ tbody tr { transition: background-color .12s; }
 tbody tr:hover { background: color-mix(in srgb, var(--color-text-primary) 3%, transparent); }
 /* Whole row opens its record: the .row-main link's ::after covers the row; every other link or button sits above it. */
 tr.row-open { position: relative; cursor: pointer; }
+tr.row-open:is(:hover, :has(.row-main:focus-visible)) { background: var(--color-row-hover); }
+/* the grey code under a name would fall under 4.5:1 on the tint: pull it toward the text colour */
+tr.row-open:is(:hover, :has(.row-main:focus-visible)) .muted { color: color-mix(in srgb, var(--color-text-secondary) 65%, var(--color-text-primary)); }
 .row-main { color: inherit; text-decoration: none; }
 .row-main::after { content: ''; position: absolute; inset: 0; }
 .row-main:focus-visible { outline: none; }
