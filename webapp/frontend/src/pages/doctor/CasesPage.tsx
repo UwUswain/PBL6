@@ -63,7 +63,7 @@ export default function CasesPage() {
               {list.data.items.map((c) => (
                 <tr key={c.id} className="row-open">
                   <td><Link className="row-link" to={`/doctor/patients/${c.patient_id}`}>{showCode(c.patient_code)}</Link></td>
-                  <td><Link className="case-open" to={`/doctor/cases/${c.id}`} aria-label={t('openCaseOf', { date: f.date(c.study_date ?? c.created_at) })}>{f.date(c.study_date)}</Link></td>
+                  <td><Link className="row-main" to={`/doctor/cases/${c.id}`} aria-label={t('openCaseOf', { date: f.date(c.study_date ?? c.created_at) })}>{f.date(c.study_date)}</Link></td>
                   <td><StatusTag status={c.status} />{hint(c) && <div className="muted small">{hint(c)}</div>}</td>
                   <td>{f.time(c.updated_at)}</td>
                 </tr>

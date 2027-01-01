@@ -71,15 +71,15 @@ export default function PatientsPage() {
             <thead>
               <tr>
                 <th>{t('patient')}</th><th>{t('birthYear')}</th><th>{t('sex')}</th>
-                <th>{t('phone')}</th><th>{t('cases')}</th><th>{deleted ? t('status') : t('created')}</th><th />
+                <th>{t('phone')}</th><th>{t('cases')}</th><th>{deleted ? t('status') : t('created')}</th>{deleted && <th />}
               </tr>
             </thead>
             <tbody>
               {patients.map((pt) => (
-                <tr key={pt.id}>
+                <tr key={pt.id} className={deleted ? undefined : 'row-open'}>
                   <td>
                     {deleted ? <strong>{pt.full_name ?? showCode(pt.code)}</strong>
-                      : <Link className="row-link" to={`/doctor/patients/${pt.id}`}>{pt.full_name ?? showCode(pt.code)}</Link>}
+                      : <Link className="row-link row-main" to={`/doctor/patients/${pt.id}`}>{pt.full_name ?? showCode(pt.code)}</Link>}
                     {pt.full_name && <div className="muted small">{showCode(pt.code)}</div>}
                   </td>
                   <td>{pt.birth_year ?? '–'}</td>
@@ -89,11 +89,7 @@ export default function PatientsPage() {
                   <td className={deleted ? 'muted small' : undefined}>
                     {deleted ? t('deletedOn', { date: f.date(pt.deleted_at), reason: pt.delete_reason ?? '' }) : f.date(pt.created_at)}
                   </td>
-                  <td>
-                    {deleted
-                      ? <button type="button" className="btn-small" onClick={() => restore(pt)}>{t('restorePatient')}</button>
-                      : <Link className="btn-small" to={`/doctor/patients/${pt.id}`}>{t('open')}</Link>}
-                  </td>
+                  {deleted && <td><button type="button" className="btn-small" onClick={() => restore(pt)}>{t('restorePatient')}</button></td>}
                 </tr>
               ))}
             </tbody>

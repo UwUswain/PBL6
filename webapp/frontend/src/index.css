@@ -153,13 +153,13 @@ td { font-variant-numeric: tabular-nums; }
 .row-link:hover { color: var(--color-primary); text-decoration: underline; }
 tbody tr { transition: background-color .12s; }
 tbody tr:hover { background: color-mix(in srgb, var(--color-text-primary) 3%, transparent); }
-/* Whole row opens the study: the study link's ::after covers the row; every other link or button sits above it. */
+/* Whole row opens its record: the .row-main link's ::after covers the row; every other link or button sits above it. */
 tr.row-open { position: relative; cursor: pointer; }
-.case-open { color: inherit; text-decoration: none; }
-.case-open::after { content: ''; position: absolute; inset: 0; }
-.case-open:focus-visible { outline: none; }
-.case-open:focus-visible::after { outline: 2px solid var(--color-primary); outline-offset: -2px; border-radius: 4px; }
-tr.row-open :is(a, button, input, select):not(.case-open) { position: relative; z-index: 1; }
+.row-main { color: inherit; text-decoration: none; }
+.row-main::after { content: ''; position: absolute; inset: 0; }
+.row-main:focus-visible { outline: none; }
+.row-main:focus-visible::after { outline: 2px solid var(--color-primary); outline-offset: -2px; border-radius: 4px; }
+tr.row-open :is(a, button, input, select):not(.row-main) { position: relative; z-index: 1; }
 .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 td.row-actions { display: table-cell; white-space: nowrap; }  /* a flex cell loses the row's height and border */
 td.row-actions > * { margin: 2px 6px 2px 0; }
