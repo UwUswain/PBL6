@@ -4,7 +4,9 @@ import { useSearchParams } from 'react-router-dom'
 import { apiList } from './api'
 import { useErrorText } from './errors'
 
-export const PAGE_SIZE = 20
+/** Rows per page a list offers; the first is the default (Long, 01/01). The API allows up to 100. */
+export const PAGE_SIZES = [10, 15, 20]
+export const pageSize = (size: string) => (PAGE_SIZES.includes(Number(size)) ? Number(size) : PAGE_SIZES[0])
 
 /** Filters, search and page kept in the address, so a reload or a shared link shows the same list (B6).
  * Values equal to their default are left out of the address. */
@@ -38,4 +40,7 @@ export function usePaged<T>(path: string) {
   return { data, error, reload: () => setTick((x) => x + 1) }
 }
 
-export const pageQuery = (page: string) => `limit=${PAGE_SIZE}&offset=${(Math.max(1, Number(page) || 1) - 1) * PAGE_SIZE}`
+export const pageQuery = (page: string, size: string) => `limit=${pageSize(size)}&offset=${(Math.max(1, Number(page) || 1) - 1) * pageSize(size)}`
+
+/** Page to show when the current one came back empty (rows went away elsewhere): the last one that still has rows. */
+export const lastPage = (total: number, size: string) => String(Math.ceil(total / pageSize(size)) || 1)

@@ -19,6 +19,16 @@ class HealthTest(unittest.TestCase):
         r = self.client.get("/api/v1/health/ready").json()
         self.assertEqual((r["status"], r["blocking_reasons"]), ("ready", []))
 
+    def test_roles_and_states_are_listed_in_the_api_schema(self):
+        s = self.client.get("/openapi.json").json()["components"]["schemas"]
+        enum = lambda name: s[name]["enum"]  # noqa: E731
+        self.assertEqual(enum("Role"), ["admin", "doctor", "patient"])
+        self.assertEqual(enum("CaseStatus"), ["draft", "ready", "queued", "running", "awaiting_review", "approved", "failed"])
+        self.assertEqual(enum("JobState"), ["queued", "running", "succeeded", "failed", "cancelled"])
+        self.assertEqual((enum("JobKind"), enum("MaskSource")), (["segment", "recompute"], ["ai", "doctor"]))
+        from app.models import Role
+        self.assertEqual((str(Role.doctor), f"{Role.doctor}", Role.doctor), ("doctor", "doctor", "doctor"))  # same on 3.10 and 3.12
+
     def test_ready_reports_unwritable_storage(self):
         from pathlib import Path
         import tempfile

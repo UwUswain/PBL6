@@ -1,12 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
-import { api, ApiError, type CaseDetail, type MaskVersion, type ModelInfo, type Patient, type Region } from '../../lib/api'
+import { api, type CaseDetail, type MaskVersion, type ModelInfo, type Patient, type Region } from '../../lib/api'
 import { MainMenu } from '../../components/AppShell'
 import type { EditState, Modality } from '../../components/Viewer'
 import { useAuth } from '../../lib/auth'
+import { useErrorText } from '../../lib/errors'
 import { useI18n, type Key } from '../../lib/i18n'
 import { clampWidth, effective, parseWorkspace, type PanelKey, type PanelLayout, type Workspace } from '../../lib/workspace'
+import { showCode } from '../../lib/patient'
 import { StatusTag, useFormat } from './common'
 import DataPanel from './DataPanel'
 import Panel from './Panel'
@@ -22,6 +24,7 @@ export default function CasePage() {
   const { id = '' } = useParams()
   const { t } = useI18n()
   const f = useFormat()
+  const errText = useErrorText()
   const [c, setCase] = useState<CaseDetail | null>(null)
   const [models, setModels] = useState<ModelInfo[]>([])
   const [model, setModel] = useState('')
@@ -76,12 +79,12 @@ export default function CasePage() {
   }, [])
 
   useEffect(() => {
-    load().catch((e) => setError(e.message))
+    load().catch((e) => setError(errText(e)))
     api<ModelInfo[]>('/models').then((ms) => {
       setModels(ms)
       setModel(ms.find((m) => m.is_default && m.available)?.name ?? ms.find((m) => m.available)?.name ?? '')
     })
-  }, [load])
+  }, [load])  // eslint-disable-line react-hooks/exhaustive-deps -- errText changes every render; the message is made once
 
   const modelLabel = (id: string | null) => models.find((m) => m.name === id)?.label ?? id ?? ''  // the ID stays in tooltips and the PDF
   const activeJob = c?.jobs.find((j) => ACTIVE.includes(j.state))
@@ -94,7 +97,7 @@ export default function CasePage() {
   async function act(key: string, fn: () => Promise<unknown>) {
     setBusy(key)
     setError('')
-    try { await fn(); await load() } catch (e) { setError(e instanceof ApiError ? e.message : String(e)) } finally { setBusy(null) }
+    try { await fn(); await load() } catch (e) { setError(errText(e)) } finally { setBusy(null) }
   }
 
   const saveWs = (next: Workspace) => {
@@ -153,8 +156,8 @@ export default function CasePage() {
     <section className="case-page study" style={{ '--l': eff.l.open && eff.l.mode === 'push' ? `${eff.l.w}px` : '0px', '--r': eff.r.open && eff.r.mode === 'push' ? `${eff.r.w}px` : '0px' } as React.CSSProperties}>
       <header className="study-head">
         <MainMenu />
-        <Link to={`/doctor/patients/${c.patient_id}`} title={t('patientTitle', { code: c.patient_code })}>←</Link>
-        <h1>{c.patient_code}</h1>
+        <Link to={`/doctor/patients/${c.patient_id}`} title={t('patientTitle', { code: showCode(c.patient_code) })}>←</Link>
+        <h1>{showCode(c.patient_code)}</h1>
         <span className="muted study-meta" title={c.notes ?? undefined}>{[c.study_date && f.date(c.study_date), c.notes].filter(Boolean).join(' · ')}</span>
         <StatusTag status={c.status} />
         {shown && <span className={`tag ${approvedMask?.id === shown.id ? 'ok' : 'warn'}`}>{t('showingV', { v: shown.version_no })} · {t(approvedMask?.id === shown.id ? 'st_approved' : 'notApproved')}</span>}

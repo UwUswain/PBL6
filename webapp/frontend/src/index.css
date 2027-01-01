@@ -14,6 +14,8 @@
   --color-primary-hover: color-mix(in srgb, var(--color-primary) 85%, var(--color-text-primary)); --color-primary-active: color-mix(in srgb, var(--color-primary) 70%, var(--color-text-primary));
   --color-field: color-mix(in srgb, var(--color-text-primary) 4%, transparent); --shadow: 0 1px 2px light-dark(rgb(15 23 42 / .06), transparent);
   --radius: 2px; --ease: cubic-bezier(.2, .7, .2, 1);
+  /* Hover and keyboard focus of a clickable row (patients, studies, review queue): a tint of the chosen palette. */
+  --color-row-hover: color-mix(in srgb, var(--color-primary) 18%, transparent);  /* level B "Đậm", Long 01/01 */
   color-scheme: light dark;
 }
 /* Only the primary colour changes with the palette each person picks. */
@@ -149,10 +151,20 @@ th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--co
 th { font-size: 13px; color: var(--color-text-secondary); font-weight: 600; white-space: nowrap; background: var(--color-background); }
 tbody tr:last-child > td { border-bottom: 0; }
 td { font-variant-numeric: tabular-nums; }
-.row-link { color: var(--color-text-primary); font-weight: 600; text-decoration: none; }
+.row-link { color: var(--color-text-primary); font-weight: 600; text-decoration: none; white-space: nowrap; }  /* a 3-3-3 code stays on one line */
 .row-link:hover { color: var(--color-primary); text-decoration: underline; }
 tbody tr { transition: background-color .12s; }
 tbody tr:hover { background: color-mix(in srgb, var(--color-text-primary) 3%, transparent); }
+/* Whole row opens its record: the .row-main link's ::after covers the row; every other link or button sits above it. */
+tr.row-open { position: relative; cursor: pointer; }
+tr.row-open:is(:hover, :has(.row-main:focus-visible)) { background: var(--color-row-hover); }
+/* the grey code under a name would fall under 4.5:1 on the tint: pull it toward the text colour */
+tr.row-open:is(:hover, :has(.row-main:focus-visible)) .muted { color: color-mix(in srgb, var(--color-text-secondary) 65%, var(--color-text-primary)); }
+.row-main { color: inherit; text-decoration: none; }
+.row-main::after { content: ''; position: absolute; inset: 0; }
+.row-main:focus-visible { outline: none; }
+.row-main:focus-visible::after { outline: 2px solid var(--color-primary); outline-offset: -2px; border-radius: 4px; }
+tr.row-open :is(a, button, input, select):not(.row-main) { position: relative; z-index: 1; }
 .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 td.row-actions { display: table-cell; white-space: nowrap; }  /* a flex cell loses the row's height and border */
 td.row-actions > * { margin: 2px 6px 2px 0; }
@@ -167,7 +179,9 @@ td.row-actions > * { margin: 2px 6px 2px 0; }
 .switch-row > span { display: grid; gap: 2px; }
 .stats .span-2 { grid-column: span 2; }
 .stats .dd-text { font-size: 18px; }
-.pager { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 12px; }
+.pager { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 12px; }
+.pager-size { display: flex; align-items: center; gap: 6px; margin: 0 auto 0 0; }
+.pager-size select { width: auto; padding-block: 4px; }
 .stat-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-bottom: 16px; }
 .stat-card { --tone: var(--color-text-secondary); display: grid; gap: 2px; text-align: left; padding: 12px 14px; background: var(--color-surface); border: 1px solid var(--color-border); border-top: 3px solid var(--tone); border-radius: var(--radius); color: var(--color-text-primary); cursor: pointer; transition: border-color .15s var(--ease), transform .15s var(--ease); }
 .stat-card .n { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -177,8 +191,6 @@ td.row-actions > * { margin: 2px 6px 2px 0; }
 .stat-card.warn { --tone: var(--color-warning); }
 .stat-card.off { --tone: var(--color-error); }
 .stat-card.ok { --tone: var(--color-success); }
-.case-edit { margin: 0; box-shadow: none; border: 0; padding: 4px 0; }
-.case-edit .row-actions { align-self: end; }
 .tag { display: inline-block; font-size: 12.5px; font-weight: 600; padding: 2px 9px; border-radius: var(--radius); --tone: var(--color-text-secondary); color: color-mix(in srgb, var(--tone) 60%, var(--color-text-primary)); background: color-mix(in srgb, var(--tone) 12%, var(--color-surface)); margin-right: 4px; white-space: nowrap; }
 .tag.ok { --tone: var(--color-success); }
 .tag.off { --tone: var(--color-error); }
@@ -941,3 +953,18 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .print-slip .slip-url { padding-top: 2mm; }
 }
 .slip-switch { display: grid; gap: 10px; margin-top: 12px; }
+
+/* Add / edit / delete dialogs (FormDialog) */
+.form-dialog { max-width: 520px; max-height: calc(100dvh - 32px); overflow: auto; }
+.form-dialog.wide { max-width: 680px; }
+.form-dialog-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 14px; }
+.form-dialog-head h2 { margin: 0; overflow-wrap: anywhere; }
+.dialog-form { display: grid; gap: 14px; }
+.dialog-form label, .dialog-form p { margin: 0; }
+.inline-form.dialog-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dialog-actions { justify-content: flex-end; }
+@media (max-width: 560px) {
+  .form-dialog { padding: 18px; }
+  .inline-form.dialog-grid { grid-template-columns: 1fr; }
+  .inline-form.dialog-grid .span-2 { grid-column: auto; }
+}

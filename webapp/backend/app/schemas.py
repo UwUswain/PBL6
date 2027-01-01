@@ -1,7 +1,11 @@
 from datetime import datetime
 import uuid
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.models import Role
 
 
 class UserOut(BaseModel):
@@ -10,7 +14,7 @@ class UserOut(BaseModel):
     id: uuid.UUID
     username: str
     display_name: str
-    role: str
+    role: Role
     is_active: bool
     must_change_password: bool
     created_at: datetime
@@ -36,12 +40,12 @@ class ChangePasswordIn(BaseModel):
 class UserCreateIn(BaseModel):
     username: str = Field(pattern=r"^[A-Za-z0-9._-]{3,64}$")
     display_name: str = Field(min_length=1, max_length=150)
-    role: str = Field(pattern=r"^(admin|doctor)$")  # patient accounts come only from a doctor, tied to a record
+    role: Literal[Role.admin, Role.doctor]  # patient accounts come only from a doctor, tied to a record
 
 
 class UserUpdateIn(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=150)
-    role: str | None = Field(default=None, pattern=r"^(admin|doctor|patient)$")
+    role: Role | None = None
     is_active: bool | None = None
 
 

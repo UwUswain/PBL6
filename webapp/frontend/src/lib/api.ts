@@ -22,12 +22,16 @@ interface TokenOut {
 export class ApiError extends Error {
   status: number
   retryAfter?: number
-  constructor(status: number, message: string, retryAfter?: number) {
+  code?: string  // stable error code from the API (backend app/errors.py), next to the English message
+  constructor(status: number, message: string, retryAfter?: number, code?: string) {
     super(message)
     this.status = status
     this.retryAfter = retryAfter
+    this.code = code
   }
 }
+
+const codeOf = (body: unknown) => { const c = (body as { code?: unknown } | null)?.code; return typeof c === 'string' ? c : undefined }
 
 let accessToken: string | null = null
 let userId: string | null = null  // whose session this tab shows
@@ -77,7 +81,7 @@ async function parse<T>(res: Response): Promise<T> {
   if (res.ok) return (res.status === 204 ? undefined : await res.json().catch(noAnswer)) as T
   const body = await res.json().catch(() => ({}))
   const detail = typeof body.detail === 'string' ? body.detail : res.statusText
-  throw new ApiError(res.status, detail, Number(res.headers.get('retry-after')) || undefined)
+  throw new ApiError(res.status, detail, Number(res.headers.get('retry-after')) || undefined, codeOf(body))
 }
 
 function take(t: TokenOut): User {
@@ -269,7 +273,7 @@ export async function uploadFile<T>(path: string, file: File, onProgress: (fract
   }
   if (res.status >= 200 && res.status < 300) return res.body as T
   const detail = (res.body as { detail?: unknown } | null)?.detail
-  throw new ApiError(res.status, typeof detail === 'string' ? detail : `HTTP ${res.status}`)
+  throw new ApiError(res.status, typeof detail === 'string' ? detail : `HTTP ${res.status}`, undefined, codeOf(res.body))
 }
 
 /** GET with the bearer token, retrying once after a refresh (files cannot go through api(), which parses JSON). */

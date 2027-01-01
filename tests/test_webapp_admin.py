@@ -116,6 +116,7 @@ class AdminTest(unittest.TestCase):
     def test_user_and_audit_filters(self):
         r = self.c.get("/api/v1/admin/users?q=adm.doc&role=doctor&active=true&limit=5", headers=self.admin)
         self.assertEqual(([u["username"] for u in r.json()], r.headers["X-Total-Count"]), (["adm.doc"], "1"))
+        self.assertEqual(r.json()[0]["role"], "doctor")  # an enum on the server, a plain string on the wire
         self.assertEqual(self.c.get("/api/v1/admin/users?role=nurse", headers=self.admin).status_code, 422)
         self.assertEqual(self.c.get("/api/v1/admin/users?q=adm.doc&active=false", headers=self.admin).json(), [])
 

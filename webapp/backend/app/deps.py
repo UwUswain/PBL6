@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
-from app.models import AuditEvent, AuthSession, SystemSettings, User
+from app.models import AuditEvent, AuthSession, Role, SystemSettings, User
 from app.security import decode_access_token
 
 
@@ -25,14 +25,14 @@ def get_db() -> Iterator[Session]:
 
 class Page:
     """?limit=&offset= on a list endpoint. The body stays a plain list (older callers keep working);
-    the total goes in the X-Total-Count header. No limit = the whole list, as before."""
+    the total goes in the X-Total-Count header, so a caller can tell when there is more than one page."""
 
-    def __init__(self, limit: int | None = Query(None, ge=1, le=100), offset: int = Query(0, ge=0)):
-        self.limit, self.offset = limit, offset
+    def __init__(self, limit: int = Query(100, ge=1, le=100), offset: int = Query(0, ge=0)):
+        self.limit, self.offset = limit, offset  # no limit sent = the largest page, never the whole table
 
     def apply(self, db: Session, stmt, response: Response):
         response.headers["X-Total-Count"] = str(db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())))
-        return stmt.limit(self.limit).offset(self.offset) if self.limit else stmt.offset(self.offset)
+        return stmt.limit(self.limit).offset(self.offset)
 
 
 def system_settings(db: Session) -> SystemSettings:
@@ -98,7 +98,7 @@ def current_principal(request: Request, db: Session = Depends(get_db)) -> Princi
     return p
 
 
-def require_roles(*roles: str):
+def require_roles(*roles: Role):
     def check(p: Principal = Depends(current_principal)) -> Principal:
         if p.user.role not in roles:
             raise HTTPException(403, "Forbidden")

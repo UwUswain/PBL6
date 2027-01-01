@@ -10,14 +10,14 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, aliased
 
 from app.deps import Page, Principal, audit, get_db, require_roles, system_settings
-from app.models import (Approval, AuditEvent, AuthSession, Case, Evaluation, EvaluationSet, Job, ModelEntry, Patient,
-                        SystemSettings, User, Volume)
+from app.models import (Approval, AuditEvent, AuthSession, Case, Evaluation, EvaluationSet, Job, JobState, ModelEntry, Patient,
+                        Role, SystemSettings, User, Volume)
 from app.storage import DATA_DIR, MAX_UPLOAD_BYTES
 from app.schemas import AuditEventOut, UserCreatedOut, UserCreateIn, UserOut, UserUpdateIn
 from app.security import hash_password, temporary_password
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
-admin_only = require_roles("admin")
+admin_only = require_roles(Role.admin)
 
 
 def _revoke_all(db: Session, user_id: uuid.UUID, reason: str) -> None:
@@ -33,7 +33,7 @@ def _get_user(db: Session, user_id: uuid.UUID) -> User:
 
 
 @router.get("/users", response_model=list[UserOut])
-def list_users(response: Response, q: str = "", role: str | None = Query(None, pattern=r"^(admin|doctor|patient)$"),
+def list_users(response: Response, q: str = "", role: Role | None = None,
                active: bool | None = None, page: Page = Depends(), _: Principal = Depends(admin_only),
                db: Session = Depends(get_db)):
     """q matches username or display name; role and active narrow it down."""
@@ -68,9 +68,9 @@ def create_user(body: UserCreateIn, request: Request, p: Principal = Depends(adm
 def update_user(user_id: uuid.UUID, body: UserUpdateIn, request: Request, p: Principal = Depends(admin_only),
                 db: Session = Depends(get_db)):
     user = _get_user(db, user_id)
-    if user.id == p.user.id and (body.is_active is False or (body.role and body.role != "admin")):
+    if user.id == p.user.id and (body.is_active is False or (body.role and body.role != Role.admin)):
         raise HTTPException(400, "You cannot disable or demote your own account")
-    if body.role and body.role != user.role and "patient" in (body.role, user.role):
+    if body.role and body.role != user.role and Role.patient in (body.role, user.role):
         # A patient promoted to staff would see clinical data; a staff account turned patient has no record.
         raise HTTPException(400, "Patient accounts cannot change role")
     changes = body.model_dump(exclude_none=True)
@@ -140,7 +140,7 @@ def overview(_: Principal = Depends(admin_only), db: Session = Depends(get_db)):
     live_cases = (select(Case.status).join(Patient, Patient.id == Case.patient_id)
                   .where(Case.deleted_at.is_(None), Patient.deleted_at.is_(None)).subquery())
     cases = {s: n for s, n in db.execute(select(live_cases.c.status, func.count()).group_by(live_cases.c.status))}
-    jobs_now = {s: n for s, n in db.execute(select(Job.state, func.count()).where(Job.state.in_(("queued", "running")))
+    jobs_now = {s: n for s, n in db.execute(select(Job.state, func.count()).where(Job.state.in_(ACTIVE))
                                              .group_by(Job.state))}
     day = now - timedelta(days=1)
     jobs_24h = {s: n for s, n in db.execute(select(Job.state, func.count()).where(Job.finished_at >= day).group_by(Job.state))}
@@ -232,29 +232,29 @@ def monitor(_: Principal = Depends(admin_only), db: Session = Depends(get_db)):
             seen = max(filter(None, [j.started_at, j.finished_at]), default=None)
             if seen and (w["last_seen"] is None or seen > w["last_seen"]):
                 w["last_seen"] = seen
-            w["running" if j.state == "running" else "done"] += 1
+            w["running" if j.state == JobState.running else "done"] += 1
 
     sets = {s.name: s.label for s in db.scalars(select(EvaluationSet))}
     scored = {name: {"set": sets.get(set_name, set_name), "n": summary["n"], "dice_mean": summary["dice_mean"]}
               for name, set_name, summary in db.execute(
                   select(Evaluation.model_name, Evaluation.set_name, Evaluation.summary)
-                  .where(Evaluation.state == "succeeded").order_by(Evaluation.created_at))}  # the latest one wins
+                  .where(Evaluation.state == JobState.succeeded).order_by(Evaluation.created_at))}  # the latest one wins
     models = []
     for m in db.scalars(select(ModelEntry).order_by(ModelEntry.is_default.desc(), ModelEntry.name)):
         runs = per_model.get(m.name, [])
-        times = [secs(j) for j in runs if j.state == "succeeded" and secs(j) is not None]
+        times = [secs(j) for j in runs if j.state == JobState.succeeded and secs(j) is not None]
         models.append({
             "name": m.name, "label": m.label, "available": m.available, "is_default": m.is_default,
             "modalities": m.modalities, "metrics": (m.info or {}).get("metrics"),
             "provenance": (m.info or {}).get("provenance"), "evaluation": scored.get(m.name),
-            "runs": len(runs), "succeeded": sum(j.state == "succeeded" for j in runs),
-            "failed": sum(j.state == "failed" for j in runs),
+            "runs": len(runs), "succeeded": sum(j.state == JobState.succeeded for j in runs),
+            "failed": sum(j.state == JobState.failed for j in runs),
             "avg_seconds": round(sum(times) / len(times), 1) if times else None,
         })
 
     return {
         "counts": counts,
-        "stale": sum(j.state == "running" and j.lease_expires_at is not None and j.lease_expires_at < now for j in jobs),
+        "stale": sum(j.state == JobState.running and j.lease_expires_at is not None and j.lease_expires_at < now for j in jobs),
         "workers": sorted(workers.values(), key=lambda w: w["last_seen"] or now, reverse=True),
         "models": models,
         "recent": [{"id": j.id, "case_id": j.case_id, "model_name": j.model_name, "state": j.state, "stage": j.stage,
@@ -263,7 +263,7 @@ def monitor(_: Principal = Depends(admin_only), db: Session = Depends(get_db)):
     }
 
 
-ACTIVE = ("queued", "running")
+ACTIVE = (JobState.queued, JobState.running)
 
 
 class EvaluationIn(BaseModel):
@@ -315,7 +315,7 @@ def start_evaluations(body: EvaluationIn, request: Request, p: Principal = Depen
 def cancel_evaluations(request: Request, p: Principal = Depends(admin_only), db: Session = Depends(get_db)):
     """Stop everything queued or running; finished results stay."""
     n = db.execute(update(Evaluation).where(Evaluation.state.in_(ACTIVE))
-                   .values(state="cancelled", finished_at=datetime.now(timezone.utc))).rowcount
+                   .values(state=JobState.cancelled, finished_at=datetime.now(timezone.utc))).rowcount
     audit(db, request, "admin.evaluation_cancel", "evaluation", actor_id=p.user.id, detail={"cancelled": n})
     db.commit()
     return {"cancelled": n}

@@ -19,7 +19,7 @@ interface AuditEvent {
   detail: Record<string, unknown> | null
 }
 
-const EMPTY = { actor: '', action: '', outcome: '', date_from: '', date_to: '', page: '1' }
+const EMPTY = { actor: '', action: '', outcome: '', date_from: '', date_to: '', page: '1', size: '10' }
 
 /** D3: filter by who, what, result and days; all filters live in the address, so a filtered view can be shared. */
 export default function AdminAuditPage() {
@@ -27,8 +27,8 @@ export default function AdminAuditPage() {
   const [f, setF] = useUrlParams(EMPTY)
   const [actions, setActions] = useState<string[]>([])
   useEffect(() => { api<string[]>('/admin/audit-actions').then(setActions).catch(() => setActions([])) }, [])
-  const query = Object.entries(f).filter(([k, v]) => v && k !== 'page').map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')
-  const list = usePaged<AuditEvent>(`/admin/audit-events?${query}${query ? '&' : ''}${pageQuery(f.page)}`)
+  const query = Object.entries(f).filter(([k, v]) => v && k !== 'page' && k !== 'size').map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')
+  const list = usePaged<AuditEvent>(`/admin/audit-events?${query}${query ? '&' : ''}${pageQuery(f.page, f.size)}`)
   const events = list.data?.items
   const filtered = query !== ''
   const fmt = (iso: string) => new Date(iso).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB')
@@ -55,7 +55,7 @@ export default function AdminAuditPage() {
         </label>
         <label>{t('dateFrom')}<input type="date" value={f.date_from} max={f.date_to || undefined} onChange={pick('date_from')} /></label>
         <label>{t('dateTo')}<input type="date" value={f.date_to} min={f.date_from || undefined} onChange={pick('date_to')} /></label>
-        {filtered && <button type="button" className="btn-small" onClick={() => setF(EMPTY, true)}>{t('clearFilters')}</button>}
+        {filtered && <button type="button" className="btn-small" onClick={() => setF({ ...EMPTY, size: f.size }, true)}>{t('clearFilters')}</button>}
       </div>
       <div className="card table-wrap">
         {!events ? (list.error ? <ErrorState message={list.error} onRetry={list.reload} /> : <Loading rows={6} />)
@@ -77,7 +77,7 @@ export default function AdminAuditPage() {
           </table>
         )}
       </div>
-      {list.data && <Pager page={Number(f.page) || 1} total={list.data.total} onPage={(n) => setF({ page: String(n) }, true)} />}
+      {list.data && <Pager page={Number(f.page) || 1} total={list.data.total} size={f.size} onPage={(n) => setF({ page: String(n) }, true)} onSize={(size) => setF({ size, page: '1' }, true)} />}
     </section>
   )
 }

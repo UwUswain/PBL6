@@ -106,6 +106,54 @@ class ClinicalFlowTest(unittest.TestCase):
         mine = self.c.get("/api/v1/patients?q=ISO", headers=self.doc_a).json()
         self.assertEqual((mine[0]["code"], mine[0]["case_count"]), ("PT-ISO", 1))
 
+    def test_server_issues_patient_codes(self):
+        from unittest import mock
+
+        from app.patient_code import display, normalize
+        import app.routers.clinical as clinical
+
+        r = self.c.post("/api/v1/patients", headers=self.doc_a, json={"full_name": "MÃ£ Tá»± Cáº¥p"})
+        self.assertEqual(r.status_code, 201, r.text)
+        pid, code = r.json()["id"], r.json()["code"]
+        self.assertEqual(normalize(code), code)  # 9 digits, valid check digit
+        for typed in (code, display(code), "-".join(display(code).split()), display(code)[:7]):
+            found = [p["id"] for p in self.c.get("/api/v1/patients", headers=self.doc_a, params={"q": typed}).json()]
+            self.assertIn(pid, found, typed)
+        acc = self.c.post(f"/api/v1/patients/{pid}/account", headers=self.doc_a).json()
+        self.assertEqual(acc["username"], f"bn-{code}")
+
+        # Older clients still send a code: kept as typed, a taken one is refused with its code.
+        r = self.c.post("/api/v1/patients", headers=self.doc_a, json={"code": "OLD-77"})
+        self.assertEqual((r.status_code, r.json()["code"]), (201, "OLD-77"))
+        r = self.c.post("/api/v1/patients", headers=self.doc_a, json={"code": "OLD-77"})
+        self.assertEqual((r.status_code, r.json()["code"]), (409, "patient_code_exists"))
+        # An old all-digit code without a check digit is still found exactly, spaced or not.
+        self.assertIsNone(normalize("123456789"))
+        old = self.c.post("/api/v1/patients", headers=self.doc_a, json={"code": "123456789"}).json()["id"]
+        self.assertIn(old, [p["id"] for p in self.c.get("/api/v1/patients?q=123 456 789", headers=self.doc_a).json()])
+        self.assertEqual(self.c.get("/api/v1/patients?q=OLD-77", headers=self.doc_a).json()[0]["code"], "OLD-77")
+
+        # A generated code that is taken is drawn again; five clashes in a row stop with an error.
+        with mock.patch.object(clinical, "new_code", side_effect=[code, "100000009"]):
+            r = self.c.post("/api/v1/patients", headers=self.doc_a, json={})
+        self.assertEqual((r.status_code, r.json()["code"]), (201, "100000009"))
+        with mock.patch.object(clinical, "new_code", return_value=code), self.assertRaises(RuntimeError):
+            self.c.post("/api/v1/patients", headers=self.doc_a, json={})
+
+    def test_only_a_patient_code_clash_is_retried(self):
+        from types import SimpleNamespace
+
+        from sqlalchemy.exc import IntegrityError
+
+        from app.routers.clinical import _code_clash
+
+        err = lambda orig: IntegrityError("INSERT", {}, orig)  # noqa: E731
+        self.assertTrue(_code_clash(err(Exception("UNIQUE constraint failed: patients.code"))))  # SQLite
+        self.assertFalse(_code_clash(err(Exception("UNIQUE constraint failed: patients.user_id"))))
+        pg = lambda name: SimpleNamespace(diag=SimpleNamespace(constraint_name=name))  # noqa: E731  psycopg's error
+        self.assertTrue(_code_clash(err(pg("patients_code_key"))))
+        self.assertFalse(_code_clash(err(pg("patients_user_id_key"))))
+
     def test_patient_profile_edit_delete_restore(self):
         r = self.c.post("/api/v1/patients", headers=self.doc_a, json={
             "code": "PT-PROF", "full_name": "Nguyễn Văn An", "date_of_birth": "1958-03-04", "sex": "M",
@@ -349,7 +397,7 @@ class ClinicalFlowTest(unittest.TestCase):
             pt = self.c.post("/api/v1/patients", headers=doc, json={"code": f"PG-{i}", "full_name": f"Trang {i}"}).json()
             ids.append(pt["id"])
             self.c.post(f"/api/v1/patients/{pt['id']}/cases", headers=doc, json={})
-        # Pages: 2 + 2 + 1, no overlap, total in the header; no limit = everything, as before.
+        # Pages: 2 + 2 + 1, no overlap, total in the header; no limit = the first 100 (here all 5).
         seen = []
         for offset in (0, 2, 4):
             r = self.c.get(f"/api/v1/patients?limit=2&offset={offset}", headers=doc)
@@ -361,6 +409,19 @@ class ClinicalFlowTest(unittest.TestCase):
         self.assertEqual((r.headers["X-Total-Count"], r.json()[0]["code"]), ("1", "PG-3"))
         self.assertEqual(self.c.get("/api/v1/patients?limit=0", headers=doc).status_code, 422)
         self.assertEqual(self.c.get("/api/v1/patients?limit=101", headers=doc).status_code, 422)
+
+        # Past 100 rows a call without limit gets one page, never the whole table; the header still says how many.
+        from app.db import SessionLocal
+        from app.models import Patient
+        many = self._make_doctor(self.admin, "doc.many")
+        owner = self.c.get("/api/v1/auth/me", headers=many).json()["id"]
+        with SessionLocal() as db:
+            db.add_all(Patient(owner_id=uuid.UUID(owner), code=f"MANY-{i:03}") for i in range(101))
+            db.commit()
+        r = self.c.get("/api/v1/patients", headers=many)
+        self.assertEqual((len(r.json()), r.headers["X-Total-Count"]), (100, "101"))
+        rest = self.c.get("/api/v1/patients?limit=100&offset=100", headers=many).json()
+        self.assertEqual(len({p["id"] for p in r.json() + rest}), 101)
 
         # Cases: search by patient name, several statuses at once, counts per status.
         r = self.c.get("/api/v1/cases?q=Trang 1", headers=doc)

@@ -3,13 +3,14 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import AccessSlipButtons from '../../components/AccessSlip'
 import { ErrorState, Loading, useFeedback } from '../../components/Feedback'
+import FormDialog, { DeleteForm } from '../../components/FormDialog'
 import PatientForm, { PatientInfo } from '../../components/PatientForm'
 import VolumeDrop, { volumeProblem, type PendingVolume } from '../../components/VolumeDrop'
 import { api, newRequestKey, uploadFile, type CaseDetail, type CaseSummary, type Patient } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { useErrorText } from '../../lib/errors'
 import { useI18n } from '../../lib/i18n'
-import { ageOn, initials } from '../../lib/patient'
+import { ageOn, initials, showCode } from '../../lib/patient'
 import { StatusTag, useBlockerHint, useFormat } from './common'
 
 export default function PatientPage() {
@@ -31,7 +32,10 @@ export default function PatientPage() {
   const [files, setFiles] = useState<PendingVolume[]>([])
   const [resuming, setResuming] = useState(false)  // the case exists, some files still to upload
   const [showDeleted, setShowDeleted] = useState(false)
-  const [editRow, setEditRow] = useState<{ id: string; study_date: string; notes: string; approved: boolean } | null>(null)
+  const [editRow, setEditRow] = useState<{ id: string; date: string; study_date: string; notes: string; approved: boolean } | null>(null)
+  const [rowBusy, setRowBusy] = useState(false)
+  const [rowError, setRowError] = useState('')
+  const [toDelete, setToDelete] = useState<'patient' | CaseSummary | null>(null)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
   // The password exists only here, until the dialog closes: nothing keeps it, so a lost slip means a reset.
@@ -67,46 +71,51 @@ export default function PatientPage() {
   }
   useEffect(load, [id])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function caseAction(run: () => Promise<unknown>, done: string) {
+  const caseChanged = (done: string) => {
+    fb.toast(done)
+    loadCases()
+    api<Patient>(`/patients/${id}`).then(setPatient).catch((e) => setError(errText(e)))  // case count
+  }
+
+  async function restoreCase(c: CaseSummary) {
     setError('')
     try {
-      await run()
-      fb.toast(done)
-      setEditRow(null)
-      loadCases()
-      setPatient(await api<Patient>(`/patients/${id}`))  // case count
+      await api(`/cases/${c.id}/restore`, { method: 'POST' })
+      caseChanged(t('toastCaseRestored'))
     } catch (err) {
       setError(errText(err))
     }
   }
 
-  const saveCase = (e: FormEvent) => {
+  async function saveCase(e: FormEvent) {
     e.preventDefault()
-    if (!editRow) return
-    caseAction(() => api(`/cases/${editRow.id}`, { method: 'PATCH',
-      body: JSON.stringify({ study_date: editRow.study_date || null, notes: editRow.notes || null }) }), t('toastCaseSaved'))
+    if (!editRow || rowBusy) return
+    setRowError('')
+    setRowBusy(true)
+    try {
+      await api(`/cases/${editRow.id}`, { method: 'PATCH',
+        body: JSON.stringify({ study_date: editRow.study_date || null, notes: editRow.notes || null }) })
+      setEditRow(null)
+      caseChanged(t('toastCaseSaved'))
+    } catch (err) {
+      setRowError(errText(err))  // the dialog stays open with what was typed
+    } finally {
+      setRowBusy(false)
+    }
   }
 
-  async function removeCase(c: CaseSummary) {
-    const reason = await fb.confirm({ title: t('deleteCaseTitle', { date: f.date(c.study_date ?? c.created_at) }), body: t('deleteCaseBody'),
-      ok: t('deleteCase'), danger: true, input: { label: t('deleteReason'), minLength: 3 } })
-    if (reason) caseAction(() => api(`/cases/${c.id}/delete`, { method: 'POST', body: JSON.stringify({ reason }) }), t('toastCaseDeleted'))
+  async function removeCase(c: CaseSummary, reason: string) {
+    await api(`/cases/${c.id}/delete`, { method: 'POST', body: JSON.stringify({ reason }) })
+    setToDelete(null)
+    caseChanged(t('toastCaseDeleted'))
   }
 
   const blockerHint = useBlockerHint()
 
-  async function remove() {
-    const reason = await fb.confirm({ title: t('deletePatientTitle'), body: t('deleteReasonPrompt'), ok: t('deletePatient'), danger: true,
-      input: { label: t('deleteReason'), minLength: 3 } })
-    if (!reason) return
-    setError('')
-    try {
-      await api(`/patients/${id}/delete`, { method: 'POST', body: JSON.stringify({ reason }) })
-      fb.toast(t('toastPatientDeleted', { code: patient?.code ?? '' }))
-      navigate('/doctor')
-    } catch (err) {
-      setError(errText(err))
-    }
+  async function remove(reason: string) {
+    await api(`/patients/${id}/delete`, { method: 'POST', body: JSON.stringify({ reason }) })  // an error stays in the dialog
+    fb.toast(t('toastPatientDeleted', { code: patient ? showCode(patient.code) : '' }))
+    navigate('/doctor')
   }
 
   async function create(e: FormEvent) {
@@ -157,7 +166,7 @@ export default function PatientPage() {
         {patient && <span className="avatar" aria-hidden="true">{initials(patient.full_name) || (
           <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0z" /></svg>)}</span>}
         <div>
-          <h1>{patient?.full_name ? `${patient.full_name} (${patient.code})` : t('patientTitle', { code: patient?.code ?? '…' })}</h1>
+          <h1>{patient?.full_name ? `${patient.full_name} (${showCode(patient.code)})` : t('patientTitle', { code: patient ? showCode(patient.code) : '…' })}</h1>
           {age != null ? <p className="muted">{t('ageYears', { n: age })}</p> : patient?.birth_year != null && <p className="muted">{t('bornIn', { y: patient.birth_year })}</p>}
         </div>
       </div>
@@ -180,6 +189,42 @@ export default function PatientPage() {
           </>
         )}
       </dialog>
+
+      <FormDialog open={!!editRow} title={editRow ? t('editCaseTitle', { date: editRow.date }) : ''} onClose={() => { setEditRow(null); setRowError('') }}>
+        {(cancel) => editRow && (
+          <form className="inline-form dialog-grid" onSubmit={saveCase} aria-busy={rowBusy}>
+            <label>{t('studyDate')}<input type="date" max={today} value={editRow.study_date} disabled={editRow.approved} aria-describedby={editRow.approved ? 'date-locked' : undefined} onChange={(e) => setEditRow({ ...editRow, study_date: e.target.value })} />
+              {editRow.approved && <small id="date-locked" className="muted">{t('dateLockedApproved')}</small>}</label>
+            <label className="span-2">{t('notes')}<input value={editRow.notes} maxLength={2000} onChange={(e) => setEditRow({ ...editRow, notes: e.target.value })} /></label>
+            {rowError && <p className="form-error span-all" role="alert">{rowError}</p>}
+            <div className="row-actions dialog-actions span-all">
+              <button type="button" className="btn-small" onClick={cancel} disabled={rowBusy}>{t('cancel')}</button>
+              <button className="btn-primary" disabled={rowBusy}>{rowBusy ? t('saving') : t('save')}</button>
+            </div>
+          </form>
+        )}
+      </FormDialog>
+
+      <FormDialog open={!!toDelete} onClose={() => setToDelete(null)}
+        title={toDelete === 'patient' ? t('deletePatientTitle', { who: patient?.full_name || (patient ? showCode(patient.code) : '') })
+          : toDelete ? t('deleteCaseTitle', { date: f.date(toDelete.study_date ?? toDelete.created_at) }) : ''}>
+        {(cancel) => toDelete && (toDelete === 'patient'
+          ? <DeleteForm body={t('deletePatientBody', { n: patient?.case_count ?? 0 })} okLabel={t('deletePatient')} onConfirm={remove} onCancel={cancel} />
+          : <DeleteForm body={t('deleteCaseBody')} okLabel={t('deleteCase')} onConfirm={(reason) => removeCase(toDelete, reason)} onCancel={cancel} />)}
+      </FormDialog>
+
+      {patient && (
+        <FormDialog open={editing} wide title={t('editPatientTitle')} onClose={() => setEditing(false)}>
+          {(cancel) => (
+            <PatientForm mode="edit" initial={patient} submitLabel={t('save')} onCancel={cancel}
+              onSubmit={async (body) => {
+                setPatient(await api<Patient>(`/patients/${id}`, { method: 'PATCH', body: JSON.stringify(body) }))
+                setEditing(false)
+                fb.toast(t('toastPatientSaved'))
+              }} />
+          )}
+        </FormDialog>
+      )}
 
       <div className="patient-cols">
       <div>
@@ -205,21 +250,7 @@ export default function PatientPage() {
           <table>
             <thead><tr><th>{t('studyDate')}</th><th>{t('status')}</th><th>{t('notes')}</th><th>{showDeleted ? '' : t('updated')}</th><th /></tr></thead>
             <tbody>
-              {cases.map((c) => editRow?.id === c.id ? (
-                <tr key={c.id}>
-                  <td colSpan={5}>
-                    <form className="inline-form case-edit" onSubmit={saveCase}>
-                      <label>{t('studyDate')}<input type="date" max={today} value={editRow.study_date} disabled={editRow.approved} aria-describedby={editRow.approved ? 'date-locked' : undefined} onChange={(e) => setEditRow({ ...editRow, study_date: e.target.value })} />
-                        {editRow.approved && <small id="date-locked" className="muted">{t('dateLockedApproved')}</small>}</label>
-                      <label className="span-2">{t('notes')}<input value={editRow.notes} maxLength={2000} onChange={(e) => setEditRow({ ...editRow, notes: e.target.value })} /></label>
-                      <div className="row-actions">
-                        <button type="button" className="btn-small" onClick={() => setEditRow(null)}>{t('cancel')}</button>
-                        <button className="btn-primary">{t('save')}</button>
-                      </div>
-                    </form>
-                  </td>
-                </tr>
-              ) : (
+              {cases.map((c) => (
                 <tr key={c.id}>
                   <td>{f.date(c.study_date)}</td>
                   <td>
@@ -233,12 +264,12 @@ export default function PatientPage() {
                   <td>
                     <div className="row-actions nowrap">
                       {showDeleted ? (
-                        <button type="button" className="btn-small" onClick={() => caseAction(() => api(`/cases/${c.id}/restore`, { method: 'POST' }), t('toastCaseRestored'))}>{t('restorePatient')}</button>
+                        <button type="button" className="btn-small" onClick={() => restoreCase(c)}>{t('restorePatient')}</button>
                       ) : (
                         <>
                           <Link className="btn-small" to={`/doctor/cases/${c.id}`}>{t('open')}</Link>
-                          <button type="button" className="btn-small" onClick={() => setEditRow({ id: c.id, study_date: c.study_date?.slice(0, 10) ?? '', notes: c.notes ?? '', approved: c.status === 'approved' })}>{t('editCase')}</button>
-                          <button type="button" className="btn-small" onClick={() => removeCase(c)}>{t('deleteCase')}</button>
+                          <button type="button" className="btn-small" onClick={() => setEditRow({ id: c.id, date: f.date(c.study_date ?? c.created_at), study_date: c.study_date?.slice(0, 10) ?? '', notes: c.notes ?? '', approved: c.status === 'approved' })}>{t('editCase')}</button>
+                          <button type="button" className="btn-small" onClick={() => setToDelete(c)}>{t('deleteCase')}</button>
                         </>
                       )}
                     </div>
@@ -251,25 +282,18 @@ export default function PatientPage() {
       </div>
       </div>
       <div>
-      {patient && (editing ? (
-        <PatientForm mode="edit" initial={patient} submitLabel={t('save')} onCancel={() => setEditing(false)}
-          onSubmit={async (body) => {
-            setPatient(await api<Patient>(`/patients/${id}`, { method: 'PATCH', body: JSON.stringify(body) }))
-            setEditing(false)
-            fb.toast(t('toastPatientSaved'))
-          }} />
-      ) : (
+      {patient && (
         <div className="card">
           <div className="account-row">
             <h2>{t('personalInfo')}</h2>
             <div className="row-actions">
               <button type="button" className="btn-small" onClick={() => setEditing(true)}>{t('editInfo')}</button>
-              <button type="button" className="btn-small" onClick={remove}>{t('deletePatient')}</button>
+              <button type="button" className="btn-small" onClick={() => setToDelete('patient')}>{t('deletePatient')}</button>
             </div>
           </div>
           <PatientInfo patient={patient} />
         </div>
-      ))}
+      )}
       {patient && (
         <div className="card account-row">
           <div>

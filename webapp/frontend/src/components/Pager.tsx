@@ -1,16 +1,25 @@
 import { useEffect, useState } from 'react'
 
 import { useI18n } from '../lib/i18n'
-import { PAGE_SIZE } from '../lib/urlParams'
+import { PAGE_SIZES, pageSize } from '../lib/urlParams'
 
-/** Previous / next with "21–40 / 134". Hidden when everything fits on one page. */
-export default function Pager({ page, total, onPage }: { page: number; total: number; onPage: (page: number) => void }) {
+/** Rows per page, previous / next and "21–30 / 134". Hidden when the list fits in the smallest page.
+ *  onSize gets the new size; the page goes back to 1 and the filters stay (the caller's setter patches the address). */
+export default function Pager({ page, total, size, onPage, onSize }: {
+  page: number; total: number; size: string; onPage: (page: number) => void; onSize: (size: string) => void
+}) {
   const { t } = useI18n()
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  if (total <= PAGE_SIZE) return null
+  const n = pageSize(size)
+  const pages = Math.max(1, Math.ceil(total / n))
+  if (total <= PAGE_SIZES[0]) return null
   return (
     <nav className="pager" aria-label={t('pagination')}>
-      <span className="muted small">{t('pageRange', { from: (page - 1) * PAGE_SIZE + 1, to: Math.min(page * PAGE_SIZE, total), total })}</span>
+      <label className="pager-size small">{t('rowsPerPage')}
+        <select value={n} onChange={(e) => onSize(e.target.value)}>
+          {PAGE_SIZES.map((x) => <option key={x} value={x}>{x}</option>)}
+        </select>
+      </label>
+      <span className="muted small">{t('pageRange', { from: (page - 1) * n + 1, to: Math.min(page * n, total), total })}</span>
       <button type="button" className="btn-small" disabled={page <= 1} onClick={() => onPage(page - 1)}>← {t('prevPage')}</button>
       <span className="small" aria-current="page">{page} / {pages}</span>
       <button type="button" className="btn-small" disabled={page >= pages} onClick={() => onPage(page + 1)}>{t('nextPage')} →</button>
