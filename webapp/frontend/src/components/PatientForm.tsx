@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react'
 
 import type { Patient } from '../lib/api'
+import { todayVN } from '../lib/date'
 import { useErrorText } from '../lib/errors'
 import { useI18n, type Key } from '../lib/i18n'
+import DateField from './DateField'
 
 const IDENTITY = ['full_name', 'date_of_birth', 'sex'] as const
 const CONTACT = ['phone', 'email', 'address', 'emergency_name', 'emergency_phone'] as const
@@ -14,7 +16,6 @@ const LABEL: Record<Field, Key> = {
 }
 const INPUT: Partial<Record<Field, Record<string, string | number | boolean>>> = {
   full_name: { maxLength: 200, autoComplete: 'off' },
-  date_of_birth: { type: 'date' },
   phone: { type: 'tel', pattern: '[0-9+ ().\\-]{6,20}' },
   email: { type: 'email', maxLength: 200 },
   address: { maxLength: 500 },
@@ -55,7 +56,9 @@ export default function PatientForm({ initial, mode, submitLabel, onSubmit, onCa
   const set = (k: Field, v: string) => setForm({ ...form, [k]: v })
   return (
     <form className={mode === 'contact' ? 'card inline-form' : 'inline-form dialog-grid'} onSubmit={submit} aria-busy={busy}>
-      {fields.map((k) => (
+      {fields.map((k) => k === 'date_of_birth' ? (
+        <DateField key={k} label={t(LABEL[k])} value={form[k]} onChange={(v) => set(k, v)} min="1900-01-01" max={todayVN()} />
+      ) : (
         <label key={k} className={k === 'address' ? 'span-2' : undefined}>{t(LABEL[k])}
           {k === 'sex' ? (
             <select value={form.sex} onChange={(e) => set(k, e.target.value)}>
@@ -63,8 +66,7 @@ export default function PatientForm({ initial, mode, submitLabel, onSubmit, onCa
               {(['M', 'F', 'O'] as const).map((s) => <option key={s} value={s}>{t(`sex${s}` as Key)}</option>)}
             </select>
           ) : (
-            <input value={form[k]} onChange={(e) => set(k, e.target.value)} {...INPUT[k]}
-              {...(k === 'date_of_birth' ? { max: new Date().toISOString().slice(0, 10) } : {})} />
+            <input value={form[k]} onChange={(e) => set(k, e.target.value)} {...INPUT[k]} />
           )}
         </label>
       ))}

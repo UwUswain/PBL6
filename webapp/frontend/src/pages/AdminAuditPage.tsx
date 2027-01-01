@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 
 import { ErrorState, Loading } from '../components/Feedback'
+import DateField from '../components/DateField'
 import Pager, { SearchBox } from '../components/Pager'
 import { api } from '../lib/api'
+import { todayVN } from '../lib/date'
 import { useI18n } from '../lib/i18n'
 import { pageQuery, usePaged, useUrlParams } from '../lib/urlParams'
 
@@ -26,6 +28,7 @@ export default function AdminAuditPage() {
   const { t, lang } = useI18n()
   const [f, setF] = useUrlParams(EMPTY)
   const [actions, setActions] = useState<string[]>([])
+  const [cleared, setCleared] = useState(0)  // new date fields on "clear filters": a wrong date typed there goes too
   useEffect(() => { api<string[]>('/admin/audit-actions').then(setActions).catch(() => setActions([])) }, [])
   const query = Object.entries(f).filter(([k, v]) => v && k !== 'page' && k !== 'size').map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')
   const list = usePaged<AuditEvent>(`/admin/audit-events?${query}${query ? '&' : ''}${pageQuery(f.page, f.size)}`)
@@ -53,9 +56,10 @@ export default function AdminAuditPage() {
             <option value="failure">failure</option>
           </select>
         </label>
-        <label>{t('dateFrom')}<input type="date" value={f.date_from} max={f.date_to || undefined} onChange={pick('date_from')} /></label>
-        <label>{t('dateTo')}<input type="date" value={f.date_to} min={f.date_from || undefined} onChange={pick('date_to')} /></label>
-        {filtered && <button type="button" className="btn-small" onClick={() => setF({ ...EMPTY, size: f.size }, true)}>{t('clearFilters')}</button>}
+        {/* A period of the log: no birth-date floor, only "from" not after "to", and neither after today. */}
+        <DateField key={`from${cleared}`} label={t('dateFrom')} value={f.date_from} max={f.date_to || todayVN()} onChange={(v) => setF({ date_from: v, page: '1' }, true)} />
+        <DateField key={`to${cleared}`} label={t('dateTo')} value={f.date_to} min={f.date_from || undefined} max={todayVN()} onChange={(v) => setF({ date_to: v, page: '1' }, true)} />
+        {filtered && <button type="button" className="btn-small" onClick={() => { setF({ ...EMPTY, size: f.size }, true); setCleared(cleared + 1) }}>{t('clearFilters')}</button>}
       </div>
       <div className="card table-wrap">
         {!events ? (list.error ? <ErrorState message={list.error} onRetry={list.reload} /> : <Loading rows={6} />)

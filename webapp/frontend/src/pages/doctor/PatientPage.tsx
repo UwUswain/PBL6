@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import AccessSlipButtons from '../../components/AccessSlip'
+import DateField from '../../components/DateField'
 import { ErrorState, Loading, useFeedback } from '../../components/Feedback'
 import FormDialog, { DeleteForm } from '../../components/FormDialog'
 import PatientForm, { PatientInfo } from '../../components/PatientForm'
 import VolumeDrop, { volumeProblem, type PendingVolume } from '../../components/VolumeDrop'
 import { api, newRequestKey, uploadFile, type CaseDetail, type CaseSummary, type Patient } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
+import { todayVN } from '../../lib/date'
 import { useErrorText } from '../../lib/errors'
 import { useI18n } from '../../lib/i18n'
 import { ageOn, initials, showCode } from '../../lib/patient'
@@ -18,7 +20,7 @@ export default function PatientPage() {
   const { t } = useI18n()
   const f = useFormat()
   const navigate = useNavigate()
-  const today = new Date().toLocaleDateString('en-CA')  // yyyy-mm-dd in local time, for <input max>
+  const today = todayVN()  // the server's "not after today" is Vietnam's today, whatever zone this browser is in
   const fb = useFeedback()
   const errText = useErrorText()
   const { user } = useAuth()
@@ -193,8 +195,8 @@ export default function PatientPage() {
       <FormDialog open={!!editRow} title={editRow ? t('editCaseTitle', { date: editRow.date }) : ''} onClose={() => { setEditRow(null); setRowError('') }}>
         {(cancel) => editRow && (
           <form className="inline-form dialog-grid" onSubmit={saveCase} aria-busy={rowBusy}>
-            <label>{t('studyDate')}<input type="date" max={today} value={editRow.study_date} disabled={editRow.approved} aria-describedby={editRow.approved ? 'date-locked' : undefined} onChange={(e) => setEditRow({ ...editRow, study_date: e.target.value })} />
-              {editRow.approved && <small id="date-locked" className="muted">{t('dateLockedApproved')}</small>}</label>
+            <DateField label={t('studyDate')} value={editRow.study_date} max={today} disabled={editRow.approved}
+              hint={editRow.approved ? t('dateLockedApproved') : undefined} onChange={(v) => setEditRow({ ...editRow, study_date: v })} />
             <label className="span-2">{t('notes')}<input value={editRow.notes} maxLength={2000} onChange={(e) => setEditRow({ ...editRow, notes: e.target.value })} /></label>
             {rowError && <p className="form-error span-all" role="alert">{rowError}</p>}
             <div className="row-actions dialog-actions span-all">
@@ -231,7 +233,7 @@ export default function PatientPage() {
       <form className="card inline-form" onSubmit={create}>
         <h2>{t('newCase')}</h2>
         {/* Locked once the case exists: a resend returns that case, so a changed date here would be silently ignored. */}
-        <label>{t('studyDate')}<input type="date" max={today} value={form.study_date} disabled={resuming} onChange={(e) => setForm({ ...form, study_date: e.target.value })} /></label>
+        <DateField label={t('studyDate')} value={form.study_date} max={today} disabled={resuming} onChange={(v) => setForm({ ...form, study_date: v })} />
         <label className="span-2">{t('notes')}<input value={form.notes} maxLength={2000} disabled={resuming} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         <div className="span-all"><VolumeDrop items={files} onChange={setFiles} disabled={creating} /></div>
         <button className="btn-primary" disabled={creating}>

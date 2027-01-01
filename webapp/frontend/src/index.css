@@ -968,3 +968,30 @@ label.check input { width: auto; min-height: 0; margin: 0; }
   .inline-form.dialog-grid { grid-template-columns: 1fr; }
   .inline-form.dialog-grid .span-2 { grid-column: auto; }
 }
+
+/* DateField: typed DD/MM/YYYY, and a calendar in the top layer, so a modal never cuts it off. */
+.date-field { display: flex; gap: 4px; margin-top: 4px; }
+.date-field input { margin-top: 0; min-width: 0; font-variant-numeric: tabular-nums; }
+.date-open { flex: none; width: 40px; min-height: 40px; padding: 0; }
+.date-open svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.field-error { display: block; margin-top: 4px; color: var(--color-error); font-weight: 500; }
+.inline-form:has(.field-error) { align-items: start; }  /* the line under one field must not push its neighbours out of line */
+input[aria-invalid="true"], input[aria-invalid="true"]:hover { border-bottom-color: var(--color-error); }
+.date-pop { position: fixed; inset: auto; margin: 0; width: 320px; padding: 12px; background: var(--color-surface); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / .25); }
+.date-pop-head { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.date-pop-head select { flex: 1; width: auto; min-width: 0; margin: 0; min-height: 36px; padding: 6px; text-transform: capitalize; }
+.date-pop-head .btn-small { width: 36px; padding: 0; font-size: 18px; }
+.date-grid { table-layout: fixed; }
+.date-grid th, .date-grid td { padding: 2px; border: 0; background: none; text-align: center; }
+.date-grid th { font-size: 12px; font-weight: 500; }
+.date-grid button { width: 100%; min-height: 38px; border: 1px solid transparent; border-radius: var(--radius); background: none; color: inherit; font: inherit; cursor: pointer; }
+.date-grid button:hover:not(:disabled) { background: var(--color-row-hover); }
+.date-grid button[aria-current="date"] { border-color: var(--color-primary); font-weight: 600; }
+.date-grid button[aria-pressed="true"] { background: var(--color-primary); color: var(--color-on-primary); }
+.date-grid button:disabled { opacity: .35; cursor: not-allowed; }
+.date-grid button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.date-today { width: 100%; margin-top: 8px; }
+@media (max-width: 480px) {
+  .date-pop { inset: auto 0 0; width: auto; padding-bottom: calc(12px + env(safe-area-inset-bottom)); border-width: 1px 0 0; }
+  .date-grid button { min-height: 44px; }
+}
