@@ -149,10 +149,17 @@ th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--co
 th { font-size: 13px; color: var(--color-text-secondary); font-weight: 600; white-space: nowrap; background: var(--color-background); }
 tbody tr:last-child > td { border-bottom: 0; }
 td { font-variant-numeric: tabular-nums; }
-.row-link { color: var(--color-text-primary); font-weight: 600; text-decoration: none; }
+.row-link { color: var(--color-text-primary); font-weight: 600; text-decoration: none; white-space: nowrap; }  /* a 3-3-3 code stays on one line */
 .row-link:hover { color: var(--color-primary); text-decoration: underline; }
 tbody tr { transition: background-color .12s; }
 tbody tr:hover { background: color-mix(in srgb, var(--color-text-primary) 3%, transparent); }
+/* Whole row opens the study: the study link's ::after covers the row; every other link or button sits above it. */
+tr.row-open { position: relative; cursor: pointer; }
+.case-open { color: inherit; text-decoration: none; }
+.case-open::after { content: ''; position: absolute; inset: 0; }
+.case-open:focus-visible { outline: none; }
+.case-open:focus-visible::after { outline: 2px solid var(--color-primary); outline-offset: -2px; border-radius: 4px; }
+tr.row-open :is(a, button, input, select):not(.case-open) { position: relative; z-index: 1; }
 .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 td.row-actions { display: table-cell; white-space: nowrap; }  /* a flex cell loses the row's height and border */
 td.row-actions > * { margin: 2px 6px 2px 0; }
@@ -167,7 +174,9 @@ td.row-actions > * { margin: 2px 6px 2px 0; }
 .switch-row > span { display: grid; gap: 2px; }
 .stats .span-2 { grid-column: span 2; }
 .stats .dd-text { font-size: 18px; }
-.pager { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 12px; }
+.pager { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 12px; }
+.pager-size { display: flex; align-items: center; gap: 6px; margin: 0 auto 0 0; }
+.pager-size select { width: auto; padding-block: 4px; }
 .stat-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-bottom: 16px; }
 .stat-card { --tone: var(--color-text-secondary); display: grid; gap: 2px; text-align: left; padding: 12px 14px; background: var(--color-surface); border: 1px solid var(--color-border); border-top: 3px solid var(--tone); border-radius: var(--radius); color: var(--color-text-primary); cursor: pointer; transition: border-color .15s var(--ease), transform .15s var(--ease); }
 .stat-card .n { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }

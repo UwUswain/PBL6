@@ -9,7 +9,7 @@ import { api, type Patient } from '../../lib/api'
 import { useErrorText } from '../../lib/errors'
 import { useI18n, type Key } from '../../lib/i18n'
 import { mistypedCode, showCode } from '../../lib/patient'
-import { PAGE_SIZE, pageQuery, usePaged, useUrlParams } from '../../lib/urlParams'
+import { lastPage, pageQuery, usePaged, useUrlParams } from '../../lib/urlParams'
 import { useFormat } from './common'
 
 export default function PatientsPage() {
@@ -17,15 +17,15 @@ export default function PatientsPage() {
   const f = useFormat()
   const fb = useFeedback()
   const errText = useErrorText()
-  const [p, setP] = useUrlParams({ q: '', deleted: '', page: '1' })
+  const [p, setP] = useUrlParams({ q: '', deleted: '', page: '1', size: '10' })
   const deleted = p.deleted === '1'
   const page = Number(p.page) || 1
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
-  const list = usePaged<Patient>(`/patients?q=${encodeURIComponent(p.q)}&deleted=${deleted}&${pageQuery(p.page)}`)
+  const list = usePaged<Patient>(`/patients?q=${encodeURIComponent(p.q)}&deleted=${deleted}&${pageQuery(p.page, p.size)}`)
   const patients = list.data?.items
   useEffect(() => {  // the last page emptied (restored or deleted elsewhere): step back
-    if (list.data && list.data.items.length === 0 && page > 1) setP({ page: String(Math.ceil(list.data.total / PAGE_SIZE) || 1) })
+    if (list.data && list.data.items.length === 0 && page > 1) setP({ page: lastPage(list.data.total, p.size) })
   }, [list.data])  // eslint-disable-line react-hooks/exhaustive-deps
 
   async function restore(pt: Patient) {
@@ -101,7 +101,7 @@ export default function PatientsPage() {
         )}
       </div>
       {list.error && patients && <ErrorState message={list.error} onRetry={list.reload} />}
-      {list.data && <Pager page={page} total={list.data.total} onPage={(n) => setP({ page: String(n) }, true)} />}
+      {list.data && <Pager page={page} total={list.data.total} size={p.size} onPage={(n) => setP({ page: String(n) }, true)} onSize={(size) => setP({ size, page: '1' }, true)} />}
     </section>
   )
 }

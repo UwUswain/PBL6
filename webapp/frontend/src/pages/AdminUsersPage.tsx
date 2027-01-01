@@ -18,8 +18,8 @@ export default function AdminUsersPage() {
   const { t } = useI18n()
   const fb = useFeedback()
   const errText = useErrorText()
-  const [f, setF] = useUrlParams({ q: '', role: '', active: '', page: '1' })
-  const list = usePaged<User>(`/admin/users?q=${encodeURIComponent(f.q)}${f.role ? `&role=${f.role}` : ''}${f.active ? `&active=${f.active}` : ''}&${pageQuery(f.page)}`)
+  const [f, setF] = useUrlParams({ q: '', role: '', active: '', page: '1', size: '10' })
+  const list = usePaged<User>(`/admin/users?q=${encodeURIComponent(f.q)}${f.role ? `&role=${f.role}` : ''}${f.active ? `&active=${f.active}` : ''}&${pageQuery(f.page, f.size)}`)
   const users = list.data?.items
   const [error, setError] = useState('')
   const [form, setForm] = useState({ username: '', display_name: '', role: 'doctor' as Role })
@@ -140,7 +140,7 @@ export default function AdminUsersPage() {
           </table>
         )}
       </div>
-      {list.data && <Pager page={Number(f.page) || 1} total={list.data.total} onPage={(n) => setF({ page: String(n) }, true)} />}
+      {list.data && <Pager page={Number(f.page) || 1} total={list.data.total} size={f.size} onPage={(n) => setF({ page: String(n) }, true)} onSize={(size) => setF({ size, page: '1' }, true)} />}
 
       <dialog ref={dialog} onClose={() => setTemp(null)} aria-labelledby="temp-title">
         {temp && (

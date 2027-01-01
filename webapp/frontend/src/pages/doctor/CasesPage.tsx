@@ -5,7 +5,7 @@ import { ErrorState, Loading } from '../../components/Feedback'
 import Pager, { SearchBox } from '../../components/Pager'
 import { api, type CaseStatus, type CaseSummary } from '../../lib/api'
 import { useI18n, type Key } from '../../lib/i18n'
-import { PAGE_SIZE, pageQuery, usePaged, useUrlParams } from '../../lib/urlParams'
+import { lastPage, pageQuery, usePaged, useUrlParams } from '../../lib/urlParams'
 import { showCode } from '../../lib/patient'
 import { StatusTag, useBlockerHint, useFormat } from './common'
 
@@ -24,17 +24,17 @@ export default function CasesPage() {
   const { t } = useI18n()
   const f = useFormat()
   const hint = useBlockerHint()
-  const [p, setP] = useUrlParams({ status: '', q: '', page: '1' })
+  const [p, setP] = useUrlParams({ status: '', q: '', page: '1', size: '10' })
   const [counts, setCounts] = useState<Record<string, number> | null>(null)
   const group = GROUPS.find((g) => g.key === p.status)
   const list = usePaged<CaseSummary>(
-    `/cases?q=${encodeURIComponent(p.q)}${group ? `&status=${group.statuses.join(',')}` : ''}&${pageQuery(p.page)}`)
+    `/cases?q=${encodeURIComponent(p.q)}${group ? `&status=${group.statuses.join(',')}` : ''}&${pageQuery(p.page, p.size)}`)
   useEffect(() => { api<Record<string, number>>('/cases/counts').then(setCounts).catch(() => setCounts({})) }, [])
   const count = (g: (typeof GROUPS)[number]) => g.statuses.reduce((n, s) => n + (counts?.[s] ?? 0), 0)
   const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0
   const page = Number(p.page) || 1
   useEffect(() => {  // the last page emptied (cases moved on): step back
-    if (list.data && list.data.items.length === 0 && page > 1) setP({ page: String(Math.ceil(list.data.total / PAGE_SIZE) || 1) })
+    if (list.data && list.data.items.length === 0 && page > 1) setP({ page: lastPage(list.data.total, p.size) })
   }, [list.data])  // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -58,15 +58,14 @@ export default function CasesPage() {
         {!list.data ? (list.error ? <ErrorState message={list.error} onRetry={list.reload} /> : <Loading />)
           : list.data.items.length === 0 ? <p className="muted pad">{p.q || group ? t('noMatch') : t('noCases')}</p> : (
           <table>
-            <thead><tr><th>{t('patient')}</th><th>{t('studyDate')}</th><th>{t('status')}</th><th>{t('updated')}</th><th /></tr></thead>
+            <thead><tr><th>{t('patient')}</th><th>{t('studyDate')}</th><th>{t('status')}</th><th>{t('updated')}</th></tr></thead>
             <tbody>
               {list.data.items.map((c) => (
-                <tr key={c.id}>
+                <tr key={c.id} className="row-open">
                   <td><Link className="row-link" to={`/doctor/patients/${c.patient_id}`}>{showCode(c.patient_code)}</Link></td>
-                  <td>{f.date(c.study_date)}</td>
+                  <td><Link className="case-open" to={`/doctor/cases/${c.id}`} aria-label={t('openCaseOf', { date: f.date(c.study_date ?? c.created_at) })}>{f.date(c.study_date)}</Link></td>
                   <td><StatusTag status={c.status} />{hint(c) && <div className="muted small">{hint(c)}</div>}</td>
                   <td>{f.time(c.updated_at)}</td>
-                  <td><Link className="btn-small" to={`/doctor/cases/${c.id}`}>{t('open')}</Link></td>
                 </tr>
               ))}
             </tbody>
@@ -74,7 +73,7 @@ export default function CasesPage() {
         )}
       </div>
       {list.error && list.data && <ErrorState message={list.error} onRetry={list.reload} />}
-      {list.data && <Pager page={page} total={list.data.total} onPage={(n) => setP({ page: String(n) }, true)} />}
+      {list.data && <Pager page={page} total={list.data.total} size={p.size} onPage={(n) => setP({ page: String(n) }, true)} onSize={(size) => setP({ size, page: '1' }, true)} />}
     </section>
   )
 }
