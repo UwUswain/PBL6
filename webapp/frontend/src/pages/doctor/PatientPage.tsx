@@ -28,7 +28,7 @@ export default function PatientPage() {
   const [patient, setPatient] = useState<Patient | null>(null)
   const age = ageOn(patient?.date_of_birth ?? null, today)
   const [cases, setCases] = useState<CaseSummary[] | null>(null)
-  const [form, setForm] = useState({ study_date: '', notes: '' })
+  const [form, setForm] = useState({ study_date: today, notes: '' })  // most scans are entered the day they are taken
   const createKey = useRef('')  // kept until the case exists, so a resend cannot make a second one
   const [creating, setCreating] = useState(false)
   const [files, setFiles] = useState<PendingVolume[]>([])
