@@ -5,6 +5,23 @@ import unittest
 from tests import webapp_env  # noqa: F401  (environment before importing app)
 
 
+class UTCDateTimeTest(unittest.TestCase):
+    def test_loaded_times_are_utc_and_the_same_instant(self):
+        from datetime import datetime, timedelta, timezone
+
+        from app.models import UTCDateTime
+
+        load = lambda v: UTCDateTime().process_result_value(v, None)  # noqa: E731
+        hanoi = datetime(2027, 1, 1, 11, 44, 26, 548017, tzinfo=timezone(timedelta(hours=7)))  # as PostgreSQL sends it
+        utc = load(hanoi)
+        self.assertEqual(utc.utcoffset(), timedelta(0))
+        self.assertEqual(utc, hanoi)  # aware datetimes compare as instants
+        self.assertEqual(utc.timestamp(), hanoi.timestamp())
+        self.assertEqual(utc.isoformat(), "2027-01-01T04:44:26.548017+00:00")  # converted, not relabelled (11:44+00:00)
+        self.assertEqual(load(datetime(2027, 1, 1, 4, 44)), datetime(2027, 1, 1, 4, 44, tzinfo=timezone.utc))  # SQLite
+        self.assertIsNone(load(None))
+
+
 class HealthTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
