@@ -1,6 +1,7 @@
 """Two requests on one case at the same moment (two tabs, a double click): at most one approval stays active.
 
-PostgreSQL only: SQLite runs one write at a time, so the race cannot happen there. Run with a throw-away database:
+PostgreSQL only: SQLite runs one write at a time, so the race cannot happen there. CI runs it (job backend-postgres);
+locally, with a throw-away database:
   DATABASE_URL=postgresql+psycopg://race:race@127.0.0.1:55432/race python -m unittest tests.test_webapp_approval_race
 """
 
@@ -95,6 +96,24 @@ class ApprovalRaceTest(unittest.TestCase):
         self.assertFalse(active and jobs, "an approved case must not have an AI run waiting")
         return seen
 
+    def active_jobs(self, cid):
+        from sqlalchemy import func, select
+
+        from app.db import SessionLocal
+        from app.models import Job
+
+        with SessionLocal() as db:
+            return db.scalar(select(func.count()).select_from(Job)
+                             .where(Job.case_id == uuid.UUID(cid), Job.state.in_(("queued", "running"))))
+
+    def ready_case(self, code):
+        """A case the AI can run on (both sequences uploaded), and its patient."""
+        pt, case = self.new_case(code)
+        self.add_model("m1")
+        self.upload(case["id"], "dwi", DWI)
+        self.upload(case["id"], "adc", ADC)
+        return pt["id"], case["id"]
+
     def test_same_version_twice(self):
         cid, (m1,), me = self.study("RACE-SAME")
         approve = ("post", f"/api/v1/cases/{cid}/approve", {"json": {"mask_version_id": m1}})
@@ -131,6 +150,31 @@ class ApprovalRaceTest(unittest.TestCase):
                               ("post", f"/api/v1/cases/{cid}/jobs", {"json": {"model_name": "m1"}}))
         self.assertIn(codes, ([200, 409], [202, 409]))
         self.assert_consistent(cid, me, approved=200 in codes)
+
+    def test_two_ai_runs_at_once(self):
+        _, cid = self.ready_case("RACE-RUN2")
+        run = ("post", f"/api/v1/cases/{cid}/jobs", {"json": {"model_name": "m1"}})
+        with self.side_by_side("job.create"):
+            self.assertEqual(self.both(run, run), [202, 409])
+        self.assertEqual(self.active_jobs(cid), 1)
+
+    def test_delete_case_while_starting_ai(self):
+        _, cid = self.ready_case("RACE-DELC")
+        with self.side_by_side("case.delete", "job.create"):
+            codes = self.both(("post", f"/api/v1/cases/{cid}/delete", {"json": {"reason": "race test"}}),
+                              ("post", f"/api/v1/cases/{cid}/jobs", {"json": {"model_name": "m1"}}))
+        self.assertIn(codes, ([200, 404], [202, 409]))  # deleted first: no case to run; run first: delete refused
+        deleted = self.c.get(f"/api/v1/cases/{cid}", headers=self.doc_a).status_code == 404
+        self.assertFalse(deleted and self.active_jobs(cid), "a deleted case must not have an AI run waiting")
+
+    def test_delete_patient_while_starting_ai(self):
+        pid, cid = self.ready_case("RACE-DELP")
+        with self.side_by_side("patient.delete", "job.create"):
+            codes = self.both(("post", f"/api/v1/patients/{pid}/delete", {"json": {"reason": "race test"}}),
+                              ("post", f"/api/v1/cases/{cid}/jobs", {"json": {"model_name": "m1"}}))
+        deleted = self.c.get(f"/api/v1/patients/{pid}", headers=self.doc_a).status_code == 404
+        self.assertFalse(deleted and self.active_jobs(cid), f"a deleted patient must not have an AI run waiting {codes}")
+        self.assertIn(codes, ([200, 404], [202, 409]))
 
     def test_two_edits_get_two_versions(self):
         import nibabel as nib
