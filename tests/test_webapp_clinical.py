@@ -334,6 +334,27 @@ class ClinicalFlowTest(unittest.TestCase):
             self.assertEqual(self.c.patch(f"/api/v1/cases/{r.json()['id']}", headers=self.doc_a,
                                           json={"study_date": "2026-12-22"}).status_code, 422)
 
+    def test_birth_date_bounds(self):
+        """From 1900-01-01 up to today in Vietnam; only dates that exist. The day turns at 17:00 UTC."""
+        from datetime import datetime, timezone
+        from unittest import mock
+
+        def post(code, dob):
+            return self.c.post("/api/v1/patients", headers=self.doc_a, json={"code": code, "date_of_birth": dob})
+        r = post("PT-DOB-1900", "1900-01-01")
+        self.assertEqual((r.status_code, r.json()["birth_year"]), (201, 1900), r.text)
+        self.assertEqual(post("PT-DOB-LEAP", "2000-02-29").status_code, 201)  # 2000 is a leap year
+        for dob in ("1899-12-31", "1321-05-05", "1900-02-29", "2023-02-29", "2024-02-31", "2024-04-31", "2024-13-01", ""):
+            self.assertEqual(post("PT-DOB-BAD", dob).status_code, 422, dob)  # 1900 is not a leap year
+        pid = r.json()["id"]
+        self.assertEqual(self.c.patch(f"/api/v1/patients/{pid}", headers=self.doc_a, json={"date_of_birth": "1899-12-31"}).status_code, 422)
+        self.assertEqual(self.c.get(f"/api/v1/patients/{pid}", headers=self.doc_a).json()["date_of_birth"], "1900-01-01")  # kept
+        for clock, today, tomorrow in ((datetime(2026, 12, 31, 16, 59, 59, tzinfo=timezone.utc), "2026-12-31", "2027-01-01"),
+                                       (datetime(2026, 12, 31, 17, 0, 0, tzinfo=timezone.utc), "2027-01-01", "2027-01-02")):
+            with mock.patch("app.routers.clinical._utcnow", return_value=clock):
+                self.assertEqual(post(f"PT-DOB-{today}", today).status_code, 201, clock)
+                self.assertEqual(post("PT-DOB-FUT", tomorrow).status_code, 422, clock)
+
     def test_run_blockers_and_delete_guards(self):
         self.add_model("m1")
         pt, case = self.new_case("PT-BLOCK")

@@ -15,7 +15,6 @@ const NAV: Record<Role, { to: string; label: Key; icon: string }[]> = {
 // Doctor's help and account pages: below the work items in the side menu, and in the study page's menu.
 const DOCTOR_MORE = [{ to: '/doctor/guide', label: 'navGuide' as Key, icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01' },
   { to: '/doctor/profile', label: 'profileTitle' as Key, icon: '' }]
-const ROLE_LABEL: Record<Role, Key> = { admin: 'roleAdmin', doctor: 'roleDoctor', patient: 'rolePatient' }
 
 export function Brand() {
   const { t } = useI18n()
@@ -66,7 +65,7 @@ export function MainMenu() {
       <button type="button" className="btn-small icon-btn" popoverTarget="main-menu" title={t('mainMenu')} aria-label={t('mainMenu')}>☰</button>
       <div id="main-menu" className="main-menu" popover="auto">
         <Brand />
-        <span className="who">{user.display_name} · {t(ROLE_LABEL[user.role])}</span>
+        <span className="who">{user.display_name}</span>
         <nav aria-label={t('mainMenu')}>{[...NAV[user.role], ...(user.role === 'doctor' ? DOCTOR_MORE : [])].map((n) => <Link key={n.to} to={n.to}>{t(n.label)}</Link>)}</nav>
         <div className="row-actions"><ThemeSwitch /><LangSwitch /></div>
         <button type="button" className="btn-ghost" data-leave onClick={logout}>{t('signOut')}</button>
@@ -103,7 +102,7 @@ export default function AppShell() {
       <header className="topbar">
         <Brand />
         <div className="topbar-right">
-          <span className="who">{user.display_name} · {t(ROLE_LABEL[user.role])}</span>
+          <span className="who">{user.display_name}</span>
           <ThemeSwitch />
           <LangSwitch />
           <button type="button" className="btn-ghost" data-leave onClick={logout}>{t('signOut')}</button>
@@ -124,7 +123,7 @@ export default function AppShell() {
             </Link>
             <Link to={DOCTOR_MORE[1].to} className="nav-account" title={t('profileTitle')} aria-current={current === DOCTOR_MORE[1] ? 'page' : undefined}>
               <span className="avatar" aria-hidden="true">{initials(user.display_name)}</span>
-              <span className="nav-who"><b>{user.display_name}</b><small>{t(ROLE_LABEL[user.role])} · {t('profileTitle')} ›</small></span>
+              <span className="nav-who"><b>{user.display_name}</b><small>{t('profileTitle')} ›</small></span>
               <span className="nav-short">{t('profileTitle')}</span>
             </Link>
           </>}

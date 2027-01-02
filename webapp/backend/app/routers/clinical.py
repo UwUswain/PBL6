@@ -68,6 +68,8 @@ class PatientUpdate(PatientContact):
     def not_in_future(cls, v: date | None) -> date | None:
         if v and v > today_vn():
             raise ValueError("date_of_birth is in the future")
+        if v and v.year < 1900:  # same floor as birth_year, which follows this date
+            raise ValueError("date_of_birth is before 1900")
         return v
 
 
