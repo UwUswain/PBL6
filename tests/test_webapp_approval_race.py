@@ -1,6 +1,7 @@
 """Two requests on one case at the same moment (two tabs, a double click): at most one approval stays active.
 
-PostgreSQL only: SQLite runs one write at a time, so the race cannot happen there. Run with a throw-away database:
+PostgreSQL only: SQLite runs one write at a time, so the race cannot happen there. CI runs it (job backend-postgres);
+locally, with a throw-away database:
   DATABASE_URL=postgresql+psycopg://race:race@127.0.0.1:55432/race python -m unittest tests.test_webapp_approval_race
 """
 
@@ -10,6 +11,7 @@ import os
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
 import uuid
 
@@ -19,6 +21,7 @@ from tests import test_webapp_clinical  # a module, so its own tests are not col
 ClinicalFlowTest = test_webapp_clinical.ClinicalFlowTest
 
 WAIT = 2.0  # seconds the first request waits for the second one to catch up
+HOLD = 1.0  # seconds the first request keeps its locks in in_order(), long enough for the second to reach them
 
 
 @unittest.skipUnless(os.environ.get("DATABASE_URL", "").startswith("postgresql"), "needs PostgreSQL")
@@ -50,14 +53,48 @@ class ApprovalRaceTest(unittest.TestCase):
         finally:
             clinical.audit = real
 
-    def both(self, *calls):
-        def send(call):
-            method, url, kwargs = call
-            r = getattr(self.TestClient(self.app, raise_server_exceptions=False), method)(url, headers=self.doc_a, **kwargs)
-            return r.status_code
+    def send(self, call):
+        method, url, kwargs = call
+        return getattr(self.TestClient(self.app, raise_server_exceptions=False), method)(url, headers=self.doc_a, **kwargs).status_code
 
+    def both(self, *calls):
         with ThreadPoolExecutor(2) as pool:
-            return sorted(pool.map(send, calls))
+            return sorted(pool.map(self.send, calls))
+
+    def in_order(self, first, second, action):
+        """first has done its checks and holds its locks (it reached `action`, just before commit) when second starts.
+        It waits a fixed time, never for second, so a second request that blocks on the lock cannot deadlock the test."""
+        from app.routers import clinical
+
+        reached, real = threading.Event(), clinical.audit
+
+        def held(db, request, act, *args, **kwargs):
+            if act == action and not reached.is_set():
+                reached.set()
+                time.sleep(HOLD)
+            return real(db, request, act, *args, **kwargs)
+
+        clinical.audit = held
+        try:
+            with ThreadPoolExecutor(2) as pool:
+                a = pool.submit(self.send, first)
+                self.assertTrue(reached.wait(10), f"the first request never reached {action}")
+                b = pool.submit(self.send, second)
+                return a.result(timeout=30), b.result(timeout=30)
+        finally:
+            clinical.audit = real
+
+    def cases_after_delete(self, pid):
+        """Cases of this patient made after it was deleted (none may exist)."""
+        from sqlalchemy import func, select
+
+        from app.db import SessionLocal
+        from app.models import Case, Patient
+
+        with SessionLocal() as db:
+            deleted_at = db.get(Patient, uuid.UUID(pid)).deleted_at
+            return deleted_at and db.scalar(select(func.count()).select_from(Case)
+                                            .where(Case.patient_id == uuid.UUID(pid), Case.created_at > deleted_at))
 
     def study(self, code, masks=1):
         from app.db import SessionLocal
@@ -95,6 +132,24 @@ class ApprovalRaceTest(unittest.TestCase):
         self.assertFalse(active and jobs, "an approved case must not have an AI run waiting")
         return seen
 
+    def active_jobs(self, cid):
+        from sqlalchemy import func, select
+
+        from app.db import SessionLocal
+        from app.models import Job
+
+        with SessionLocal() as db:
+            return db.scalar(select(func.count()).select_from(Job)
+                             .where(Job.case_id == uuid.UUID(cid), Job.state.in_(("queued", "running"))))
+
+    def ready_case(self, code):
+        """A case the AI can run on (both sequences uploaded), and its patient."""
+        pt, case = self.new_case(code)
+        self.add_model("m1")
+        self.upload(case["id"], "dwi", DWI)
+        self.upload(case["id"], "adc", ADC)
+        return pt["id"], case["id"]
+
     def test_same_version_twice(self):
         cid, (m1,), me = self.study("RACE-SAME")
         approve = ("post", f"/api/v1/cases/{cid}/approve", {"json": {"mask_version_id": m1}})
@@ -131,6 +186,60 @@ class ApprovalRaceTest(unittest.TestCase):
                               ("post", f"/api/v1/cases/{cid}/jobs", {"json": {"model_name": "m1"}}))
         self.assertIn(codes, ([200, 409], [202, 409]))
         self.assert_consistent(cid, me, approved=200 in codes)
+
+    def test_two_ai_runs_at_once(self):
+        _, cid = self.ready_case("RACE-RUN2")
+        run = ("post", f"/api/v1/cases/{cid}/jobs", {"json": {"model_name": "m1"}})
+        with self.side_by_side("job.create"):
+            self.assertEqual(self.both(run, run), [202, 409])
+        self.assertEqual(self.active_jobs(cid), 1)
+
+    def test_delete_case_while_starting_ai(self):
+        _, cid = self.ready_case("RACE-DELC")
+        with self.side_by_side("case.delete", "job.create"):
+            codes = self.both(("post", f"/api/v1/cases/{cid}/delete", {"json": {"reason": "race test"}}),
+                              ("post", f"/api/v1/cases/{cid}/jobs", {"json": {"model_name": "m1"}}))
+        self.assertIn(codes, ([200, 404], [202, 409]))  # deleted first: no case to run; run first: delete refused
+        deleted = self.c.get(f"/api/v1/cases/{cid}", headers=self.doc_a).status_code == 404
+        self.assertFalse(deleted and self.active_jobs(cid), "a deleted case must not have an AI run waiting")
+
+    def test_delete_patient_while_starting_ai(self):
+        pid, cid = self.ready_case("RACE-DELP")
+        with self.side_by_side("patient.delete", "job.create"):
+            codes = self.both(("post", f"/api/v1/patients/{pid}/delete", {"json": {"reason": "race test"}}),
+                              ("post", f"/api/v1/cases/{cid}/jobs", {"json": {"model_name": "m1"}}))
+        deleted = self.c.get(f"/api/v1/patients/{pid}", headers=self.doc_a).status_code == 404
+        self.assertFalse(deleted and self.active_jobs(cid), f"a deleted patient must not have an AI run waiting {codes}")
+        self.assertIn(codes, ([200, 404], [202, 409]))
+
+    def test_delete_patient_then_start_ai(self):
+        pid, cid = self.ready_case("ORDER-DEL-RUN")
+        codes = self.in_order(("post", f"/api/v1/patients/{pid}/delete", {"json": {"reason": "race test"}}),
+                              ("post", f"/api/v1/cases/{cid}/jobs", {"json": {"model_name": "m1"}}), "patient.delete")
+        self.assertEqual(codes, (200, 404))  # the run waits for the delete, then finds no case
+        self.assertEqual(self.active_jobs(cid), 0)
+
+    def test_start_ai_then_delete_patient(self):
+        pid, cid = self.ready_case("ORDER-RUN-DEL")
+        codes = self.in_order(("post", f"/api/v1/cases/{cid}/jobs", {"json": {"model_name": "m1"}}),
+                              ("post", f"/api/v1/patients/{pid}/delete", {"json": {"reason": "race test"}}), "job.create")
+        self.assertEqual(codes, (202, 409))  # the delete waits for the run, then sees its job
+        self.assertEqual(self.c.get(f"/api/v1/patients/{pid}", headers=self.doc_a).status_code, 200)
+        self.assertEqual(self.active_jobs(cid), 1)
+
+    def test_delete_patient_then_new_case(self):
+        pid, _ = self.ready_case("ORDER-DEL-NEW")
+        codes = self.in_order(("post", f"/api/v1/patients/{pid}/delete", {"json": {"reason": "race test"}}),
+                              ("post", f"/api/v1/patients/{pid}/cases", {"json": {}}), "patient.delete")
+        self.assertEqual(codes, (200, 404))
+        self.assertFalse(self.cases_after_delete(pid), "a case was added to a deleted patient")
+
+    def test_new_case_then_delete_patient(self):
+        pid, _ = self.ready_case("ORDER-NEW-DEL")
+        codes = self.in_order(("post", f"/api/v1/patients/{pid}/cases", {"json": {}}),
+                              ("post", f"/api/v1/patients/{pid}/delete", {"json": {"reason": "race test"}}), "case.create")
+        self.assertEqual(codes, (201, 200))  # the new case existed before the delete: it is hidden with the patient
+        self.assertFalse(self.cases_after_delete(pid), "a case was added to a deleted patient")
 
     def test_two_edits_get_two_versions(self):
         import nibabel as nib

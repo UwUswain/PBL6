@@ -30,13 +30,16 @@ def utcnow() -> datetime:
 
 
 class UTCDateTime(TypeDecorator):
-    """SQLite drops the time zone, so the browser would read UTC as local time; put it back on load."""
+    """Always UTC on load. SQLite drops the zone (values are stored in UTC: put it back); PostgreSQL answers in the
+    session's zone (PGTZ, server timezone): convert, which keeps the instant."""
 
     impl = DateTime(timezone=True)
     cache_ok = True
 
     def process_result_value(self, value, dialect):
-        return value.replace(tzinfo=timezone.utc) if value is not None and value.tzinfo is None else value
+        if value is None:
+            return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
 class User(Base):
